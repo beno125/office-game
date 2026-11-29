@@ -14496,6 +14496,174 @@ diffuseColor.a = 1.0;
         trunks.computeBoundingSphere();
         return [foliage, trunks];
       }
+      /**
+       * When the car hits the snow globe it snows inside: `count` flakes swirl up through the dome (random
+       * spots inside the glass, up to `swirl` sideways / `lift` up, file units per second), then drift down
+       * (falling at `fall[0]..fall[1]`, easing toward that by `drag` per second, with a slow swirl of `wobble`)
+       * and settle on the snow. Once all have settled (or after `maxSec`) they fade out over `fadeSec`; the next
+       * hit starts it again (a hit while it snows shakes them up again). Hits below `minSpeed` don't count.
+       * Flakes stay inside the dome (its inner radius at each height from the glass's own shape, × `inset`).
+       * Each flake is a tiny solid (`radius`, world units, so it reads the same from any distance; screen-
+       * sized points were blobs up close and vanished from afar), one instanced mesh.
+       */
+      const SNOW_GLOBE_FLAKES = {
+        count: 450,
+        minSpeed: 1.5,
+        swirl: 2.2,
+        lift: 2.5,
+        fall: [0.45, 0.9],
+        drag: 1.6,
+        wobble: 0.35,
+        maxSec: 14,
+        fadeSec: 1.2,
+        inset: 0.93,
+        radius: 0.013,
+        color: 0xffffff,
+      };
+      const _snowFlakes = { points: null, active: false, fade: 0, t: 0 };
+      function buildSnowGlobeFlakes(snow, cup) {
+        const F = SNOW_GLOBE_FLAKES;
+        // The glass's inner radius by height (file units): the widest ring at each vertex height.
+        const cp = cup.geometry.attributes.position;
+        const rings = new Map();
+        for (let i = 0; i < cp.count; i++) {
+          const y = Math.round((cp.getY(i) + cup.position.y) * 100) / 100;
+          const r = Math.hypot(cp.getX(i), cp.getZ(i));
+          rings.set(y, Math.max(rings.get(y) || 0, r));
+        }
+        const prof = [...rings.entries()].sort((a, b) => a[0] - b[0]);
+        const radiusAt = (y) => {
+          if (y <= prof[0][0]) return prof[0][1];
+          for (let i = 1; i < prof.length; i++) {
+            if (y <= prof[i][0]) {
+              const [y0, r0] = prof[i - 1], [y1, r1] = prof[i];
+              return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+            }
+          }
+          return 0;
+        };
+        const top = prof[prof.length - 1][0];
+        const [cx, cz] = snow.userData.centre;
+        const ccx = cup.position.x, ccz = cup.position.z;
+        const mat = new THREE.MeshBasicMaterial({ color: F.color, transparent: true, opacity: 1 });
+        // Unit flake; scaled per instance to `radius` in world units (the globe's group is scaled down).
+        const points = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), mat, F.count);
+        points.userData.pos = new Float32Array(F.count * 3);
+        points.name = "snowballFlakes";
+        points.visible = false;
+        points.frustumCulled = false;
+        points.renderOrder = 1; // inside the glass: drawn before it
+        cup.renderOrder = 2;
+        Object.assign(points.userData, {
+          vel: new Float32Array(F.count * 3),
+          fall: new Float32Array(F.count),
+          phase: new Float32Array(F.count),
+          settled: new Uint8Array(F.count),
+          radiusAt, top, cx, cz, ccx, ccz, snow,
+        });
+        _snowFlakes.points = points;
+        return points;
+      }
+      /** Flake positions → instance matrices (a uniform scale to `radius` in world units, and the spot). */
+      function writeSnowGlobeFlakeMatrices(P) {
+        const pos = P.userData.pos;
+        const a = P.instanceMatrix.array;
+        const s = SNOW_GLOBE_FLAKES.radius / (P.parent ? P.parent.scale.x : 1);
+        for (let i = 0; i < SNOW_GLOBE_FLAKES.count; i++) {
+          const o = i * 16;
+          a[o] = s; a[o + 1] = 0; a[o + 2] = 0; a[o + 3] = 0;
+          a[o + 4] = 0; a[o + 5] = s; a[o + 6] = 0; a[o + 7] = 0;
+          a[o + 8] = 0; a[o + 9] = 0; a[o + 10] = s; a[o + 11] = 0;
+          a[o + 12] = pos[i * 3]; a[o + 13] = pos[i * 3 + 1]; a[o + 14] = pos[i * 3 + 2]; a[o + 15] = 1;
+        }
+        P.instanceMatrix.needsUpdate = true;
+      }
+      /** The car hit the globe: shake the snow up. */
+      function shakeSnowGlobe(hitSpeed) {
+        const P = _snowFlakes.points;
+        const F = SNOW_GLOBE_FLAKES;
+        if (!P || Math.abs(hitSpeed) < F.minSpeed) return;
+        if (_snowFlakes.active && _snowFlakes.t < 0.4) return; // the same knock, not a new one
+        const U = P.userData;
+        const pos = U.pos;
+        const floor = U.snow.userData.surfaceY;
+        for (let i = 0; i < F.count; i++) {
+          let x, y, z;
+          for (let k = 0; k < 12; k++) {
+            y = U.top * Math.random();
+            const fy = floor(U.cx, U.cz);
+            if (fy !== null && y < fy) continue;
+            const rMax = U.radiusAt(y) * F.inset;
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.sqrt(Math.random()) * rMax;
+            x = U.ccx + Math.cos(a) * r;
+            z = U.ccz + Math.sin(a) * r;
+            const fs = floor(x, z);
+            if (fs === null || y > fs + 0.05) break;
+          }
+          pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+          U.vel[i * 3] = (Math.random() * 2 - 1) * F.swirl;
+          U.vel[i * 3 + 1] = Math.random() * F.lift;
+          U.vel[i * 3 + 2] = (Math.random() * 2 - 1) * F.swirl;
+          U.fall[i] = F.fall[0] + Math.random() * (F.fall[1] - F.fall[0]);
+          U.phase[i] = Math.random() * Math.PI * 2;
+          U.settled[i] = 0;
+        }
+        writeSnowGlobeFlakeMatrices(P);
+        P.material.opacity = 1;
+        P.visible = true;
+        _snowFlakes.active = true;
+        _snowFlakes.fade = 0;
+        _snowFlakes.t = 0;
+      }
+      /** Per frame while it snows: fall, swirl, stay inside the glass, settle, then fade out. */
+      function updateSnowGlobeFlakes(dt) {
+        const P = _snowFlakes.points;
+        if (!P || !_snowFlakes.active) return;
+        const F = SNOW_GLOBE_FLAKES;
+        const U = P.userData;
+        const pos = U.pos;
+        const floor = U.snow.userData.surfaceY;
+        _snowFlakes.t += dt;
+        const k = 1 - Math.exp(-F.drag * dt);
+        let left = 0;
+        for (let i = 0; i < F.count; i++) {
+          if (U.settled[i]) continue;
+          left++;
+          const o = i * 3;
+          const ph = U.phase[i] + _snowFlakes.t * 1.3;
+          const vx = U.vel[o] + (Math.cos(ph) * F.wobble - U.vel[o]) * k;
+          const vy = U.vel[o + 1] + (-U.fall[i] - U.vel[o + 1]) * k;
+          const vz = U.vel[o + 2] + (Math.sin(ph) * F.wobble - U.vel[o + 2]) * k;
+          U.vel[o] = vx; U.vel[o + 1] = vy; U.vel[o + 2] = vz;
+          let x = pos[o] + vx * dt, y = pos[o + 1] + vy * dt, z = pos[o + 2] + vz * dt;
+          if (y > U.top * 0.98) { y = U.top * 0.98; U.vel[o + 1] = 0; }
+          const rMax = U.radiusAt(y) * F.inset;
+          const dx = x - U.ccx, dz = z - U.ccz;
+          const r = Math.hypot(dx, dz);
+          if (r > rMax && r > 1e-6) {
+            x = U.ccx + (dx / r) * rMax;
+            z = U.ccz + (dz / r) * rMax;
+            U.vel[o] *= -0.3; U.vel[o + 2] *= -0.3;
+          }
+          const fy = floor(x, z);
+          if (fy !== null && y <= fy + 0.02) {
+            y = fy + 0.02;
+            U.settled[i] = 1;
+          }
+          pos[o] = x; pos[o + 1] = y; pos[o + 2] = z;
+        }
+        writeSnowGlobeFlakeMatrices(P);
+        if (left === 0 || _snowFlakes.t > F.maxSec) {
+          _snowFlakes.fade += dt;
+          const a = 1 - _snowFlakes.fade / F.fadeSec;
+          P.material.opacity = Math.max(0, a);
+          if (a <= 0) {
+            P.visible = false;
+            _snowFlakes.active = false;
+          }
+        }
+      }
       let snowGlobeModel = null;
       let snowGlobePhysBody = null;
       /** Places the globe once both it and the office model (for the desk top) are loaded. */
@@ -14585,6 +14753,7 @@ diffuseColor.a = 1.0;
             if (n.isMesh && n !== snowBase && n !== snowCup) obstacles.push(new THREE.Box3().setFromObject(n));
           });
           g.add(snow, ...buildSnowGlobeTrees(snow, obstacles));
+          g.add(buildSnowGlobeFlakes(snow, snowCup));
         }
         snowGlobeModel = g;
         placeSnowGlobe();
@@ -16503,6 +16672,7 @@ diffuseColor.a = 1.0;
                   if (allowDriveOnto) continue;
 
                   anyOverlap = true;
+                  if (pb === snowGlobePhysBody) shakeSnowGlobe(_speedBeforeBlocks);
                   if (distXZ > 0.001) {
                     car.position.x += (dx / distXZ) * overlap;
                     car.position.z += (dz / distXZ) * overlap;
@@ -17621,6 +17791,7 @@ diffuseColor.a = 1.0;
               );
           trackPerformanceFrame(rawDt);
           updateMusaAnimation(Math.min(rawDt, 0.1)); // musa's wave and hip wiggle
+          updateSnowGlobeFlakes(Math.min(rawDt, 0.1)); // the snow globe's snowfall after a hit
           let physicsStepDt = dt;
           const gumsTankBusy =
             gumsReadyToDrop ||
