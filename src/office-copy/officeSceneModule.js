@@ -1830,7 +1830,7 @@ let _officeSceneAnimationFrame = 0;
             const OFFICE_INTRO_SHOTS = [
         { name: "opening", sec: 4.8 },
         { name: "blinds", sec: 2.8, fade: true },
-        { name: "musaHand", sec: 4.5, fade: true },
+        { name: "musaHand", sec: 5.3, fade: true }, // was 4.5: longer at the end, where the snowing globe is in view
         { name: "gums", sec: 1.4, fade: true },
         { name: "carOrbit", sec: OFFICE_INTRO_ORBIT_PULLBACK_SEC, fade: true },
       ];
@@ -2297,6 +2297,9 @@ let _officeSceneAnimationFrame = 0;
        */
       const OFFICE_INTRO_MUSA_WAVE = { lead: 0.8 };
       let _introMusaWaved = false;
+      /** In the same shot, the snow globe's snowfall starts `lead` s before the hand's green flame. */
+      const OFFICE_INTRO_SNOW_GLOBE = { lead: 0.6 };
+      let _introSnowGlobeShaken = false;
       /** The hand's green flame: from the moment the camera passes the hand until just before the cut. */
       let _introHandFxStarted = false;
       function updateOfficeIntroHandFx(t) {
@@ -2307,6 +2310,10 @@ let _officeSceneAnimationFrame = 0;
         if (!_introMusaWaved && t >= on - OFFICE_INTRO_MUSA_WAVE.lead) {
           _introMusaWaved = true;
           startMusaWave();
+        }
+        if (!_introSnowGlobeShaken && _snowFlakes.points && t >= on - OFFICE_INTRO_SNOW_GLOBE.lead) {
+          _introSnowGlobeShaken = true;
+          shakeSnowGlobe(Infinity);
         }
         const active = t >= on && t < start + sec - OFFICE_INTRO_HAND_FX_END_SEC;
         if (active && !_introHandFxStarted) {
