@@ -228,16 +228,29 @@ let _officeSceneAnimationFrame = 0;
        * desk's left end first, `sideYaws`, as in the reference shot), then, once the car has been in view for
        * `clearDelay` s and the usual angle would show it again, back to where it was. Eased (`turn` / `back`,
        * per second). The test is a ray from the car to the camera against the screen's own collision box.
+       * It is also run from where the car will be `lead` s ahead (at its speed, at most `leadMax` units), so
+       * the turn starts before the screen covers the car, and the way back waits until both are clear.
        */
-      const OFFICE_SCREEN_CAM = { sideYaws: [-70, 70], turn: 2.4, back: 1.4, clearDelay: 0.6 };
+      const OFFICE_SCREEN_CAM = { sideYaws: [-70, 70], turn: 2.4, back: 1.4, clearDelay: 0.6, lead: 0.6, leadMax: 5 };
       const _screenCam = { active: false, baseYaw: 0, target: 0, clearT: 0, ray: new THREE.Raycaster() };
       const _screenCamLook = new THREE.Vector3();
       const _screenCamPos = new THREE.Vector3();
       const _screenCamDir = new THREE.Vector3();
       function screenHidesCarAtYaw(yaw) {
+        return screenHidesPointAtYaw(yaw, 0) || screenHidesPointAtYaw(yaw, 1);
+      }
+      /** ahead 0: the car now; 1: where it will be `lead` s ahead (the camera keeps its offset from it). */
+      function screenHidesPointAtYaw(yaw, ahead) {
         const mesh = _propMeshes["macScreenFramePhysic"];
         if (!mesh) return false;
         getCarCameraLookAtPoint(_screenCamLook);
+        if (ahead) {
+          const C = OFFICE_SCREEN_CAM;
+          const d = THREE.MathUtils.clamp(carState.speed * C.lead, -C.leadMax, C.leadMax);
+          if (Math.abs(d) < 0.05) return false;
+          _screenCamLook.x += Math.sin(carState.angle) * d;
+          _screenCamLook.z += Math.cos(carState.angle) * d;
+        }
         const horiz = _carOrbitCamDistance * Math.cos(_carOrbitCamElev);
         _screenCamPos.set(
           _screenCamLook.x + Math.sin(yaw) * horiz,
@@ -5362,17 +5375,28 @@ let _officeSceneAnimationFrame = 0;
           Math.abs(_propLocalOff.z) < he.z + radius
         );
       }
+      /**
+       * The laptop's screen is a thin slab, so the car's own footprint is used here (half length along its
+       * heading, half width across), not the larger `carR` square: with the square the car stopped up to
+       * ~0.45 short of the screen (an invisible wall beside and behind it, where it got stuck).
+       */
       function resolveCarMacScreenFrame(he, bx, by, bz, carR) {
         const dx = car.position.x - bx;
         const dy = car.position.y - by;
         const dz = car.position.z - bz;
         const carHeY = Math.max(carBottomOffsetY, carR * 0.45);
-        if (Math.abs(dx) >= he.x + carR) return false;
-        if (Math.abs(dz) >= he.z + carR) return false;
+        const fs = Math.abs(Math.sin(carState.angle));
+        const fc = Math.abs(Math.cos(carState.angle));
+        const hl = halfL * storedCarScale;
+        const hw = halfW * storedCarScale;
+        const extX = fs * hl + fc * hw;
+        const extZ = fc * hl + fs * hw;
+        if (Math.abs(dx) >= he.x + extX) return false;
+        if (Math.abs(dz) >= he.z + extZ) return false;
         if (Math.abs(dy) >= he.y + carHeY) return false;
-        const overlapX = he.x + carR - Math.abs(dx);
+        const overlapX = he.x + extX - Math.abs(dx);
         const overlapY = he.y + carHeY - Math.abs(dy);
-        const overlapZ = he.z + carR - Math.abs(dz);
+        const overlapZ = he.z + extZ - Math.abs(dz);
         if (overlapX <= 0 || overlapY <= 0 || overlapZ <= 0) return false;
         if (overlapX < overlapZ) {
           car.position.x += (dx >= 0 ? 1 : -1) * overlapX;
@@ -5607,6 +5631,7 @@ let _officeSceneAnimationFrame = 0;
       const PHYS_GROUP_HAND = 256;
       const PHYS_GROUP_CAR = 512;
       const PHYS_GROUP_DESK_STATIC = 1024;
+      const PHYS_GROUP_SCREEN_FRAME = 2048; // the two big screens' frames: only knocked props (group 1) hit them
       const PHYS_MASK_GUM_SPHERE =
         PHYS_GROUP_DEFAULT |
         PHYS_GROUP_GUM_SPHERE |
@@ -9296,6 +9321,42 @@ let _officeSceneAnimationFrame = 0;
           _gumTankMwCached.copy(gumsTankPhysicObject.matrixWorld);
           _invTankMwGumClamp.copy(_gumTankMwCached).invert();
           snapshotGumTankPrevTransform();
+        }
+      }
+
+      /**
+       * The two big screens (leftScreenFrame / rightScreenFrame) had no collider, so a knocked gum machine slid
+       * into them. Each gets a static box of its own rotated frame, at the screen's height (above the car).
+       */
+      const SCREEN_FRAME_BLOCKER_NAMES = ["leftScreenFrame", "rightScreenFrame"];
+      function setupScreenFrameBlockers(model) {
+        model.updateMatrixWorld(true);
+        for (const name of SCREEN_FRAME_BLOCKER_NAMES) {
+          const mesh = model.getObjectByName(name);
+          if (!mesh || !mesh.geometry) continue;
+          mesh.geometry.computeBoundingBox();
+          const gb = mesh.geometry.boundingBox;
+          const pos = new THREE.Vector3();
+          const quat = new THREE.Quaternion();
+          const scl = new THREE.Vector3();
+          mesh.matrixWorld.decompose(pos, quat, scl);
+          const center = gb.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+          const size = gb.getSize(new THREE.Vector3());
+          const body = new CANNON.Body({
+            mass: 0,
+            type: CANNON.Body.STATIC,
+            material: propMaterial,
+            collisionFilterGroup: PHYS_GROUP_SCREEN_FRAME,
+            collisionFilterMask: PHYS_GROUP_DEFAULT,
+          });
+          body.addShape(new CANNON.Box(new CANNON.Vec3(
+            (size.x / 2) * Math.abs(scl.x),
+            (size.y / 2) * Math.abs(scl.y),
+            (size.z / 2) * Math.abs(scl.z),
+          )));
+          body.position.set(center.x, center.y, center.z);
+          body.quaternion.set(quat.x, quat.y, quat.z, quat.w);
+          physicsWorld.addBody(body);
         }
       }
 
@@ -14957,6 +15018,7 @@ diffuseColor.a = 1.0;
           try {
             setupGumDispenserPhysics(model);
             applyAllGumDispenserMaterials();
+            setupScreenFrameBlockers(model);
           } catch (e) {
             console.warn("GumDispenser physics setup failed:", e);
           }
