@@ -14385,12 +14385,17 @@ diffuseColor.a = 1.0;
        * Low-poly pines on the globe's snow (as in the reference): `tiers` flat-shaded cones of `sides` sides,
        * stacked from `tierFrom` to the tip (bottom radius `tierR[0]`, top `tierR[1]`, each `tierH` tall, the
        * top one `tipH`), on a trunk (`trunkR`, `trunkH`); unit height, scaled per tree to `height` (file
-       * units, random in range). Up to `count` trees at random spots on the snow (new each load), at least
-       * `margin` × their radius from the buildings and each other and inside `edge` × the snow's radius,
+       * units, random in range). Random spots on the snow (new each load): `front` trees on the globe's front
+       * half (toward the desk's front edge) and `back` behind, at least `margin` × their radius from the
+       * buildings, `spacing` × their radii from each other and inside `edge` × the snow's radius. The front
+       * ones are spread evenly (each the best of `candidates` random spots: the farthest from the front trees
+       * so far; they had looked crowded) and the back ones are plain random,
        * sunk `sink` × their height into the snow. One instanced mesh for the foliage, one for the trunks.
        */
       const SNOW_GLOBE_TREES = {
-        count: 14,
+        front: 6,
+        back: 6,
+        candidates: 24,
         tries: 400,
         height: [0.8, 2.0],
         tiers: 5,
@@ -14402,6 +14407,7 @@ diffuseColor.a = 1.0;
         trunkR: 0.05,
         trunkH: 0.2,
         margin: 1.1,
+        spacing: 1.1,
         edge: 0.9,
         sink: 0.04,
         foliage: { color: 0x6fae72, roughness: 0.8, glow: 0.3 },
@@ -14435,8 +14441,9 @@ diffuseColor.a = 1.0;
           color: m.color, roughness: m.roughness, metalness: 0, flatShading: true,
           emissive: m.color, emissiveIntensity: m.glow,
         });
-        const foliage = new THREE.InstancedMesh(foliageGeo, mat(T.foliage), T.count);
-        const trunks = new THREE.InstancedMesh(trunkGeo, mat(T.trunk), T.count);
+        const total = T.front + T.back;
+        const foliage = new THREE.InstancedMesh(foliageGeo, mat(T.foliage), total);
+        const trunks = new THREE.InstancedMesh(trunkGeo, mat(T.trunk), total);
         foliage.name = "snowballTrees";
         trunks.name = "snowballTreeTrunks";
         const [cx, cz] = snow.userData.centre;
@@ -14445,23 +14452,43 @@ diffuseColor.a = 1.0;
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const up = new THREE.Vector3(0, 1, 0);
-        for (let t = 0; t < T.tries && placed.length < T.count; t++) {
+        /** A random free spot on the front (z > centre) or back half, or null. */
+        const spot = (front) => {
           const h = T.height[0] + Math.random() * (T.height[1] - T.height[0]);
           const rad = T.tierR[0] * h;
           const a = Math.random() * Math.PI * 2;
           const rr = Math.sqrt(Math.random()) * (R * T.edge - rad);
           const x = cx + Math.cos(a) * rr;
           const z = cz + Math.sin(a) * rr;
+          if (z > cz !== front) return null;
           const pad = rad * T.margin;
-          if (obstacles.some((b) => x > b.min.x - pad && x < b.max.x + pad && z > b.min.z - pad && z < b.max.z + pad)) continue;
-          if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.rad + rad) * T.margin)) continue;
+          if (obstacles.some((b) => x > b.min.x - pad && x < b.max.x + pad && z > b.min.z - pad && z < b.max.z + pad)) return null;
+          if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < (p.rad + rad) * T.spacing)) return null;
           const y = snow.userData.surfaceY(x, z);
-          if (y === null) continue;
+          return y === null ? null : { x, y, z, h, rad };
+        };
+        const add = (c) => {
           q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
-          m.compose(new THREE.Vector3(x, y - T.sink * h, z), q, new THREE.Vector3(h, h, h));
+          m.compose(new THREE.Vector3(c.x, c.y - T.sink * c.h, c.z), q, new THREE.Vector3(c.h, c.h, c.h));
           foliage.setMatrixAt(placed.length, m);
           trunks.setMatrixAt(placed.length, m);
-          placed.push({ x, z, rad });
+          placed.push({ x: c.x, z: c.z, rad: c.rad, front: c.z > cz });
+        };
+        for (let n = 0; n < T.front; n++) {
+          let best = null, bestD = -1;
+          for (let t = 0, got = 0; t < T.tries && got < T.candidates; t++) {
+            const c = spot(true);
+            if (!c) continue;
+            got++;
+            let d = Infinity;
+            for (const p of placed) if (p.front) d = Math.min(d, Math.hypot(p.x - c.x, p.z - c.z));
+            if (d > bestD) { bestD = d; best = c; }
+          }
+          if (best) add(best);
+        }
+        for (let t = 0, n = 0; t < T.tries && n < T.back; t++) {
+          const c = spot(false);
+          if (c) { add(c); n++; }
         }
         foliage.count = trunks.count = placed.length;
         foliage.instanceMatrix.needsUpdate = trunks.instanceMatrix.needsUpdate = true;
