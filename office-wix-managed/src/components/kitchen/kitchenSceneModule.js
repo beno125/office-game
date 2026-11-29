@@ -13834,7 +13834,7 @@ let _worldSwitched = false;
         tableSurfaceY = 0;
         loader.setResourcePath(_OFFICE_BASE);
         loader.load(
-          officeAsset("car-game14.glb"),
+          officeAsset("car-game16.glb"),
           (carGltf) => {
 
         const carScene = carGltf.scene;

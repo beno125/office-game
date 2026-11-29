@@ -2700,7 +2700,7 @@ function loadKitchenCarOnTable() {
   const loader = new GLTFLoader();
   loader.setResourcePath(_OFFICE_BASE);
   loader.load(
-    officeAsset("car-game14.glb"),
+    officeAsset("car-game16.glb"),
     (carGltf) => {
       const pristineCarScene = carGltf.scene;
       // Clone before the player build mutates materials / hierarchy so every

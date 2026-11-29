@@ -369,7 +369,7 @@ export default function WorldTransition({ onComplete, description }) {
 
       const loader = new GLTFLoader();
       loader.load(
-        `${import.meta.env.BASE_URL}office-scene-optimized/car-game14.glb`,
+        `${import.meta.env.BASE_URL}office-scene-optimized/car-game16.glb`,
         (gltf) => {
           if (disposed) {
             disposeObject(gltf.scene);
