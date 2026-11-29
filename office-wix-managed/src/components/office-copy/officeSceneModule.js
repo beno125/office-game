@@ -14276,20 +14276,90 @@ diffuseColor.a = 1.0;
       loader.setResourcePath("./");
       /**
        * The campus snow globe (snowball-campus.glb, from snowball-campus.gltf): a desk ornament on the desk's
-       * front-left, between the hand and the papers. Scaled to `width` across (exported ~13; was 4), centred
-       * at (`x`, `z`) and standing on the desk top. The dome (snowballCup, no material in the file) is clear
-       * glass (`glass`); the base (snowballBase) is white matte plastic (`base`; was dark); the campus parts
-       * are plastic (`parts`) in their own colours (white where the file has none). A static cylinder stops
-       * the car and the knocked props.
+       * front-left, between the hand and the papers. Scaled to `width` across (exported ~13; was 4, then 3),
+       * centred at (`x`, `z`) and standing on the desk top. The dome (snowballCup, no material in the file) is
+       * clear glass (`glass`); the base (snowballBase) is white matte plastic (`base`); the campus parts are
+       * plastic (`parts`) in their own colours (white where the file has none), made to stand out in the dark
+       * room: colour × `boost` and a glow of their own colour × `glow`. Snow (`snow`) covers the base's top
+       * inside the dome: a disc `radius` × the dome's inner radius, its height (file units) `edge` at the rim
+       * rising to `centre` in the middle, with bumps of up to `bumps` (a few overlapping waves), so the
+       * buildings stand in it. A static cylinder stops the car and the knocked props.
        */
       const SNOW_GLOBE = {
-        width: 3,
+        width: 2.2,
         x: -13,
         z: 0,
         glass: { color: 0xffffff, roughness: 0.05, opacity: 0.18 },
         base: { color: 0xf2f2f0, roughness: 0.85, metalness: 0 },
-        parts: { roughness: 0.55, metalness: 0 },
+        parts: { roughness: 0.55, metalness: 0, boost: 1.35, glow: 0.35 },
+        snow: { radius: 0.97, edge: 0.3, centre: 1.2, bumps: 0.4, rings: 28, segments: 96, color: 0xf2f7ff, roughness: 0.9, glow: 0.22 },
       };
+      /**
+       * Globe parts that lie flat on another part's face (floor lines on the buildings, cages, signs, panels,
+       * the basketball court's layers) z-fought with it: each layer is drawn nearer by its rank (polygon
+       * offset −rank, units −rank × `units`), so a decal always wins over what it sits on.
+       */
+      const SNOW_GLOBE_DECAL_UNITS = 4;
+      function snowGlobeDecalRank(name) {
+        if (name === "basketballRed") return 4;
+        if (name === "basketballBlack") return 3;
+        if (/Floors$|^cage|Cage$|Text$|Frame$|^parking|^basketballYellow$/.test(name)) return 2;
+        if (/Panel$|^basketballBlue$|Garden$/.test(name)) return 1;
+        return 0;
+      }
+      /** The snow inside the globe (in the globe file's own units), on the base's top face. */
+      function buildSnowGlobeSnow(base, cup) {
+        const N = SNOW_GLOBE.snow;
+        base.geometry.computeBoundingBox();
+        cup.geometry.computeBoundingBox();
+        const topY = base.position.y + base.geometry.boundingBox.max.y;
+        const cupR = (cup.geometry.boundingBox.max.x - cup.geometry.boundingBox.min.x) / 2;
+        const R = cupR * N.radius;
+        const cx = base.position.x;
+        const cz = base.position.z;
+        const pos = [cx, topY + N.centre, cz];
+        const idx = [];
+        const height = (r, a) => {
+          const u = r / R;
+          const dome = N.edge + (N.centre - N.edge) * (1 - u * u);
+          const wave =
+            Math.sin(a * 3 + u * 5.1) * 0.5 +
+            Math.sin(a * 7 - u * 9.3 + 1.7) * 0.3 +
+            Math.sin(a * 13 + u * 15.7 + 0.4) * 0.2;
+          return Math.max(0.03, dome + wave * N.bumps * Math.min(1, u * 3));
+        };
+        for (let ring = 1; ring <= N.rings; ring++) {
+          const r = (ring / N.rings) * R;
+          for (let k = 0; k < N.segments; k++) {
+            const a = (k / N.segments) * Math.PI * 2;
+            pos.push(cx + Math.cos(a) * r, topY + height(r, a), cz + Math.sin(a) * r);
+          }
+        }
+        const at = (ring, k) => 1 + (ring - 1) * N.segments + (k % N.segments);
+        for (let k = 0; k < N.segments; k++) idx.push(0, at(1, k + 1), at(1, k));
+        for (let ring = 1; ring < N.rings; ring++) {
+          for (let k = 0; k < N.segments; k++) {
+            const a = at(ring, k), b = at(ring, k + 1), c = at(ring + 1, k), d = at(ring + 1, k + 1);
+            idx.push(a, b, c, b, d, c);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({
+            color: N.color,
+            roughness: N.roughness,
+            metalness: 0,
+            emissive: N.color,
+            emissiveIntensity: N.glow,
+          }),
+        );
+        mesh.name = "snowballSnow";
+        return mesh;
+      }
       let snowGlobeModel = null;
       let snowGlobePhysBody = null;
       /** Places the globe once both it and the office model (for the desk top) are loaded. */
@@ -14350,15 +14420,27 @@ diffuseColor.a = 1.0;
             });
           } else {
             const src = node.material;
+            const col = src && src.color ? src.color.clone() : new THREE.Color(0xffffff);
             node.material = new THREE.MeshStandardMaterial({
-              color: src && src.color ? src.color.clone() : 0xffffff,
+              color: col.clone().multiplyScalar(S.parts.boost),
               roughness: S.parts.roughness,
               metalness: S.parts.metalness,
+              emissive: col,
+              emissiveIntensity: S.parts.glow,
               side: THREE.DoubleSide,
             });
+            const rank = snowGlobeDecalRank(node.name);
+            if (rank) {
+              node.material.polygonOffset = true;
+              node.material.polygonOffsetFactor = -rank;
+              node.material.polygonOffsetUnits = -rank * SNOW_GLOBE_DECAL_UNITS;
+            }
           }
           enableMeshCastShadow(node, "table");
         });
+        const snowBase = g.getObjectByName("snowballBase");
+        const snowCup = g.getObjectByName("snowballCup");
+        if (snowBase && snowCup) g.add(buildSnowGlobeSnow(snowBase, snowCup));
         snowGlobeModel = g;
         placeSnowGlobe();
       });
