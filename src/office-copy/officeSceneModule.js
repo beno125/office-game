@@ -14274,6 +14274,84 @@ diffuseColor.a = 1.0;
 
       const loader = new GLTFLoader();
       loader.setResourcePath("./");
+      /**
+       * The campus snow globe (snowball-campus.glb, from snowball-campus.gltf): a desk ornament on the desk's
+       * front-left, between the hand and the papers. Scaled to `width` across (exported ~13), centred at
+       * (`x`, `z`) and standing on the desk top. The file has no material for its dome (snowballCup) or base
+       * (snowballBase): clear glass (`glass`) and a dark base (`base`). A static cylinder stops the car and
+       * the knocked props.
+       */
+      const SNOW_GLOBE = {
+        width: 4,
+        x: -13,
+        z: 0,
+        glass: { color: 0xffffff, roughness: 0.05, opacity: 0.18 },
+        base: { color: 0x2a2a30, roughness: 0.45, metalness: 0.1 },
+      };
+      let snowGlobeModel = null;
+      let snowGlobePhysBody = null;
+      /** Places the globe once both it and the office model (for the desk top) are loaded. */
+      function placeSnowGlobe() {
+        if (!snowGlobeModel || snowGlobeModel.parent || !tablePlateMesh) return;
+        const S = SNOW_GLOBE;
+        const deskTop = new THREE.Box3().setFromObject(tablePlateMesh).max.y;
+        const g = snowGlobeModel;
+        g.updateMatrixWorld(true);
+        let box = new THREE.Box3().setFromObject(g);
+        const size = box.getSize(new THREE.Vector3());
+        g.scale.multiplyScalar(S.width / Math.max(size.x, size.z));
+        g.updateMatrixWorld(true);
+        box = new THREE.Box3().setFromObject(g);
+        const c = box.getCenter(new THREE.Vector3());
+        g.position.x += S.x - c.x;
+        g.position.z += S.z - c.z;
+        g.position.y += deskTop - box.min.y;
+        scene.add(g);
+        g.updateMatrixWorld(true);
+        box = new THREE.Box3().setFromObject(g);
+        const r = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+        const h = box.max.y - box.min.y;
+        snowGlobePhysBody = new CANNON.Body({
+          mass: 0,
+          type: CANNON.Body.STATIC,
+          material: propMaterial,
+          collisionFilterGroup: 1,
+          collisionFilterMask: -1,
+        });
+        snowGlobePhysBody.addShape(new CANNON.Cylinder(r, r, h, 16));
+        snowGlobePhysBody.position.set(S.x, box.min.y + h / 2, S.z);
+        snowGlobePhysBody._noClimb = true;
+        physicsWorld.addBody(snowGlobePhysBody);
+      }
+      loader.load(officeAsset("snowball-campus.glb"), (gltf) => {
+        const S = SNOW_GLOBE;
+        const g = gltf.scene;
+        g.traverse((node) => {
+          if (!node.isMesh) return;
+          if (node.name === "snowballCup") {
+            node.material = new THREE.MeshPhysicalMaterial({
+              color: S.glass.color,
+              roughness: S.glass.roughness,
+              metalness: 0,
+              transparent: true,
+              opacity: S.glass.opacity,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            });
+            return;
+          }
+          if (node.name === "snowballBase") {
+            node.material = new THREE.MeshStandardMaterial({
+              color: S.base.color,
+              roughness: S.base.roughness,
+              metalness: S.base.metalness,
+            });
+          }
+          enableMeshCastShadow(node, "table");
+        });
+        snowGlobeModel = g;
+        placeSnowGlobe();
+      });
       loader.load(officeAsset("airPlane2.glb"), (gltf) => {
         const rawScene = gltf.scene;
         rawScene.traverse((node) => {
@@ -14348,6 +14426,7 @@ diffuseColor.a = 1.0;
           }
           findTablePlateMesh(model);
           applyTablePlate(model);
+          placeSnowGlobe();
           findRampLeft(model);
           findGumsTank(model);
           findGumsStoper(model);
@@ -16128,7 +16207,7 @@ diffuseColor.a = 1.0;
             dockingStationPhysBody, plantVasePhysBody, macScreenFramePhysBody,
             macBodyBasePhysBody, mainScreensPinPhysBody, mainScreensBasePhysBody,
             musaPhysBody, duckBodyPhysBody, panHolderPhysBody,
-            gumDispenserPhysBody,
+            gumDispenserPhysBody, snowGlobePhysBody,
           ];
           for (let _pass = 0; _pass < 4; _pass++) {
             let anyOverlap = false;
