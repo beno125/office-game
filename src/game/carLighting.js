@@ -12,6 +12,17 @@ export const CAR_LAMP_GLOW_SPECS = [
   { name: "rearLights", color: 0xff3333, size: 0.36, kind: "rear" },
   { name: "mainRearBrakeLights", color: 0xff0000, size: 0.4, kind: "brake" },
 ];
+/**
+ * Reversing lights: while the car moves backward (speed below -`minSpeed`) and isn't braking, the
+ * mainRearBrakeLights mesh glows white (`color`, emissive × `intensity`; the brake's red is 8).
+ */
+export const CAR_REVERSE_LIGHT = { color: 0xffffff, intensity: 4, minSpeed: 0.3 };
+/** The mainRearBrakeLights material for this step: brake (red) > reversing (white) > off. */
+export function pickRearLightMaterial(mesh, braking, speed) {
+  if (braking) return mesh._brakeMat;
+  if (mesh._reverseMat && speed < -CAR_REVERSE_LIGHT.minSpeed) return mesh._reverseMat;
+  return mesh._offMat;
+}
 /** Light bar glow (one per lightBar1 mesh). */
 export const CAR_LIGHT_BAR_GLOW = { color: 0xff2222, size: 0.24 };
 /**

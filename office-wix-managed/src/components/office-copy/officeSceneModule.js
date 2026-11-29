@@ -21,7 +21,7 @@ import {
   introLerp,
 } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
-import { createCarLighting } from "../game/carLighting.js";
+import { createCarLighting, CAR_REVERSE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
@@ -68,11 +68,13 @@ let _officeSceneAnimationFrame = 0;
       let _carCam1MatrixOrbitSettled = false;
       const CAR_CAM_MATRIX_RETURN_SPEED = 7;
 
+      /** Wider while camera 1 turns round the laptop's screen (OFFICE_SCREEN_CAM.maxYaw), else the usual limit. */
+      let _carCamAzimuthLimit = CAR_CAM_AZIMUTH_LIMIT;
       function clampCarFollowCamWorldYaw(yaw) {
         return THREE.MathUtils.clamp(
           yaw,
-          -CAR_CAM_AZIMUTH_LIMIT,
-          CAR_CAM_AZIMUTH_LIMIT,
+          -_carCamAzimuthLimit,
+          _carCamAzimuthLimit,
         );
       }
 
@@ -224,14 +226,25 @@ let _officeSceneAnimationFrame = 0;
 
       /**
        * Camera 1 turns round when the laptop's screen (macScreenFramePhysic) hides the car (it drove behind it):
-       * the orbit swings to the nearest side view where the line from the camera to the car is clear (from the
-       * desk's left end first, `sideYaws`, as in the reference shot), then, once the car has been in view for
+       * the orbit swings to the nearest angle where the line from the camera to the car is clear (searched in
+       * `step`° steps both ways, the desk's left end first when equally near), plus `extra`° past it so the car
+       * stays well in view, up to `maxYaw`° (wider than the usual 70° limit, only during this turn). If the
+       * screen covers the car again at that angle, it looks again from there. Once the car has been in view for
        * `clearDelay` s and the usual angle would show it again, back to where it was. Eased (`turn` / `back`,
        * per second). The test is a ray from the car to the camera against the screen's own collision box.
        * It is also run from where the car will be `lead` s ahead (at its speed, at most `leadMax` units), so
        * the turn starts before the screen covers the car, and the way back waits until both are clear.
        */
-      const OFFICE_SCREEN_CAM = { sideYaws: [-70, 70], turn: 2.4, back: 1.4, clearDelay: 0.6, lead: 0.6, leadMax: 5 };
+      const OFFICE_SCREEN_CAM = {
+        maxYaw: 100, // degrees either side
+        step: 5, // degrees per search step
+        extra: 15, // degrees past the first clear angle
+        turn: 3.4,
+        back: 1.4,
+        clearDelay: 0.6,
+        lead: 0.6,
+        leadMax: 5,
+      };
       const _screenCam = { active: false, baseYaw: 0, target: 0, clearT: 0, ray: new THREE.Raycaster() };
       const _screenCamLook = new THREE.Vector3();
       const _screenCamPos = new THREE.Vector3();
@@ -265,10 +278,26 @@ let _officeSceneAnimationFrame = 0;
         _screenCam.ray.far = far;
         return _screenCam.ray.intersectObject(mesh, false).length > 0;
       }
+      /** The nearest yaw (from `from`, both ways) where the screen doesn't hide the car, plus `extra`. */
+      function findScreenClearYaw(from) {
+        const C = OFFICE_SCREEN_CAM;
+        const max = THREE.MathUtils.degToRad(C.maxYaw);
+        const step = THREE.MathUtils.degToRad(C.step);
+        const extra = THREE.MathUtils.degToRad(C.extra);
+        for (let k = 1; k * step <= 2 * max; k++) {
+          for (const dir of [-1, 1]) {
+            const y = from + dir * k * step;
+            if (y < -max || y > max) continue;
+            if (!screenHidesCarAtYaw(y)) return THREE.MathUtils.clamp(y + dir * extra, -max, max);
+          }
+        }
+        return from <= 0 ? -max : max;
+      }
       /** Per frame, between reading camera 1's yaw and placing it: steers the yaw round the screen. */
       function avoidScreenOcclusionYaw(dt) {
         if (!car || _carOrbitCamDistance < 1e-6 || officeIntro.state !== "done") {
           _screenCam.active = false;
+          _carCamAzimuthLimit = CAR_CAM_AZIMUTH_LIMIT;
           return;
         }
         const C = OFFICE_SCREEN_CAM;
@@ -278,22 +307,18 @@ let _officeSceneAnimationFrame = 0;
         if (!S.active) {
           if (!hidden) return;
           S.active = true;
+          _carCamAzimuthLimit = THREE.MathUtils.degToRad(C.maxYaw);
           S.baseYaw = yaw;
           S.clearT = 0;
-          // The nearest clear side view (the left end first when equally near).
-          const cands = C.sideYaws.map((d) => clampCarFollowCamWorldYaw(THREE.MathUtils.degToRad(d)));
-          cands.sort((a, b) => Math.abs(a - yaw) - Math.abs(b - yaw));
-          S.target = cands.find((c) => !screenHidesCarAtYaw(c)) ?? cands[0];
           S.returning = false;
+          S.target = findScreenClearYaw(yaw);
         }
         if (hidden) {
           S.clearT = 0;
-          if (S.returning) {
-            // Hidden again on the way back: out to the side again.
+          // Hidden on the way back, or the car moved so the chosen angle no longer shows it: look again.
+          if (S.returning || screenHidesCarAtYaw(S.target)) {
             S.returning = false;
-            const cands = C.sideYaws.map((d) => clampCarFollowCamWorldYaw(THREE.MathUtils.degToRad(d)));
-            cands.sort((a, b) => Math.abs(a - yaw) - Math.abs(b - yaw));
-            S.target = cands.find((c) => !screenHidesCarAtYaw(c)) ?? cands[0];
+            S.target = findScreenClearYaw(yaw);
           }
         } else if (!S.returning) {
           S.clearT += dt;
@@ -307,6 +332,7 @@ let _officeSceneAnimationFrame = 0;
         if (S.returning && Math.abs(S.target - _carOrbitCamWorldYaw) < 0.005) {
           _carOrbitCamWorldYaw = S.target;
           S.active = false;
+          _carCamAzimuthLimit = CAR_CAM_AZIMUTH_LIMIT;
         }
       }
 
@@ -5376,34 +5402,47 @@ let _officeSceneAnimationFrame = 0;
         );
       }
       /**
-       * The laptop's screen is a thin slab, so the car's own footprint is used here (half length along its
-       * heading, half width across), not the larger `carR` square: with the square the car stopped up to
-       * ~0.45 short of the screen (an invisible wall beside and behind it, where it got stuck).
+       * The laptop's screen is a thin slab, so the car's own rotated footprint is tested against it (2D
+       * separating axes: world X / Z and the car's forward / side), not the larger `carR` square or the car's
+       * axis-aligned box: at an angle those stood out up to ~0.45 (square) / ~0.8 (box corners) past the car,
+       * an invisible wall beside the screen's ends where the car got stuck. It is pushed out along the axis
+       * of least overlap, and only stopped when it was driving into the screen (driving away it keeps going).
        */
       function resolveCarMacScreenFrame(he, bx, by, bz, carR) {
         const dx = car.position.x - bx;
         const dy = car.position.y - by;
         const dz = car.position.z - bz;
         const carHeY = Math.max(carBottomOffsetY, carR * 0.45);
-        const fs = Math.abs(Math.sin(carState.angle));
-        const fc = Math.abs(Math.cos(carState.angle));
+        if (Math.abs(dy) >= he.y + carHeY) return false;
+        const sa = Math.sin(carState.angle);
+        const ca = Math.cos(carState.angle);
         const hl = halfL * storedCarScale;
         const hw = halfW * storedCarScale;
-        const extX = fs * hl + fc * hw;
-        const extZ = fc * hl + fs * hw;
-        if (Math.abs(dx) >= he.x + extX) return false;
-        if (Math.abs(dz) >= he.z + extZ) return false;
-        if (Math.abs(dy) >= he.y + carHeY) return false;
-        const overlapX = he.x + extX - Math.abs(dx);
-        const overlapY = he.y + carHeY - Math.abs(dy);
-        const overlapZ = he.z + extZ - Math.abs(dz);
-        if (overlapX <= 0 || overlapY <= 0 || overlapZ <= 0) return false;
-        if (overlapX < overlapZ) {
-          car.position.x += (dx >= 0 ? 1 : -1) * overlapX;
-        } else {
-          car.position.z += (dz >= 0 ? 1 : -1) * overlapZ;
+        // Axes: world X, world Z, car forward (sa, ca), car side (ca, -sa).
+        const axes = [1, 0, 0, 1, sa, ca, ca, -sa];
+        let best = Infinity;
+        let bestX = 0;
+        let bestZ = 0;
+        for (let i = 0; i < 8; i += 2) {
+          const ax = axes[i];
+          const az = axes[i + 1];
+          const rCar = hl * Math.abs(ax * sa + az * ca) + hw * Math.abs(ax * ca - az * sa);
+          const rBox = he.x * Math.abs(ax) + he.z * Math.abs(az);
+          const d = dx * ax + dz * az;
+          const overlap = rCar + rBox - Math.abs(d);
+          if (overlap <= 0) return false;
+          if (overlap < best) {
+            best = overlap;
+            const sgn = d >= 0 ? 1 : -1;
+            bestX = ax * sgn;
+            bestZ = az * sgn;
+          }
         }
-        carState.speed = 0;
+        car.position.x += bestX * best;
+        car.position.z += bestZ * best;
+        // Moving into the screen (against the push): stop. Moving away or along it: keep the speed.
+        const mv = (sa * bestX + ca * bestZ) * carState.speed;
+        if (mv < 0) carState.speed = 0;
         return true;
       }
       const _gdCarPush = new THREE.Vector3();
@@ -5440,6 +5479,48 @@ let _officeSceneAnimationFrame = 0;
         carState.speed = 0;
         return true;
       }
+      /**
+       * How hard the car shoves the gum machine and the bottle. Gravity is -480 here, so any desk friction
+       * under the tall gum machine turned a knock into rocking on its edge and it moved ~0.02 (knock was
+       * 0.55 x speed in 3.5..8.5, friction 0.22, damping 0.3). Now it slides with no desk friction
+       * (`friction`) and `damping` (linear, per second) stops it: knock `mult` x speed in `min`..`max`
+       * (speed capped at `cap`); a knock of 12 slides ~2.5.
+       * The bottle had no knock of its own (only the solver contact: friction stopped it within ~0.6): on
+       * contact it is now brought up to `mult` x car speed in `min`..`max` along the car's way (faster than the
+       * car, so it leaves it), with `lift` up (its base leaves the desk before the car's push and friction undo
+       * the tip) and a tip (`tip` x that, rad/s) so it falls over away from the car and rolls; at most once per
+       * `cooldownMs`.
+       */
+      const CAR_PUSH = {
+        gum: { mult: 1.0, min: 5, max: 12, cap: 14, friction: 0, damping: 0.99 },
+        bottle: { mult: 1.3, min: 4, max: 13, lift: 14, tip: 1.2, minSpeed: 1, cooldownMs: 250 },
+      };
+      let _bottleLastKnockMs = 0;
+      /** Car touched the bottle: kick it along the car's way (see CAR_PUSH.bottle). */
+      function knockBottleFromCar() {
+        const pb = bottlePhysBody;
+        if (!pb || pb._frozen) return;
+        const B = CAR_PUSH.bottle;
+        const abs = Math.abs(carState.speed);
+        if (abs < B.minSpeed) return;
+        const now = performance.now();
+        if (now - _bottleLastKnockMs < B.cooldownMs) return;
+        _bottleLastKnockMs = now;
+        const sign = carState.speed >= 0 ? 1 : -1;
+        const dx = Math.sin(carState.angle) * sign;
+        const dz = Math.cos(carState.angle) * sign;
+        const knock = Math.min(B.max, Math.max(B.min, abs * B.mult));
+        const along = pb.velocity.x * dx + pb.velocity.z * dz;
+        pb.wakeUp();
+        if (along < knock) {
+          pb.velocity.x += dx * (knock - along);
+          pb.velocity.z += dz * (knock - along);
+        }
+        if (pb.velocity.y < B.lift) pb.velocity.y = B.lift;
+        // Tip over away from the car: spin about (up x way).
+        pb.angularVelocity.x += dz * knock * B.tip;
+        pb.angularVelocity.z += -dx * knock * B.tip;
+      }
       let _gdLastKnockMs = 0;
       let _gdKnockedThisCarStep = false;
       /** The block stops the car before Cannon can shove, so pass the knock on from pre-block speed. */
@@ -5454,7 +5535,8 @@ let _officeSceneAnimationFrame = 0;
         const fx = Math.sin(carState.angle);
         const fz = Math.cos(carState.angle);
         const sign = hitSpeed >= 0 ? 1 : -1;
-        const knock = Math.min(8.5, Math.max(3.5, abs * 0.55));
+        const G = CAR_PUSH.gum;
+        const knock = Math.min(G.max, Math.max(G.min, abs * G.mult));
         pb.wakeUp();
         pb.velocity.x += fx * sign * knock;
         pb.velocity.z += fz * sign * knock;
@@ -5463,8 +5545,8 @@ let _officeSceneAnimationFrame = 0;
         const oz = car.position.z - pb.position.z;
         pb.angularVelocity.y += (ox * fz - oz * fx) * sign * 0.1;
         const hs = Math.hypot(pb.velocity.x, pb.velocity.z);
-        if (hs > 10) {
-          const s = 10 / hs;
+        if (hs > CAR_PUSH.gum.cap) {
+          const s = CAR_PUSH.gum.cap / hs;
           pb.velocity.x *= s;
           pb.velocity.z *= s;
         }
@@ -6033,7 +6115,7 @@ let _officeSceneAnimationFrame = 0;
       );
       physicsWorld.addContactMaterial(
         new CANNON.ContactMaterial(gumDispenserMaterial, tablePlatePhysicsMaterial, {
-          friction: 0.22,
+          friction: CAR_PUSH.gum.friction,
           restitution: 0.02,
           contactEquationStiffness: 1e9,
           contactEquationRelaxation: 3,
@@ -7249,6 +7331,12 @@ let _officeSceneAnimationFrame = 0;
         physicsWorld.addBody(floorPhysBody);
       }
 
+      /**
+       * tableSideWall is a static wall, but its boxes were as thin as the mesh (0.03), so a fast knocked
+       * prop (the bottle at ~38/s) went through it. Each box thinner than this is thickened outward (away from
+       * the desk's centre); its inner face stays where it was, so nothing changes on the desk side.
+       */
+      const TABLE_SIDE_WALL_MIN_THICKNESS = 2;
       function setupTableSideWallPhysics(model) {
         let wallNode = null;
         model.traverse((node) => {
@@ -7271,6 +7359,12 @@ let _officeSceneAnimationFrame = 0;
           const center = bb.getCenter(new THREE.Vector3());
           const size = bb.getSize(new THREE.Vector3());
           if (size.x < 0.001 || size.y < 0.001 || size.z < 0.001) return;
+          const thinAxis = size.x <= size.z ? "x" : "z";
+          if (size[thinAxis] < TABLE_SIDE_WALL_MIN_THICKNESS) {
+            const out = Math.sign(center[thinAxis] - tablePlateCenter[thinAxis]) || 1;
+            center[thinAxis] += out * (TABLE_SIDE_WALL_MIN_THICKNESS - size[thinAxis]) / 2;
+            size[thinAxis] = TABLE_SIDE_WALL_MIN_THICKNESS;
+          }
           const halfExtents = new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2);
           const offset = new CANNON.Vec3(center.x, center.y, center.z);
           tableSideWallBody.addShape(new CANNON.Box(halfExtents), offset);
@@ -9409,7 +9503,7 @@ let _officeSceneAnimationFrame = 0;
           mass: 1500.0,
           type: CANNON.Body.DYNAMIC,
           material: gumDispenserMaterial,
-          linearDamping: 0.3,
+          linearDamping: CAR_PUSH.gum.damping,
           angularDamping: 0.55,
           allowSleep: true,
           sleepSpeedLimit: 0.3,
@@ -15237,6 +15331,12 @@ diffuseColor.a = 1.0;
                         emissiveIntensity: 8.0,
                         roughness: 0.2,
                       });
+                      node._reverseMat = makeCarLightMaterial({
+                        color: CAR_REVERSE_LIGHT.color,
+                        emissive: CAR_REVERSE_LIGHT.color,
+                        emissiveIntensity: CAR_REVERSE_LIGHT.intensity,
+                        roughness: 0.2,
+                      });
                       node._offMat = node.material.clone();
                       node._offMat.emissive = new THREE.Color(0x440000);
                       node._offMat.emissiveIntensity = 1.1;
@@ -15915,7 +16015,7 @@ diffuseColor.a = 1.0;
 
         if (car.userData.brakeLightMesh) {
           const bl = car.userData.brakeLightMesh;
-          bl.material = keys.brake ? bl._brakeMat : bl._offMat;
+          bl.material = pickRearLightMaterial(bl, keys.brake, carState.speed);
         }
 
         let steerTarget = 0;
@@ -17739,6 +17839,7 @@ diffuseColor.a = 1.0;
               const other = bi === bottlePhysBody ? bj : bi;
               if (_allCarBodies.includes(other)) {
                 unfreezeKnockableBody(bottlePhysBody);
+                knockBottleFromCar();
               }
             }
             if (certifiedPhysBody && (bi === certifiedPhysBody || bj === certifiedPhysBody)) {

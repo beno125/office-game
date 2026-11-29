@@ -30,7 +30,7 @@ import {
 import { SCENE_ROUTES, nextLevelPath } from "../game/sceneRoutes.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createPortalRing, portalGlowTexture } from "../game/portalRing.js";
-import { createCarLighting } from "../game/carLighting.js";
+import { createCarLighting, CAR_REVERSE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
 import { addBloomGroup, addThresholdBloom, keepBelowBloomThreshold, setBloomWeight } from "../game/thresholdBloom.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { createKitchenFood, trayFromMesh, addTrayShapes, KITCHEN_FOOD } from "./kitchenFood.js";
@@ -5319,7 +5319,7 @@ let _worldSwitched = false;
         else if (rc.brakeDecel < RACE_AI_BRAKE_LIGHT.off) rc.braking = false;
         const src = car && car.userData.brakeLightMesh;
         if (rc.brakeMesh && src && src._brakeMat && src._offMat) {
-          rc.brakeMesh.material = rc.braking ? src._brakeMat : src._offMat;
+          rc.brakeMesh.material = pickRearLightMaterial(src, rc.braking, speed);
         }
       }
 
@@ -13967,6 +13967,13 @@ let _worldSwitched = false;
                 metalness: 0,
                 roughness: 0.2,
               });
+              node._reverseMat = new THREE.MeshStandardMaterial({
+                color: CAR_REVERSE_LIGHT.color,
+                emissive: CAR_REVERSE_LIGHT.color,
+                emissiveIntensity: CAR_REVERSE_LIGHT.intensity,
+                metalness: 0,
+                roughness: 0.2,
+              });
               node._offMat = node.material.clone();
               node._offMat.emissive = new THREE.Color(0x440000);
               node._offMat.emissiveIntensity = 1.1;
@@ -14515,7 +14522,7 @@ let _worldSwitched = false;
 
         if (car.userData.brakeLightMesh) {
           const bl = car.userData.brakeLightMesh;
-          bl.material = input.brake ? bl._brakeMat : bl._offMat;
+          bl.material = pickRearLightMaterial(bl, input.brake, carState.speed);
         }
 
         if (!carFalling) collideCarWithRails(car.position, carState, dt);

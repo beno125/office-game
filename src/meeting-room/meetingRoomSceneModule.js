@@ -16,6 +16,7 @@ import {
   solveCarBump,
 } from "../game/carBumpPhysics.js";
 import { createImpactSparks, createCarContactSparks, scaleImpactSparks } from "../game/impactSparks.js";
+import { CAR_REVERSE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
 import { KnockoutHud, RaceResultsPopup, formatRaceTime } from "../kitchen/kitchenRace.js";
 import { COUNTDOWN_GO_TEXT, COUNTDOWN_STEP_TONE, drawCountdown } from "../game/ui/countdown.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
@@ -1625,7 +1626,7 @@ function updateCar(dt) {
   if (carSpawnGrace > 0) carSpawnGrace = Math.max(0, carSpawnGrace - dt);
   if (car.userData.brakeLightMesh) {
     const bl = car.userData.brakeLightMesh;
-    bl.material = keys.brake ? bl._brakeMat : bl._offMat;
+    bl.material = pickRearLightMaterial(bl, keys.brake, carState.speed);
   }
   const driven = carPhysState === CAR_PHYS.DRIVING;
   if (driven) {
@@ -2785,6 +2786,13 @@ function buildArenaCar(carScene, opts = {}) {
             color: 0xff0000,
             emissive: 0xff0000,
             emissiveIntensity: 8.0,
+            metalness: 0,
+            roughness: 0.2,
+          });
+          node._reverseMat = new THREE.MeshStandardMaterial({
+            color: CAR_REVERSE_LIGHT.color,
+            emissive: CAR_REVERSE_LIGHT.color,
+            emissiveIntensity: CAR_REVERSE_LIGHT.intensity,
             metalness: 0,
             roughness: 0.2,
           });
