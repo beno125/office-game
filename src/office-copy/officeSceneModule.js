@@ -14276,17 +14276,19 @@ diffuseColor.a = 1.0;
       loader.setResourcePath("./");
       /**
        * The campus snow globe (snowball-campus.glb, from snowball-campus.gltf): a desk ornament on the desk's
-       * front-left, between the hand and the papers. Scaled to `width` across (exported ~13), centred at
-       * (`x`, `z`) and standing on the desk top. The file has no material for its dome (snowballCup) or base
-       * (snowballBase): clear glass (`glass`) and a dark base (`base`). A static cylinder stops the car and
-       * the knocked props.
+       * front-left, between the hand and the papers. Scaled to `width` across (exported ~13; was 4), centred
+       * at (`x`, `z`) and standing on the desk top. The dome (snowballCup, no material in the file) is clear
+       * glass (`glass`); the base (snowballBase) is white matte plastic (`base`; was dark); the campus parts
+       * are plastic (`parts`) in their own colours (white where the file has none). A static cylinder stops
+       * the car and the knocked props.
        */
       const SNOW_GLOBE = {
-        width: 4,
+        width: 3,
         x: -13,
         z: 0,
         glass: { color: 0xffffff, roughness: 0.05, opacity: 0.18 },
-        base: { color: 0x2a2a30, roughness: 0.45, metalness: 0.1 },
+        base: { color: 0xf2f2f0, roughness: 0.85, metalness: 0 },
+        parts: { roughness: 0.55, metalness: 0 },
       };
       let snowGlobeModel = null;
       let snowGlobePhysBody = null;
@@ -14345,6 +14347,14 @@ diffuseColor.a = 1.0;
               color: S.base.color,
               roughness: S.base.roughness,
               metalness: S.base.metalness,
+            });
+          } else {
+            const src = node.material;
+            node.material = new THREE.MeshStandardMaterial({
+              color: src && src.color ? src.color.clone() : 0xffffff,
+              roughness: S.parts.roughness,
+              metalness: S.parts.metalness,
+              side: THREE.DoubleSide,
             });
           }
           enableMeshCastShadow(node, "table");
