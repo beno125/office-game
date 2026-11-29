@@ -3429,9 +3429,12 @@ let _officeSceneAnimationFrame = 0;
         /**
          * Its lines (streaks running down into it, flow -1) reach higher out of the drawer and more of them show,
          * so they read as "jump in here": `escape.distance` 9 (was 5), `escape.steady` 0.45 of them while it's
-         * open (was 0.3), `tunnelLen` longer (was 0.6..1.8). Lengths are × the drawer's fit scale.
+         * open (was 0.3), `tunnelLen` longer (was 0.6..1.8). They come from all round (`spreadDeg` 4..18, was
+         * 1.5..9; wider ones went under the desk's top) and swirl in round the axis (`swirl`, radians over the
+         * distance; was straight).
+         * Lengths are × the drawer's fit scale.
          */
-        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45 },
+        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45, spreadDeg: [4, 18], swirl: 2.4 },
         tunnelLen: [0.9, 2.6],
       };
       /** The ring's settings × s: every length, size and speed (its times unchanged, so its sequence is the same). */

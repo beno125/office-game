@@ -58,7 +58,8 @@ export const PORTAL_RING_DEFAULTS = {
   tunnelGlowCurve: 2.4,
   light: { color: 0x7d74ff, intensity: 6, flash: 26, closeFlash: 10, distance: 12 },
   arcs: { max: 18, segments: 12, regen: 0.045, life: [0.07, 0.2], width: [0.025, 0.05], buildRate: [3, 22], burst: 12, openRate: 1.6, closeRate: 16, tableShare: 0.2, jag: 0.22, glow: 2.6, light: 3.5 },
-  escape: { distance: 5, spreadDeg: [1.5, 9], decel: 0.06, fadeStart: 0.45, floorFade: 0.35, steady: 0.3, burst: 1, burstWidth: 0.2, car: 0.85 },
+  // swirl: how far (radians) the lines out in the room turn round the ring's axis over `distance` (0: straight rays).
+  escape: { distance: 5, spreadDeg: [1.5, 9], decel: 0.06, fadeStart: 0.45, floorFade: 0.35, steady: 0.3, burst: 1, burstWidth: 0.2, car: 0.85, swirl: 0 },
   wave: { count: 70, speed: [6, 11] },
   sparks: { count: 70, life: [0.7, 1.4], speedOut: [1.2, 2.8], speedSide: [0.2, 1.0], size: [3, 7] },
 };
@@ -74,6 +75,7 @@ const STREAK_VS = `
         uniform float uMode; // 0 tunnel line (continuing out if it escapes), 2 burst wave (out only)
         uniform float uDepth; // tunnel depth (world units)
         uniform float uEsc; // escape distance
+        uniform float uSwirl; // turn round the axis over uEsc (radians), out in the room
         uniform float uDecel;
         uniform float uFadeStart;
         uniform float uSuck; // closing: escaped lines pulled back to the centre
@@ -133,9 +135,11 @@ const STREAK_VS = `
               float x = -dist;
               float xr = x * (1.0 - uSuck * uSuck);
               float xs = xr * (1.0 - uDecel * min(xr, uEsc) / (2.0 * uEsc));
-              vec2 dir2 = vec2(cos(aA.y), sin(aA.y));
-              p = vec3(dir2 * (aA.x + xs * aE.x), xs);
-              tangent = normalize(vec3(dir2 * aE.x, 1.0));
+              float ang = aA.y + uSwirl * xs / uEsc;
+              vec2 dir2 = vec2(cos(ang), sin(ang));
+              float rr = aA.x + xs * aE.x;
+              p = vec3(dir2 * rr, xs);
+              tangent = normalize(vec3(dir2 * aE.x + vec2(-dir2.y, dir2.x) * rr * uSwirl / uEsc, 1.0));
               float grow = uMode > 1.5 ? smoothstep(0.0, 0.3, x) : 1.0;
               vFade = escapes ? (1.0 - smoothstep(uEsc * uFadeStart, uEsc, x)) * grow * (1.0 - smoothstep(0.55, 1.0, uSuck)) : 0.0;
               vec4 wp = modelMatrix * vec4(p, 1.0);
@@ -360,6 +364,7 @@ export function createPortalRing(THREE, o) {
     uThick: { value: P.smoke.thickness },
     uGlow: { value: P.glow },
     uEsc: { value: P.escape.distance },
+    uSwirl: { value: P.escape.swirl || 0 },
     uDecel: { value: P.escape.decel },
     uFadeStart: { value: P.escape.fadeStart },
     uSuck: { value: 0 },
@@ -468,7 +473,7 @@ export function createPortalRing(THREE, o) {
   K.discs = [writer, resetter];
   // Instanced streaks (a ribbon per instance: x along 0..1, y across −1..1).
   const streaks = (count, mode, fill) => {
-    const seg = 6; // its run bends where it leaves the tunnel (the cone)
+    const seg = 12; // its run bends where it leaves the tunnel (the cone) and as it swirls (was 6)
     const g = new THREE.PlaneGeometry(1, 2, seg, 1);
     g.translate(0.5, 0, 0);
     const ig = new THREE.InstancedBufferGeometry().copy(g);
