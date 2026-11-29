@@ -14283,8 +14283,8 @@ diffuseColor.a = 1.0;
       loader.setResourcePath("./");
       /**
        * The campus snow globe (snowball-campus.glb, from snowball-campus.gltf): a desk ornament just right of
-       * the hand, a little behind it toward the window (was the desk's front-left, at -13, 0; then x -10.25,
-       * z -8.9). Scaled to `width` across (exported ~13; was 4, 3, 2.2),
+       * the hand, behind it toward the window (was the desk's front-left, at -13, 0; then x -10.25, z -8.9;
+       * then z -9.6). Scaled to `width` across (exported ~13; was 4, 3, 2.2, 2.6),
        * centred at (`x`, `z`) and standing on the desk top. The dome (snowballCup, no material in the file) is
        * clear glass (`glass`); the base (snowballBase) is white matte plastic (`base`); the campus parts are
        * plastic (`parts`) in their own colours (white where the file has none), made to stand out in the dark
@@ -14294,9 +14294,9 @@ diffuseColor.a = 1.0;
        * buildings stand in it. A static cylinder stops the car and the knocked props.
        */
       const SNOW_GLOBE = {
-        width: 2.6,
+        width: 2.9,
         x: -9.95,
-        z: -9.6,
+        z: -10.2,
         /**
          * Dome glass: nearly clear face-on (`opacity`) and denser / brighter toward its curved edges (Fresnel:
          * `edgeOpacity`, `edgeGlow`, by `edgePower`), with sharp reflections (`roughness`, a clear coat,
