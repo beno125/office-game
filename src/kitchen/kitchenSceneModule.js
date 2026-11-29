@@ -375,6 +375,28 @@ export function isKitchenSceneReady() {
         );
       }
 
+      /** A short camera jolt (car-to-car hits; CAR_HIT_SHAKE): its own state, added to the camera's look / position. */
+      const _carHitShake = { t: 0, k: 0, dur: 0.32 };
+      const _carHitShakeOffset = new THREE.Vector3();
+      function triggerCarHitShake(k) {
+        if (_carHitShake.t > 0 && _carHitShake.k * (1 - _carHitShake.t / _carHitShake.dur) > k) return; // a bigger one still running
+        _carHitShake.t = 1e-6;
+        _carHitShake.k = k;
+        _carHitShake.dur = CAR_HIT_SHAKE.duration;
+      }
+      function advanceCarHitShake(rawDt) {
+        if (_carHitShake.t <= 0) return null;
+        _carHitShake.t += rawDt;
+        if (_carHitShake.t >= _carHitShake.dur) {
+          _carHitShake.t = 0;
+          return null;
+        }
+        const life = _carHitShake.t / _carHitShake.dur;
+        const k = LAND_CAM_SHAKE_LOOK * (1 - life) * (1 - life) * _carHitShake.k;
+        const t = _carHitShake.t;
+        return _carHitShakeOffset.set((Math.sin(t * 61) + Math.sin(t * 103) * 0.5) * k, Math.sin(t * 67) * k * 0.8, Math.cos(t * 53) * k * 0.9);
+      }
+
       function advanceCarCam1LandingShake(rawDt) {
         if (_carCam1LandShakeTime <= 0) return null;
         _carCam1LandShakeTime += rawDt;
@@ -5187,8 +5209,76 @@ let _worldSwitched = false;
         return !rc.isPlayer || (!carFalling && carState.velY === 0);
       }
 
+      /**
+       * Sparks where two cars hit or scrape each other, as on the rails (the same sparks: RAIL_SPARKS' look,
+       * speeds and pool): a burst at the contact point on a hit (more and faster the harder it is), a stream
+       * while they slide along each other. They fly out sideways from the contact (both ways along it) and
+       * back against the cars' travel. A hard hit involving the player also gives a short camera jolt
+       * (CAR_HIT_SHAKE). Thresholds on the cars' closing speed (hit) / sliding speed (scrape), units/s.
+       */
+      const CAR_HIT_SPARKS = {
+        impactThreshold: 1.5,
+        impactFull: 12,
+        scrapeThreshold: 2,
+        scrapeFull: 14,
+        height: 0.44, // the contact's height above the ground under the cars (where the bumpers meet, as on the rails)
+        cooldown: 0.12, // s: one burst per pair at most this often (a push keeps them in contact)
+      };
+      /** The jolt: from hits this strong (0–1, the sparks' strength), its size at full strength (× the landing shake) and length. */
+      const CAR_HIT_SHAKE = { from: 0.35, amount: 0.55, duration: 0.32, chase: 0.25 }; // chase: its share on camera 2's position
+      const _carHitPair = new Map(); // "i|j" → { touching, lastBurst, acc }
+      let _raceStepClock = 0;
+      function carHitSparks(cA, cB, key, r, relVx, relVz, dt) {
+        const S = CAR_HIT_SPARKS;
+        let st = _carHitPair.get(key);
+        if (!st) _carHitPair.set(key, (st = { touching: false, lastBurst: -1, acc: 0 }));
+        const first = !st.touching;
+        st.touching = true;
+        st.seen = _raceStepClock;
+        const nx = r.nx, nz = r.nz;
+        const tx = -nz, tz = nx;
+        const cy = (cA.pos.y + cB.pos.y) * 0.5 - carBottomOffsetY + S.height;
+        // Back against the cars' (mean) travel.
+        const mvx = (cA.state.bumpVX + Math.sin(cA.state.angle) * cA.state.speed + cB.state.bumpVX + Math.sin(cB.state.angle) * cB.state.speed) * 0.5;
+        const mvz = (cA.state.bumpVZ + Math.cos(cA.state.angle) * cA.state.speed + cB.state.bumpVZ + Math.cos(cB.state.angle) * cB.state.speed) * 0.5;
+        const ml = Math.hypot(mvx, mvz) || 1;
+        const bx = -mvx / ml, bz = -mvz / ml;
+        const emit = (count, strength) => {
+          const half = Math.ceil(count / 2);
+          emitRailSparks(r.px, cy, r.pz, tx, tz, bx, bz, half, strength); // out to both sides of the contact
+          emitRailSparks(r.px, cy, r.pz, -tx, -tz, bx, bz, count - half, strength);
+        };
+        const R = RAIL_SPARKS;
+        if (r.hitSpeed > S.impactThreshold && (first || _raceStepClock - st.lastBurst > S.cooldown)) {
+          st.lastBurst = _raceStepClock;
+          const strength = Math.min(1, (r.hitSpeed - S.impactThreshold) / Math.max(0.01, S.impactFull - S.impactThreshold));
+          emit(Math.round(R.burstMin + (R.burstMax - R.burstMin) * strength), strength);
+          if (strength >= R.flashFrom && _rsFlash) {
+            _rsFlash.position.set(r.px, cy + 0.25, r.pz);
+            _rsFlash.intensity = Math.max(_rsFlash.intensity, R.flashIntensity * strength);
+          }
+          if ((cA.isPlayer || cB.isPlayer) && strength >= CAR_HIT_SHAKE.from) {
+            triggerCarHitShake((CAR_HIT_SHAKE.amount * (strength - CAR_HIT_SHAKE.from)) / (1 - CAR_HIT_SHAKE.from) + CAR_HIT_SHAKE.amount * 0.4);
+          }
+        }
+        // Scrape: sliding along each other.
+        const slide = Math.abs(relVx * tx + relVz * tz);
+        if (slide <= S.scrapeThreshold) {
+          st.acc = 0;
+          return;
+        }
+        const strength = Math.min(1, (slide - S.scrapeThreshold) / Math.max(0.01, S.scrapeFull - S.scrapeThreshold));
+        st.acc += R.scrapeRate * strength * dt;
+        const n = Math.floor(st.acc);
+        if (n > 0) {
+          st.acc -= n;
+          emit(n, strength);
+        }
+      }
+
       /** Car-to-car contacts, every pair (two passes, as in the meeting room). */
-      function collideRaceCars() {
+      function collideRaceCars(dt = 1 / 60) {
+        _raceStepClock += dt;
         if (!_carRailFoot.ok) return;
         for (let pass = 0; pass < 2; pass++) {
           for (let i = 0; i < _raceCars.length; i++) {
@@ -5199,13 +5289,17 @@ let _worldSwitched = false;
               if (!raceCarCanBump(cB)) continue;
               const A = readRaceCarKinematics(cA, _raceKin[0] || (_raceKin[0] = {}));
               const B = readRaceCarKinematics(cB, _raceKin[1] || (_raceKin[1] = {}));
+              const relVx = B.vx - A.vx, relVz = B.vz - A.vz; // before the impulse (for the scrape)
               if (!solveCarBump(A, B, _raceBumpRes)) continue;
               const r = _raceBumpRes;
+              if (pass === 0) carHitSparks(cA, cB, i + "|" + j, r, relVx, relVz, dt);
               applyRaceCarBump(cA, A, r.impulsed, -r.nx * r.pushA, -r.nz * r.pushA);
               applyRaceCarBump(cB, B, r.impulsed, r.nx * r.pushB, r.nz * r.pushB);
             }
           }
         }
+        // Pairs no longer touching: the next contact is a new hit.
+        for (const st of _carHitPair.values()) if (st.seen !== _raceStepClock) st.touching = false;
       }
 
       /**
@@ -5248,7 +5342,7 @@ let _worldSwitched = false;
           collideCarWithRails(rc.pos, rc.state, dt);
         }
         // No pushing while the cars are held (waiting / countdown / finished).
-        if (!locked) collideRaceCars();
+        if (!locked) collideRaceCars(dt);
         // A car pushed by another one must still not end up inside a rail.
         for (const rc of _raceCars) {
           if (rc.isPlayer && (carFalling || carState.velY !== 0)) continue;
@@ -14994,11 +15088,13 @@ let _worldSwitched = false;
 
           const _carCam1Shake =
             camera === carCamera ? advanceCarCam1LandingShake(rawDt) : null;
+          const _carHitJolt = advanceCarHitShake(rawDt); // car-to-car hits (camera 1: its look; camera 2: its position)
           if (camera === carCamera || camera === carCameraFollow) {
             if (camera === carCamera) {
               getCarCameraLookAtPoint(_carMatrixLookAt);
               controls.target.copy(_carMatrixLookAt);
               if (_carCam1Shake) controls.target.add(_carCam1Shake);
+              if (_carHitJolt) controls.target.add(_carHitJolt);
             } else {
               controls.target.copy(car.position);
             }
@@ -15054,6 +15150,11 @@ let _worldSwitched = false;
             if (car && gameplayCam) kitchenCameraDrag.apply(camera, getCarCameraLookAtPoint(_kitchenDragTarget));
           }
           updateKitchenChaseCamera(Math.min(rawDt, 0.1));
+          if (_carHitJolt && camera === chaseCamera) {
+            // The chase camera is placed afresh each frame: the jolt is just this frame's offset.
+            chaseCamera.position.addScaledVector(_carHitJolt, CAR_HIT_SHAKE.chase);
+            chaseCamera.updateMatrixWorld();
+          }
           applyKitchenIntroCamera(Math.min(rawDt, 0.1));
           applyKitchenJumpCamera();
           applyKitchenCountdownCamera();
