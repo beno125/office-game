@@ -14275,8 +14275,8 @@ diffuseColor.a = 1.0;
       const loader = new GLTFLoader();
       loader.setResourcePath("./");
       /**
-       * The campus snow globe (snowball-campus.glb, from snowball-campus.gltf): a desk ornament on the desk's
-       * front-left, between the hand and the papers. Scaled to `width` across (exported ~13; was 4, 3, 2.2),
+       * The campus snow globe (snowball-campus.glb, from snowball-campus.gltf): a desk ornament just right of
+       * the hand, level with it (was the desk's front-left, at -13, 0). Scaled to `width` across (exported ~13; was 4, 3, 2.2),
        * centred at (`x`, `z`) and standing on the desk top. The dome (snowballCup, no material in the file) is
        * clear glass (`glass`); the base (snowballBase) is white matte plastic (`base`); the campus parts are
        * plastic (`parts`) in their own colours (white where the file has none), made to stand out in the dark
@@ -14287,9 +14287,14 @@ diffuseColor.a = 1.0;
        */
       const SNOW_GLOBE = {
         width: 2.6,
-        x: -13,
-        z: 0,
-        glass: { color: 0xffffff, roughness: 0.05, opacity: 0.18 },
+        x: -10.25,
+        z: -8.9,
+        /**
+         * Dome glass: nearly clear face-on (`opacity`) and denser / brighter toward its curved edges (Fresnel:
+         * `edgeOpacity`, `edgeGlow`, by `edgePower`), with sharp reflections (`roughness`, a clear coat,
+         * `envMapIntensity`); was a flat 0.18 opacity, roughness 0.05. No transmission (an extra render pass).
+         */
+        glass: { color: 0xffffff, roughness: 0.02, opacity: 0.06, edgeOpacity: 0.55, edgeGlow: 0.22, edgePower: 3, envMapIntensity: 2.2 },
         base: { color: 0xf2f2f0, roughness: 0.85, metalness: 0 },
         parts: { roughness: 0.55, metalness: 0, boost: 1.35, glow: 0.35 },
         snow: { radius: 0.97, edge: 0.3, centre: 1.2, bumps: 0.4, rings: 28, segments: 96, color: 0xf2f7ff, roughness: 0.9, glow: 0.22 },
@@ -14705,15 +14710,31 @@ diffuseColor.a = 1.0;
         g.traverse((node) => {
           if (!node.isMesh) return;
           if (node.name === "snowballCup") {
-            node.material = new THREE.MeshPhysicalMaterial({
-              color: S.glass.color,
-              roughness: S.glass.roughness,
+            const G = S.glass;
+            const glass = new THREE.MeshPhysicalMaterial({
+              color: G.color,
+              roughness: G.roughness,
               metalness: 0,
+              ior: 1.5,
+              clearcoat: 1,
+              clearcoatRoughness: 0.02,
+              envMapIntensity: G.envMapIntensity,
               transparent: true,
-              opacity: S.glass.opacity,
+              opacity: G.opacity,
               depthWrite: false,
               side: THREE.DoubleSide,
             });
+            glass.onBeforeCompile = (sh) => {
+              sh.fragmentShader = sh.fragmentShader.replace(
+                "#include <opaque_fragment>",
+                `#include <opaque_fragment>
+                float glassFres = pow(1.0 - saturate(abs(dot(geometryNormal, geometryViewDir))), ${G.edgePower.toFixed(1)});
+                gl_FragColor.a = mix(gl_FragColor.a, ${G.edgeOpacity.toFixed(3)}, glassFres);
+                gl_FragColor.rgb += glassFres * ${G.edgeGlow.toFixed(3)};`,
+              );
+            };
+            glass.customProgramCacheKey = () => "snowGlobeGlass";
+            node.material = glass;
             return;
           }
           if (node.name === "snowballBase") {
