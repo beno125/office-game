@@ -1,11 +1,11 @@
-/* "Skip intro" button (cinematicIntro.js): on the bottom letterbox bar, right side. */
+/* "Skip intro" button (cinematicIntro.js): on the bottom letterbox bar, left side (was the right). */
 :root {
-  --wx-intro-skip-inset: 16px; /* from the right edge and the bottom */
+  --wx-intro-skip-inset: 16px; /* from the left edge and the bottom */
 }
 
 .wx-intro-skip {
   position: absolute;
-  right: max(var(--wx-intro-skip-inset), env(safe-area-inset-right));
+  left: max(var(--wx-intro-skip-inset), env(safe-area-inset-left));
   bottom: max(var(--wx-intro-skip-inset), env(safe-area-inset-bottom));
   z-index: 5; /* over the letterbox bars (4) */
   font-weight: 400; /* not bold */
