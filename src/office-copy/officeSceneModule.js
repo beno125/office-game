@@ -5521,6 +5521,45 @@ let _officeSceneAnimationFrame = 0;
         if (mv < 0) carState.speed = 0;
         return true;
       }
+      /**
+       * The snow globe's round collider against the car's own rotated footprint (half length along its
+       * heading, half width across), not the larger `carR` circle: beside the globe, by the hand, that stopped
+       * the car ~0.4 short of it. Pushed out from the nearest point of the footprint; stopped only when driving
+       * into it.
+       */
+      function resolveCarSnowGlobe(bx, bz, r) {
+        const sa = Math.sin(carState.angle);
+        const ca = Math.cos(carState.angle);
+        const hl = halfL * storedCarScale;
+        const hw = halfW * storedCarScale;
+        const dx = bx - car.position.x;
+        const dz = bz - car.position.z;
+        // The globe's centre in the car's frame (f: forward, s: side).
+        const f = dx * sa + dz * ca;
+        const sd = dx * ca - dz * sa;
+        const cf = Math.max(-hl, Math.min(hl, f));
+        const cs = Math.max(-hw, Math.min(hw, sd));
+        const ef = f - cf;
+        const es = sd - cs;
+        const dist = Math.hypot(ef, es);
+        if (dist >= r) return false;
+        let nx, nz, depth;
+        if (dist > 1e-6) {
+          // From the footprint's nearest point toward the globe, in world axes.
+          nx = (ef * sa + es * ca) / dist;
+          nz = (ef * ca - es * sa) / dist;
+          depth = r - dist;
+        } else {
+          const toward = Math.hypot(dx, dz) || 1;
+          nx = dx / toward;
+          nz = dz / toward;
+          depth = r + Math.min(hl, hw);
+        }
+        car.position.x -= nx * depth;
+        car.position.z -= nz * depth;
+        if ((sa * nx + ca * nz) * carState.speed > 0) carState.speed = 0;
+        return true;
+      }
       const _gdCarPush = new THREE.Vector3();
       const _gdCarQuat = new THREE.Quaternion();
       /** Push the car out of the gum dispenser box, in the box's own rotated frame. */
@@ -5560,16 +5599,19 @@ let _officeSceneAnimationFrame = 0;
        * under the tall gum machine turned a knock into rocking on its edge and it moved ~0.02 (knock was
        * 0.55 x speed in 3.5..8.5, friction 0.22, damping 0.3). Now it slides with no desk friction
        * (`friction`) and `damping` (linear, per second) stops it: knock `mult` x speed in `min`..`max`
-       * (speed capped at `cap`); a knock of 12 slides ~2.5.
+       * (speed capped at `cap`). It moved too easily (was mult 1.0, 5..12, cap 14, damping 0.99: ~2 units at
+       * speed 9), so now about half that.
        * The bottle had no knock of its own (only the solver contact: friction stopped it within ~0.6): on
        * contact it is now brought up to `mult` x car speed in `min`..`max` along the car's way (faster than the
        * car, so it leaves it), with `lift` up (its base leaves the desk before the car's push and friction undo
        * the tip) and a tip (`tip` x that, rad/s) so it falls over away from the car and rolls; at most once per
-       * `cooldownMs`.
+       * `cooldownMs`. It also moved too easily (was mult 1.3, 4..13, lift 14, tip 1.2: ~2.5 units at speed 8),
+       * and the car drove on through it carrying it along: while touching it the car keeps `carKeep` of its
+       * speed per physics step (it feels heavier).
        */
       const CAR_PUSH = {
-        gum: { mult: 1.0, min: 5, max: 12, cap: 14, friction: 0, damping: 0.99 },
-        bottle: { mult: 1.3, min: 4, max: 13, lift: 14, tip: 1.2, minSpeed: 1, cooldownMs: 250 },
+        gum: { mult: 0.6, min: 3, max: 7, cap: 8, friction: 0, damping: 0.995 },
+        bottle: { mult: 0.8, min: 2, max: 8, lift: 8, tip: 0.8, minSpeed: 1, cooldownMs: 250, carKeep: 0.8 },
       };
       let _bottleLastKnockMs = 0;
       /** Car touched the bottle: kick it along the car's way (see CAR_PUSH.bottle). */
@@ -14579,7 +14621,7 @@ diffuseColor.a = 1.0;
        * sized points were blobs up close and vanished from afar), one instanced mesh.
        */
       const SNOW_GLOBE_FLAKES = {
-        count: 450,
+        count: 900, // was 450
         minSpeed: 1.5,
         swirl: 2.2,
         lift: 2.5,
@@ -16727,6 +16769,13 @@ diffuseColor.a = 1.0;
                   }
                   continue;
                 }
+                if (pb === snowGlobePhysBody) {
+                  if (Math.abs(dy) < he.y + carR && resolveCarSnowGlobe(bx, bz, he.x)) {
+                    anyOverlap = true;
+                    shakeSnowGlobe(_speedBeforeBlocks);
+                  }
+                  continue;
+                }
                 if (pb === gumDispenserPhysBody) {
                   if (resolveCarGumDispenserBox(he, bx, by, bz, carR)) {
                     anyOverlap = true;
@@ -16761,7 +16810,6 @@ diffuseColor.a = 1.0;
                   if (allowDriveOnto) continue;
 
                   anyOverlap = true;
-                  if (pb === snowGlobePhysBody) shakeSnowGlobe(_speedBeforeBlocks);
                   if (distXZ > 0.001) {
                     car.position.x += (dx / distXZ) * overlap;
                     car.position.z += (dz / distXZ) * overlap;
@@ -18427,6 +18475,7 @@ diffuseColor.a = 1.0;
           }
 
           let carOnTable = false;
+          let bottleCarContact = false;
           let carOnRampY = null;
           let carOnRampObject = null;
           let carOnRampShouldJump = false;
@@ -18453,6 +18502,7 @@ diffuseColor.a = 1.0;
               if (_allCarBodies.includes(other)) {
                 unfreezeKnockableBody(bottlePhysBody);
                 knockBottleFromCar();
+                bottleCarContact = true;
               }
             }
             if (certifiedPhysBody && (bi === certifiedPhysBody || bj === certifiedPhysBody)) {
@@ -18462,6 +18512,7 @@ diffuseColor.a = 1.0;
               }
             }
           }
+          if (bottleCarContact) carState.speed *= CAR_PUSH.bottle.carKeep; // the bottle holds the car back
           if (car && carState.velY <= 0) {
             const leftRampSample = sampleCarOnRampLeft();
             onRampLeftThisFrame = !!leftRampSample;
