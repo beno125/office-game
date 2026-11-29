@@ -4753,6 +4753,65 @@ let _officeSceneAnimationFrame = 0;
         metalness: 0.08,
       });
 
+      /**
+       * The desk's surface texture (as on the meeting room's table: Poliigon PlasticMoldWorn 7486): its
+       * normal, roughness and AO maps on the desk's material, no colour map, so the desk stays the same
+       * white. Box-mapped in world units (`tile` per repeat). `enabled: false` reverts to the plain desk.
+       * `normalScale` sets the bumps' strength, `roughness` the base roughness × the roughness map (plain
+       * desk: 0.5), `aoIntensity` the AO map's strength.
+       */
+      const OFFICE_TABLE_TEXTURE = {
+        enabled: true,
+        set: "Poliigon_PlasticMoldWorn_7486",
+        tile: 6,
+        normalScale: 0.7,
+        roughness: 0.75,
+        aoIntensity: 0.6,
+      };
+      /** Box-mapped UVs (world units / tile) on the desk mesh, then the texture maps on its material. */
+      function applyOfficeTableTexture(mesh) {
+        const T = OFFICE_TABLE_TEXTURE;
+        if (!T.enabled || !mesh || !mesh.geometry) return;
+        mesh.updateWorldMatrix(true, false);
+        const geo = mesh.geometry.clone();
+        const pos = geo.attributes.position;
+        if (!geo.attributes.normal) geo.computeVertexNormals();
+        const nrm = geo.attributes.normal;
+        const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+        const p = new THREE.Vector3();
+        const n = new THREE.Vector3();
+        const uv = new Float32Array(pos.count * 2);
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+          n.fromBufferAttribute(nrm, i).applyMatrix3(nm);
+          const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+          let u, v;
+          if (ay >= ax && ay >= az) { u = p.x; v = p.z; }
+          else if (ax >= az) { u = p.z; v = p.y; }
+          else { u = p.x; v = p.y; }
+          uv[i * 2] = u / T.tile;
+          uv[i * 2 + 1] = v / T.tile;
+        }
+        geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        mesh.geometry = geo;
+        const loader = new THREE.TextureLoader();
+        const load = (suffix) => {
+          const tex = loader.load(officeAsset(`textures/${T.set}/${T.set}_${suffix}.jpg`));
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          tex.colorSpace = THREE.NoColorSpace;
+          tex.anisotropy = 4;
+          return tex;
+        };
+        const m = tablePlateMaterial;
+        m.normalMap = load("Normal");
+        m.normalScale.set(T.normalScale, T.normalScale);
+        m.roughnessMap = load("Roughness");
+        m.roughness = T.roughness;
+        m.aoMap = load("AmbientOcclusion");
+        m.aoMapIntensity = T.aoIntensity;
+        m.needsUpdate = true;
+      }
+
       function applyTablePlateMaterial(mesh) {
         if (!mesh) return;
         if (Array.isArray(mesh.material)) {
@@ -14861,6 +14920,7 @@ diffuseColor.a = 1.0;
           }
           findTablePlateMesh(model);
           applyTablePlate(model);
+          applyOfficeTableTexture(tablePlateMesh);
           placeSnowGlobe();
           findRampLeft(model);
           findGumsTank(model);
