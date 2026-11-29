@@ -3426,6 +3426,13 @@ let _officeSceneAnimationFrame = 0;
         fillScale: 1,
         openHold: 2.6,
         closeTime: 0.5,
+        /**
+         * Its lines (streaks running down into it, flow -1) reach higher out of the drawer and more of them show,
+         * so they read as "jump in here": `escape.distance` 9 (was 5), `escape.steady` 0.45 of them while it's
+         * open (was 0.3), `tunnelLen` longer (was 0.6..1.8). Lengths are × the drawer's fit scale.
+         */
+        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45 },
+        tunnelLen: [0.9, 2.6],
       };
       /** The ring's settings × s: every length, size and speed (its times unchanged, so its sequence is the same). */
       function scaleDrawerRing(P, s) {
@@ -8221,154 +8228,12 @@ let _officeSceneAnimationFrame = 0;
         syncStarFromPhysics();
       }
 
-      /**
-       * The drawer portal's arrow and "Next level" label, in the game UI's look (tokens.css): white `text`,
-       * Wix Blue `select` frame and tag, a `glow` behind the arrow; Madefor Display 800 at `fontPx` with
-       * `tracking` (em), the `tag` chip in Madefor Text 600. Sizes in the effect plane's units (`arrowSize`,
-       * `labelWidth`, the label `labelY` above the arrow); canvas pixels for strokes and handles.
-       */
-      const DRAWER_PORTAL_LABEL = {
-        label: "Next level",
-        tag: "Portal",
-        font: '"Wix Madefor Display", system-ui, sans-serif',
-        tagFont: '"Wix Madefor Text", system-ui, sans-serif',
-        fontPx: 132,
-        tagPx: 30,
-        tracking: -0.035,
-        text: "#f5f6f8",
-        select: "#116dff",
-        glow: "rgba(12, 110, 252, 0.95)",
-        frameStroke: 4,
-        handle: 20,
-        arrowStroke: 20,
-        arrowSize: 1.15,
-        labelWidth: 3.6,
-        labelY: 1.35,
-      };
       function setupDrawerPortalEffect() {
         if (!_drawerEffectMesh || _drawerRing) return;
         _drawerEffectMesh.position.z += 0.6;
 
 
-        _drawerPortalArrow = new THREE.Group();
-        _drawerPortalArrow.name = "drawerPortalDownArrow";
-        // The game's design language ("Editor Mode", game/ui/tokens.css): a thin rounded line arrow (the UI's
-        // arrow icon, pointing down) in white with a soft Wix Blue glow, and "Next level" in Wix Madefor Display
-        // 800, white with tight tracking, in the editor's blue selection frame (white square handles, a blue name
-        // tag), like the HUD's FINISH. Was a bevelled magenta 3D arrow and pink neon Arial. Camera-facing
-        // sprites; the group's bob / pulse / fade below are unchanged.
-        const P = DRAWER_PORTAL_LABEL;
-        const arrowCanvas = document.createElement("canvas");
-        arrowCanvas.width = arrowCanvas.height = 256;
-        const labelCanvas = document.createElement("canvas");
-        labelCanvas.width = 1024;
-        labelCanvas.height = 320;
-        const drawPortalLabel = () => {
-          const a = arrowCanvas.getContext("2d");
-          a.clearRect(0, 0, 256, 256);
-          a.lineCap = "round";
-          a.lineJoin = "round";
-          a.lineWidth = P.arrowStroke;
-          a.strokeStyle = P.text;
-          const arrowPath = () => {
-            a.beginPath();
-            a.moveTo(128, 34);
-            a.lineTo(128, 214);
-            a.moveTo(58, 146);
-            a.lineTo(128, 216);
-            a.lineTo(198, 146);
-          };
-          a.shadowColor = P.glow;
-          a.shadowBlur = 30;
-          arrowPath();
-          a.stroke();
-          a.shadowBlur = 0;
-          arrowPath();
-          a.stroke();
-
-          const c = labelCanvas.getContext("2d");
-          const W = labelCanvas.width, H = labelCanvas.height;
-          c.clearRect(0, 0, W, H);
-          c.font = `800 ${P.fontPx}px ${P.font}`;
-          if ("letterSpacing" in c) c.letterSpacing = `${(P.tracking * P.fontPx).toFixed(1)}px`;
-          c.textAlign = "center";
-          c.textBaseline = "middle";
-          const tw = c.measureText(P.label).width;
-          const fw = tw + P.fontPx * 0.6, fh = P.fontPx * 1.18;
-          const fx = (W - fw) / 2, fy = H * 0.6 - fh / 2;
-          // Text: soft white glow, then a crisp pass.
-          c.fillStyle = P.text;
-          c.shadowColor = "rgba(245, 246, 248, 0.55)";
-          c.shadowBlur = 28;
-          c.fillText(P.label, W / 2, fy + fh / 2 + P.fontPx * 0.04);
-          c.shadowBlur = 0;
-          c.fillText(P.label, W / 2, fy + fh / 2 + P.fontPx * 0.04);
-          // Selection frame and its corner handles.
-          c.lineWidth = P.frameStroke;
-          c.strokeStyle = P.select;
-          c.strokeRect(fx, fy, fw, fh);
-          const hs = P.handle;
-          for (const [hx, hy] of [[fx, fy], [fx + fw, fy], [fx, fy + fh], [fx + fw, fy + fh]]) {
-            c.fillStyle = "#ffffff";
-            c.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
-            c.lineWidth = P.frameStroke * 0.75;
-            c.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
-          }
-          // Name tag above the frame's top-left corner.
-          c.font = `600 ${P.tagPx}px ${P.tagFont}`;
-          if ("letterSpacing" in c) c.letterSpacing = "0px";
-          c.textAlign = "left";
-          const tagW = c.measureText(P.tag).width + P.tagPx * 0.9, tagH = P.tagPx * 1.55;
-          const tx = fx - P.frameStroke / 2, ty = fy - tagH - P.tagPx * 0.35;
-          c.fillStyle = P.select;
-          c.beginPath();
-          if (c.roundRect) c.roundRect(tx, ty, tagW, tagH, P.tagPx * 0.2);
-          else c.rect(tx, ty, tagW, tagH);
-          c.fill();
-          c.fillStyle = "#ffffff";
-          c.fillText(P.tag, tx + P.tagPx * 0.45, ty + tagH / 2 + 1);
-          arrowTexture.needsUpdate = true;
-          labelTexture.needsUpdate = true;
-        };
-        const arrowTexture = new THREE.CanvasTexture(arrowCanvas);
-        const labelTexture = new THREE.CanvasTexture(labelCanvas);
-        arrowTexture.colorSpace = labelTexture.colorSpace = THREE.SRGBColorSpace;
-        drawPortalLabel();
-        // Redrawn once the Wix Madefor fonts are in (the first draw may use the fallback).
-        if (document.fonts && document.fonts.load) {
-          Promise.all([
-            document.fonts.load(`800 ${P.fontPx}px ${P.font}`),
-            document.fonts.load(`600 ${P.tagPx}px ${P.tagFont}`),
-          ]).then(drawPortalLabel).catch(() => {});
-        }
-        const spriteMat = (map, maxOpacity) => {
-          const m = new THREE.SpriteMaterial({
-            map,
-            transparent: true,
-            opacity: 0,
-            depthWrite: false,
-            depthTest: true,
-            toneMapped: false,
-          });
-          m.userData.maxOpacity = maxOpacity;
-          _drawerPortalArrowMaterials.push(m);
-          return m;
-        };
-        const arrowSprite = new THREE.Sprite(spriteMat(arrowTexture, 0.95));
-        arrowSprite.name = "drawerPortalArrowIcon";
-        arrowSprite.scale.set(P.arrowSize, P.arrowSize, 1);
-        const arrowText = new THREE.Sprite(spriteMat(labelTexture, 1));
-        arrowText.name = "drawerPortalNextLevelText";
-        arrowText.position.y = P.labelY;
-        arrowText.scale.set(P.labelWidth, (P.labelWidth * labelCanvas.height) / labelCanvas.width, 1);
-        _drawerPortalArrow.add(arrowSprite, arrowText);
-        _drawerPortalArrow.position.y = 5;
-        _drawerPortalArrow.renderOrder = 110;
-        _drawerPortalArrow.traverse((node) => {
-          node.frustumCulled = false;
-          node.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
-        });
-        _drawerEffectMesh.add(_drawerPortalArrow);
+        // No arrow or "Next level" label over it (removed): its rising lines (DRAWER_RING.escape) point the way in.
 
         // The ring: lying in the drawer facing up, fitted to its inside (found from the drawer's own mesh).
         {
