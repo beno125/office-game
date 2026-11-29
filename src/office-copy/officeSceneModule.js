@@ -3429,12 +3429,12 @@ let _officeSceneAnimationFrame = 0;
         /**
          * Its lines (streaks running down into it, flow -1) reach higher out of the drawer and more of them show,
          * so they read as "jump in here": `escape.distance` 9 (was 5), `escape.steady` 0.45 of them while it's
-         * open (was 0.3), `tunnelLen` longer (was 0.6..1.8). They come from all round (`spreadDeg` 4..18, was
+         * open (was 0.3), `tunnelLen` longer (was 0.6..1.8). They come from all round (`spreadDeg` 2..12, was
          * 1.5..9; wider ones went under the desk's top) and swirl in round the axis (`swirl`, radians over the
-         * distance; was straight).
+         * distance; was straight). The drawer's fit ignores these (see `fitEscape`).
          * Lengths are × the drawer's fit scale.
          */
-        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45, spreadDeg: [4, 18], swirl: 2.4 },
+        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45, spreadDeg: [2, 12], swirl: 2.4 },
         tunnelLen: [0.9, 2.6],
       };
       /** The ring's settings × s: every length, size and speed (its times unchanged, so its sequence is the same). */
@@ -8269,12 +8269,15 @@ let _officeSceneAnimationFrame = 0;
           };
           // Scaled to fill it: its reach across up to the walls (the shorter of the two spans), never larger than the Kitchen's.
           const m = R.padding;
-          const r1 = drawerRingReach(R);
+          // Fitted with the lines' original cone (PORTAL_RING_DEFAULTS.escape): its wider, higher lines rise up out
+          // of the drawer, so they mustn't shrink the ring (they had: escape distance × tan(spread) counts in its reach).
+          const fitEscape = (Q, k) => ({ ...Q, escape: { ...PORTAL_RING_DEFAULTS.escape, distance: PORTAL_RING_DEFAULTS.escape.distance * k } });
+          const r1 = drawerRingReach(fitEscape(R, 1));
           const s =
             R.fillScale *
             Math.min(1, (inside.maxX - inside.minX - 2 * m) / (2 * r1.side), (inside.maxZ - inside.minZ - 2 * m) / (2 * r1.side));
           const P = scaleDrawerRing(R, s);
-          const reach = drawerRingReach(P);
+          const reach = drawerRingReach(fitEscape(P, s));
           // Against the inner front, centred between the walls, just over the bottom (it moves with the drawer: a child of its effect plane).
           const centre = new THREE.Vector3((inside.minX + inside.maxX) / 2, inside.minY + reach.body + m, inside.maxZ - reach.side - m);
           _drawerEffectMesh.updateMatrixWorld(true);
