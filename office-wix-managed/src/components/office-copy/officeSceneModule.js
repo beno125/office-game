@@ -13519,6 +13519,12 @@ let _officeSceneAnimationFrame = 0;
         );
       }
 
+      /**
+       * The vase's soil (plantGround.001): a flat disc as wide as the vase's inside wall, drawn with a strong
+       * depth offset (polygonOffset -4 / -2), so from the side it showed through the vase wall. Now no offset,
+       * and the disc is `scale` of its width (about its centre) so its edge sits just inside the wall.
+       */
+      const PLANT_GROUND_FIT = { scale: 0.97 };
       function setupPlantGroundTexture(model) {
         let ground = model.getObjectByName("plantGround.001");
         if (!ground?.isMesh) {
@@ -13558,6 +13564,15 @@ let _officeSceneAnimationFrame = 0;
           uvs[i * 2 + 1] = v;
         }
         geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+        const cx = (bb.min.x + bb.max.x) / 2;
+        const cz = (bb.min.z + bb.max.z) / 2;
+        for (let i = 0; i < pos.count; i++) {
+          pos.setX(i, cx + (pos.getX(i) - cx) * PLANT_GROUND_FIT.scale);
+          pos.setZ(i, cz + (pos.getZ(i) - cz) * PLANT_GROUND_FIT.scale);
+        }
+        pos.needsUpdate = true;
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
         ground.geometry = geo;
 
         const mat = new THREE.MeshBasicMaterial({
@@ -13565,9 +13580,6 @@ let _officeSceneAnimationFrame = 0;
           side: THREE.DoubleSide,
           depthWrite: true,
           depthTest: true,
-          polygonOffset: true,
-          polygonOffsetFactor: -4,
-          polygonOffsetUnits: -2,
         });
         applyPlantGroundStencilMask(mat);
         ground.material = mat;
