@@ -16539,13 +16539,16 @@ diffuseColor.a = 1.0;
       let airPlaneModel = null;
       /**
        * The paper airplane: lit by the room like the rest of the scene (was MeshBasicMaterial, which ignores
-       * the lights, so it stayed pure white in the dark room). Matte paper: `roughness`, no metal.
+       * the lights, so it stayed pure white in the dark room). Matte paper: `roughness`, no metal; lit only by
+       * the room it came out too dark, so it also glows a little on its own (`emissive` x `glow`).
        */
-      const AIRPLANE_LOOK = { color: 0xffffff, roughness: 0.85 };
+      const AIRPLANE_LOOK = { color: 0xffffff, roughness: 0.85, emissive: 0xffffff, glow: 0.35 };
       const airPlaneMaterial = new THREE.MeshStandardMaterial({
         color: AIRPLANE_LOOK.color,
         roughness: AIRPLANE_LOOK.roughness,
         metalness: 0,
+        emissive: AIRPLANE_LOOK.emissive,
+        emissiveIntensity: AIRPLANE_LOOK.glow,
         side: THREE.DoubleSide,
       });
       const airPlaneFlight = {
