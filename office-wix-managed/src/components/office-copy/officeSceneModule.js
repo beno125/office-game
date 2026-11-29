@@ -16537,10 +16537,16 @@ diffuseColor.a = 1.0;
       }
 
       let airPlaneModel = null;
-      const airPlaneMaterial = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
+      /**
+       * The paper airplane: lit by the room like the rest of the scene (was MeshBasicMaterial, which ignores
+       * the lights, so it stayed pure white in the dark room). Matte paper: `roughness`, no metal.
+       */
+      const AIRPLANE_LOOK = { color: 0xffffff, roughness: 0.85 };
+      const airPlaneMaterial = new THREE.MeshStandardMaterial({
+        color: AIRPLANE_LOOK.color,
+        roughness: AIRPLANE_LOOK.roughness,
+        metalness: 0,
         side: THREE.DoubleSide,
-        toneMapped: true,
       });
       const airPlaneFlight = {
         speed: 10.0,
