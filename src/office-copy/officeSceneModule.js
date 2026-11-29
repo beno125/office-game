@@ -2291,6 +2291,12 @@ let _officeSceneAnimationFrame = 0;
         _gamingAccentLevel = 1;
         _sceneExposure = 1 - OFFICE_INTRO_DARK_SWITCH_DIP * Math.sin(Math.PI * p);
       }
+      /**
+       * In the musa + hand shot musa waves once (its usual wave, MUSA_ANIM.wave), starting `lead` s before the
+       * hand's green flame comes on; no random waves during the intro.
+       */
+      const OFFICE_INTRO_MUSA_WAVE = { lead: 0.8 };
+      let _introMusaWaved = false;
       /** The hand's green flame: from the moment the camera passes the hand until just before the cut. */
       let _introHandFxStarted = false;
       function updateOfficeIntroHandFx(t) {
@@ -2298,6 +2304,10 @@ let _officeSceneAnimationFrame = 0;
         const start = officeIntro.shotStart("musaHand");
         const sec = OFFICE_INTRO_SHOTS.find((sh) => sh.name === "musaHand").sec;
         const on = start + getMusaHandPath().arriveU * sec;
+        if (!_introMusaWaved && t >= on - OFFICE_INTRO_MUSA_WAVE.lead) {
+          _introMusaWaved = true;
+          startMusaWave();
+        }
         const active = t >= on && t < start + sec - OFFICE_INTRO_HAND_FX_END_SEC;
         if (active && !_introHandFxStarted) {
           _introHandFxStarted = true;
@@ -7269,6 +7279,11 @@ let _officeSceneAnimationFrame = 0;
         _musaAnim.hips.next = r(MUSA_ANIM.hips.every);
         _musaAnim.on = true;
       }
+      /** Starts musa's wave now (the intro's timed wave). */
+      function startMusaWave() {
+        if (!_musaAnim.on) return;
+        _musaAnim.wave.start = _musaAnim.t || 1e-6;
+      }
       /** Per frame: the wave and the hip wiggle (each now and then, easing in and out). */
       function updateMusaAnimation(dt) {
         if (!_musaAnim.on) return;
@@ -7290,6 +7305,8 @@ let _officeSceneAnimationFrame = 0;
           return Math.sin(u * cfg.hz * Math.PI * 2) * e;
         };
         const W = MUSA_ANIM.wave, H = MUSA_ANIM.hips;
+        // During the intro it waves only on cue (startMusaWave); the random ones resume a pause after it.
+        if (officeIntro.state !== "done" && !A.wave.start) A.wave.next = A.t + r(W.every);
         const w = run(A.wave, W);
         A.uniforms.uMusaArm.value = w * W.arm;
         A.uniforms.uMusaForearm.value = w * W.forearm;
