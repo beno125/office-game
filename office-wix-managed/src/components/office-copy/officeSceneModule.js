@@ -14343,6 +14343,19 @@ diffuseColor.a = 1.0;
             idx.push(a, b, c, b, d, c);
           }
         }
+        // The side all round (its own vertices, so the rim stays a sharp edge): from the snow's edge down to
+        // the base's top, so the layer is a closed shape.
+        const side = pos.length / 3;
+        for (let k = 0; k < N.segments; k++) {
+          const a = (k / N.segments) * Math.PI * 2;
+          const x = cx + Math.cos(a) * R, z = cz + Math.sin(a) * R;
+          pos.push(x, topY + height(R, a), z, x, topY, z);
+        }
+        for (let k = 0; k < N.segments; k++) {
+          const t0 = side + k * 2, b0 = t0 + 1;
+          const t1 = side + ((k + 1) % N.segments) * 2, b1 = t1 + 1;
+          idx.push(t0, t1, b0, t1, b1, b0);
+        }
         const geo = new THREE.BufferGeometry();
         geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
         geo.setIndex(idx);
