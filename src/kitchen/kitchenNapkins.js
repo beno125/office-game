@@ -327,8 +327,15 @@ export function createKitchenNapkins({ THREE, scene, root, dispenser, getMovers 
     roughness: N.roughness,
     metalness: 0,
     side: THREE.DoubleSide,
-    transparent: true,
-    depthWrite: false,
+    // Drawn with the opaque objects (writes depth: sorted against everything, the glass jars and each other),
+    // its fade in / out as stochastic transparency (was transparent with no depth, at renderOrder 4: drawn
+    // after the other see-through objects whatever the distance, over glass in front of it, napkins over
+    // nearer ones).
+    alphaHash: true,
+    // A resting napkin lies right on its surface: drawn a hair in front of it (no flicker).
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
     emissive: new THREE.Color(N.color),
     emissiveIntensity: N.glow, // a soft light of its own on both faces (thin paper lets light through)
   });
@@ -405,14 +412,13 @@ export function createKitchenNapkins({ THREE, scene, root, dispenser, getMovers 
       // The light it picks up from around it, on both faces (it shines through the thin paper), in the paper's colour.
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNapTint * diffuseColor.rgb;");
   };
-  mat.customProgramCacheKey = () => "kitchenNapkin3";
+  mat.customProgramCacheKey = () => "kitchenNapkin4";
   const mesh = new THREE.InstancedMesh(geo, mat, N.maxActive);
   mesh.name = "kitchenNapkins";
   mesh.count = 0;
   mesh.frustumCulled = false; // they roam the whole room
   mesh.castShadow = false;
   mesh.receiveShadow = false;
-  mesh.renderOrder = 4;
   scene.add(mesh);
 
   // ---- The pool ----
