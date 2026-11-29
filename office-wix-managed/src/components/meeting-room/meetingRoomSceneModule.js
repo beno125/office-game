@@ -15,6 +15,7 @@ import {
   CAR_BUMP_SPIN_DECAY,
   solveCarBump,
 } from "../game/carBumpPhysics.js";
+import { createImpactSparks, createCarContactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { KnockoutHud, RaceResultsPopup, formatRaceTime } from "../kitchen/kitchenRace.js";
 import { COUNTDOWN_GO_TEXT, COUNTDOWN_STEP_TONE, drawCountdown } from "../game/ui/countdown.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
@@ -3001,6 +3002,7 @@ function buildArenaCar(carScene, opts = {}) {
       if (isPlayer || ARENA_OPPONENT_LAMP_SPOTS) attachCarHeadTailSpotLights(car);
       setupTableLightReflections(car);
       setupCarHitSparks();
+      ensureMrImpactSparks(); // car-to-car metal sparks (once; its flash light in the scene from the start)
       patchCarMaterialLighting(car);
       _activeCarCtx.ready = true;
       if (!isPlayer) return;
@@ -8946,17 +8948,43 @@ const _kinB = {};
 const _bumpRes = {};
 
 /**
+ * Metal sparks where two cars hit or scrape each other: the kitchen's (impactSparks.js), scaled to these
+ * cars (`size`: ~0.157 of the kitchen's, `speed`: top speed 4.2 vs 17, so the hit / scrape thresholds match
+ * the same hits), at the bumpers' height (`height` above the table). The camera shake on hits is the
+ * room's own (noteCameraImpact).
+ */
+const MR_CAR_SPARKS = { size: 0.157, speed: 0.247, height: 0.069 };
+let _mrImpactSparks = null;
+let _mrContactSparks = null;
+function ensureMrImpactSparks() {
+  if (_mrImpactSparks) return;
+  _mrImpactSparks = createImpactSparks({
+    THREE,
+    scene,
+    settings: scaleImpactSparks(MR_CAR_SPARKS.size, MR_CAR_SPARKS.speed),
+    groundY: () => tableSurfaceY,
+  });
+  _mrContactSparks = createCarContactSparks(_mrImpactSparks);
+}
+
+/**
  * Bumper-car impulse between two cars, applied at the contact point (so
  * off-centre hits also spin the car). Each car's mass is direction-dependent:
  * the pushed car resists being shoved along its length and gives way sideways,
  * smoothly by the angle between the hit and its heading (see carInvMassAlong in ../game/carBumpPhysics.js).
  */
-function _resolveCarPair(cA, cB) {
+function _resolveCarPair(cA, cB, sparkKey = null, dt = 0) {
   const A = withCar(cA, () => (_carCanBump() ? _readCarKinematics(_kinA) : null));
   if (!A) return;
   const B = withCar(cB, () => (_carCanBump() ? _readCarKinematics(_kinB) : null));
   if (!B) return;
+  // Before the impulse: their relative velocity (the scrape) and mean travel (the sparks fly back against it).
+  const relVx = B.vx - A.vx, relVz = B.vz - A.vz;
+  const mvx = (A.vx + B.vx) * 0.5, mvz = (A.vz + B.vz) * 0.5;
   if (!solveCarBump(A, B, _bumpRes)) return;
+  if (sparkKey && _mrContactSparks) {
+    _mrContactSparks.contact(sparkKey, _bumpRes, tableSurfaceY + MR_CAR_SPARKS.height, relVx, relVz, mvx, mvz, dt);
+  }
   const nx = _bumpRes.nx;
   const nz = _bumpRes.nz;
   const impulsed = _bumpRes.impulsed;
@@ -8971,16 +8999,17 @@ function _resolveCarPair(cA, cB) {
   withCar(cB, () => _applyCarBumpResult(B, impulsed, nx * pushB, nz * pushB, hitSpeed));
 }
 
-function resolveArenaCarCollisions() {
+function resolveArenaCarCollisions(dt = 0) {
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < arenaCars.length; i++) {
       if (!arenaCars[i].ready) continue;
       for (let j = i + 1; j < arenaCars.length; j++) {
         if (!arenaCars[j].ready) continue;
-        _resolveCarPair(arenaCars[i], arenaCars[j]);
+        _resolveCarPair(arenaCars[i], arenaCars[j], pass === 0 ? i + "|" + j : null, dt); // sparks once per step
       }
     }
   }
+  if (_mrContactSparks) _mrContactSparks.endStep(dt);
 }
 
 // --- AI drivers ----------------------------------------------------------------
@@ -9364,6 +9393,7 @@ function updateArenaCarEffects(dt) {
       updateCarHitSparks(dt);
     });
   }
+  if (_mrImpactSparks) _mrImpactSparks.update(dt);
   updateShockRoomLight(dt);
 }
 
@@ -12292,7 +12322,7 @@ function animate() {
       const c = arenaCars[i];
       if (c.ready || c === _playerCarCtx) withCar(c, () => updateCar(step));
     }
-    resolveArenaCarCollisions();
+    resolveArenaCarCollisions(step);
     carTimeLeft -= step;
   }
   stepCarPhysics(dt);
