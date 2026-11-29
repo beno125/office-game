@@ -3509,7 +3509,27 @@ let _officeSceneAnimationFrame = 0;
       let _drawerPortalStartMs = 0;
       let _drawerPortalFadeOutStartMs = 0;
       const DRAWER_CAR_ENTRY_RADIUS = 3.1;
-      const DRAWER_CAR_ABSORB_DURATION = 700;
+      /**
+       * The car jumping into the drawer's portal, as if caught in a tornado (was a 0.7 s straight pull with one
+       * turn): over `duration` s it first floats up `lift` over the spot it entered at, circling the portal's axis
+       * (its circle easing to `orbitR`) and tumbling slowly in every direction (`tumble`: x / z angles in rad,
+       * `tumbleHz` their rates, not fast); then for the last `suckShare` of the time it is drawn down into the
+       * portal in a tightening spiral (`suckTurns` extra turns round the axis, `spinTurns` turns of its own,
+       * shrinking to nothing), `sink` below the portal. `orbitTurns`: turns round the axis over the whole time.
+       */
+      const DRAWER_CAR_TORNADO = {
+        duration: 3.6,
+        suckShare: 0.32,
+        lift: 1.4,
+        orbitR: 0.9,
+        orbitTurns: 1.3,
+        tumble: [0.8, 0.65],
+        tumbleHz: [0.42, 0.55],
+        suckTurns: 1.5,
+        spinTurns: 2.5,
+        sink: 0.8,
+      };
+      const DRAWER_CAR_ABSORB_DURATION = DRAWER_CAR_TORNADO.duration * 1000;
       let _drawerCarAbsorbing = false;
       let _drawerCarTransitionEmitted = false;
       let _drawerCarAbsorbStartMs = 0;
@@ -3551,7 +3571,7 @@ let _officeSceneAnimationFrame = 0;
           _drawerCarAbsorbTarget.copy(_drawerPortalWorldPosition);
           _drawerCarAbsorbTarget.y = Math.min(
             car.position.y - 1.5,
-            _drawerPortalWorldPosition.y - 0.8,
+            _drawerPortalWorldPosition.y - DRAWER_CAR_TORNADO.sink,
           );
           carState.speed = 0;
           carState.velY = 0;
@@ -3562,17 +3582,33 @@ let _officeSceneAnimationFrame = 0;
             DRAWER_CAR_ABSORB_DURATION,
           1,
         );
-        const eased = 1 - Math.pow(1 - progress, 3);
-        car.position.lerpVectors(
-          _drawerCarAbsorbStartPosition,
-          _drawerCarAbsorbTarget,
-          eased,
-        );
-        car.scale
-          .copy(_drawerCarAbsorbStartScale)
-          .multiplyScalar(Math.max(0, 1 - eased));
+        const T = DRAWER_CAR_TORNADO;
+        const secs = progress * T.duration;
+        const ss = (x) => x * x * (3 - 2 * x);
+        const floatEnd = 1 - T.suckShare;
+        const u = Math.min(1, progress / floatEnd); // the float
+        const v = Math.max(0, (progress - floatEnd) / T.suckShare); // the suck-in
+        const vIn = v * v * v; // slow, then fast
+        const P0 = _drawerCarAbsorbStartPosition;
+        const C = _drawerPortalWorldPosition;
+        // Round the portal's axis: from where it entered, its circle easing to orbitR, then tightening to nothing.
+        const r0 = Math.hypot(P0.x - C.x, P0.z - C.z);
+        const a0 = Math.atan2(P0.z - C.z, P0.x - C.x);
+        const r = (r0 + (T.orbitR - r0) * ss(u)) * (1 - ss(v));
+        const ang = a0 + T.orbitTurns * Math.PI * 2 * progress + T.suckTurns * Math.PI * 2 * vIn;
+        // Up over the entry spot (with a slow bob), then down into the portal.
+        const hoverY = P0.y + T.lift * Math.sin((Math.PI / 2) * ss(u)) + 0.12 * Math.sin(secs * 2.4) * (1 - v);
+        const y = hoverY + (_drawerCarAbsorbTarget.y - hoverY) * vIn;
+        car.position.set(C.x + Math.cos(ang) * r, y, C.z + Math.sin(ang) * r);
+        // Tumbling slowly every which way while it floats; calming, and spinning on its own axis, as it goes in.
+        const tumbleK = Math.min(1, secs / 0.5) * (1 - ss(v));
+        car.rotation.x = T.tumble[0] * Math.sin(secs * T.tumbleHz[0] * Math.PI * 2) * tumbleK;
+        car.rotation.z = T.tumble[1] * Math.sin(secs * T.tumbleHz[1] * Math.PI * 2 + 1.3) * tumbleK;
         car.rotation.y =
-          _drawerCarAbsorbStartRotationY + eased * Math.PI * 2;
+          _drawerCarAbsorbStartRotationY +
+          T.orbitTurns * Math.PI * 2 * progress * 0.8 +
+          T.spinTurns * Math.PI * 2 * vIn;
+        car.scale.copy(_drawerCarAbsorbStartScale).multiplyScalar(Math.max(0, 1 - ss(v)));
         car.updateMatrixWorld(true);
 
         if (progress >= 1 && !_drawerCarTransitionEmitted) {
@@ -8383,6 +8419,11 @@ let _officeSceneAnimationFrame = 0;
           const phaseT = isFadingOut
             ? R.closeFrom + Math.min(drawerRingCloseLead() / R.closeTime, fadeOutTime / R.closeTime) * closeSpan
             : Math.min(portalTime, R.openHold);
+          // Its lines run on real time (portalTime) and stopped leaving it at its own close time (closeFrom, 4.6 s)
+          // even while the drawer held it open, so the swirl died early: they keep coming until it closes.
+          _drawerRing.uniforms.uEscTimes.value.w = isFadingOut
+            ? (_drawerPortalFadeOutStartMs - _drawerPortalStartMs) / 1000
+            : 1e9;
           _drawerRing.tick(phaseT, portalTime);
         }
         if (_drawerPortalArrow) {
@@ -8444,6 +8485,9 @@ let _officeSceneAnimationFrame = 0;
             setDrawerPortalActive(true);
           }
         } else if (_drawerState === "open") {
+          // Held open (and its portal on) while the car stands on the charger or is being drawn in: the hold
+          // counts from when it left.
+          if ((isCarStandingOnChargerCup() || _drawerCarAbsorbing) && !drawerRingClosing()) _drawerAnimStart = performance.now();
           // The ring collapses just before the drawer slides back (gone before any of it goes into the housing).
           if (elapsed >= DRAWER_OPEN_HOLD - drawerRingCloseLead() * 1000 && !drawerRingClosing()) setDrawerPortalActive(false);
           updateDrawerPortalEffect();
@@ -18664,7 +18708,8 @@ diffuseColor.a = 1.0;
             else _tiltAxis.normalize();
             _quatTilt.setFromAxisAngle(_tiltAxis, tiltAngle);
           }
-          car.quaternion.copy(_quatTilt).multiply(_quatY);
+          // Not while the drawer's portal draws it in (its tornado sets the car's turn and tumble itself).
+          if (!_drawerCarAbsorbing) car.quaternion.copy(_quatTilt).multiply(_quatY);
           _carForward.set(
             Math.sin(carState.angle + carState.driftAngle),
             0,
