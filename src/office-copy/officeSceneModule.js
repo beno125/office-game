@@ -3720,8 +3720,83 @@ let _officeSceneAnimationFrame = 0;
         }
       }
 
+      /**
+       * Now and then, on its own, the hand plays its animation (ArmatureAction) and then the same in reverse,
+       * back to its normal pose. No green flame (that stays for the car's hit and the walk). After a random
+       * pause (`every`, s), it holds the end pose `hold` s before reversing; only after the intro, with the hand
+       * at rest (not walking, no hit playing). A hit or the walk during it takes over.
+       */
+      const HAND_IDLE_ANIM = { every: [7, 16], hold: 0.35 };
+      const _handIdle = { phase: "wait", t: 0, next: 0 };
+      function handIdleRandomPause() {
+        return HAND_IDLE_ANIM.every[0] + Math.random() * (HAND_IDLE_ANIM.every[1] - HAND_IDLE_ANIM.every[0]);
+      }
+      function cancelHandIdleAnim() {
+        _handIdle.phase = "wait";
+        _handIdle.t = 0;
+        _handIdle.next = handIdleRandomPause();
+      }
+      function updateHandIdleAnim(dt) {
+        const action = _officeArmatureAction;
+        if (!action) return;
+        const I = _handIdle;
+        if (!I.next) I.next = handIdleRandomPause();
+        const free = officeIntro.state === "done" && _handWalkZPhase === 0 && _handHitT < 0;
+        if (I.phase === "wait") {
+          if (!free) {
+            I.t = 0;
+            return;
+          }
+          I.t += dt;
+          if (I.t < I.next) return;
+          // Forward, once, holding the end pose.
+          resetOfficeArmatureBindPose();
+          action.stop();
+          action.reset();
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+          action.timeScale = 1;
+          action.enabled = true;
+          action.paused = false;
+          action.play();
+          I.phase = "forward";
+          I.t = 0;
+          return;
+        }
+        if (!free) {
+          // A hit or the walk took the hand over (it restarts the action itself).
+          cancelHandIdleAnim();
+          return;
+        }
+        const dur = action.getClip().duration;
+        if (I.phase === "forward") {
+          if (action.time >= dur - 1e-4 || !action.isRunning()) {
+            I.phase = "hold";
+            I.t = 0;
+          }
+        } else if (I.phase === "hold") {
+          I.t += dt;
+          if (I.t >= HAND_IDLE_ANIM.hold) {
+            // The same, in reverse, from the end back to the start.
+            action.time = dur;
+            action.timeScale = -1;
+            action.enabled = true;
+            action.paused = false;
+            action.play();
+            I.phase = "reverse";
+          }
+        } else if (I.phase === "reverse") {
+          if (action.time <= 1e-4 || !action.isRunning()) {
+            stopOfficeArmatureAnimation(); // its normal pose
+            action.timeScale = 1;
+            cancelHandIdleAnim();
+          }
+        }
+      }
+
       function updateHandWalkTrigger(dt) {
         updateHandHitFx(dt);
+        updateHandIdleAnim(dt);
         let smallFxTarget = 0;
         let bigFxTarget = 0;
         let smallFxPos = null;
@@ -3785,7 +3860,7 @@ let _officeSceneAnimationFrame = 0;
         const inside = _handWalkTriggerBox.containsPoint(car.position);
         if (!inside) {
           _handWalkTriggerWasInside = false;
-          if (_handWalkZPhase === 0 && _handHitT < 0) stopOfficeArmatureAnimation(); // not while a hit's move plays
+          if (_handWalkZPhase === 0 && _handHitT < 0 && _handIdle.phase === "wait") stopOfficeArmatureAnimation(); // not while a hit's move or the idle move plays
           if (_handWalkZTriggeredThisVisit && _handWalkZPhase === 0) {
             resetHandWalkTriggerCycle();
           } else if (!_handWalkZTriggeredThisVisit) {
