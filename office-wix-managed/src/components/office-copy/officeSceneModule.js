@@ -3528,9 +3528,21 @@ let _officeSceneAnimationFrame = 0;
         suckTurns: 1.5,
         spinTurns: 2.5,
         sink: 0.8,
+        /**
+         * Clear of the desk: the drawer opens under the desk's front edge, and circling there the car went into
+         * the desktop and the control panel under it. While it floats its circle's axis moves forward so the whole
+         * car stays in front of the edge (back over the portal as it is drawn in), and each frame its box is
+         * pushed forward out of the edge's zone if it still reaches in (`deskMargin` clear of the edge; the zone
+         * goes `deskUnder` below the desktop, down past the control panel).
+         */
+        deskMargin: 0.15,
+        deskUnder: 0.6,
       };
+      const _tornadoCarBox = new THREE.Box3();
+      const _tornadoDeskBox = new THREE.Box3();
       const DRAWER_CAR_ABSORB_DURATION = DRAWER_CAR_TORNADO.duration * 1000;
       let _drawerCarAbsorbing = false;
+      let _drawerCarReach = 0; // half the car's widest footprint when it went in
       let _drawerCarTransitionEmitted = false;
       let _drawerCarAbsorbStartMs = 0;
       let _drawerCarAbsorbStartRotationY = 0;
@@ -3565,6 +3577,17 @@ let _officeSceneAnimationFrame = 0;
 
           _drawerCarAbsorbing = true;
           _drawerCarAbsorbStartMs = performance.now();
+          // The desk's front edge zone (the desktop and what hangs under it) and the car's reach (half its widest
+          // footprint, any way round), for the tornado to keep clear of.
+          _tornadoDeskBox.makeEmpty();
+          if (tablePlateMesh) {
+            _tornadoDeskBox.setFromObject(tablePlateMesh);
+            _tornadoDeskBox.min.y -= DRAWER_CAR_TORNADO.deskUnder;
+          }
+          {
+            const cb = new THREE.Box3().setFromObject(car);
+            _drawerCarReach = Math.max(cb.max.x - cb.min.x, cb.max.z - cb.min.z) / 2;
+          }
           _drawerCarAbsorbStartRotationY = car.rotation.y;
           _drawerCarAbsorbStartPosition.copy(car.position);
           _drawerCarAbsorbStartScale.copy(car.scale);
@@ -3592,14 +3615,19 @@ let _officeSceneAnimationFrame = 0;
         const P0 = _drawerCarAbsorbStartPosition;
         const C = _drawerPortalWorldPosition;
         // Round the portal's axis: from where it entered, its circle easing to orbitR, then tightening to nothing.
-        const r0 = Math.hypot(P0.x - C.x, P0.z - C.z);
-        const a0 = Math.atan2(P0.z - C.z, P0.x - C.x);
+        // The axis is moved forward clear of the desk's front edge while it floats (back over the portal going in).
+        const desk = _tornadoDeskBox;
+        const reach = _drawerCarReach;
+        const safeZ = desk.isEmpty() ? C.z : Math.max(C.z, desk.max.z + T.deskMargin + reach + T.orbitR);
+        const axisZ = C.z + (safeZ - C.z) * Math.min(ss(Math.min(1, progress / 0.25)), 1 - ss(v));
+        const r0 = Math.hypot(P0.x - C.x, P0.z - axisZ);
+        const a0 = Math.atan2(P0.z - axisZ, P0.x - C.x);
         const r = (r0 + (T.orbitR - r0) * ss(u)) * (1 - ss(v));
         const ang = a0 + T.orbitTurns * Math.PI * 2 * progress + T.suckTurns * Math.PI * 2 * vIn;
         // Up over the entry spot (with a slow bob), then down into the portal.
         const hoverY = P0.y + T.lift * Math.sin((Math.PI / 2) * ss(u)) + 0.12 * Math.sin(secs * 2.4) * (1 - v);
         const y = hoverY + (_drawerCarAbsorbTarget.y - hoverY) * vIn;
-        car.position.set(C.x + Math.cos(ang) * r, y, C.z + Math.sin(ang) * r);
+        car.position.set(C.x + Math.cos(ang) * r, y, axisZ + Math.sin(ang) * r);
         // Tumbling slowly every which way while it floats; calming, and spinning on its own axis, as it goes in.
         const tumbleK = Math.min(1, secs / 0.5) * (1 - ss(v));
         car.rotation.x = T.tumble[0] * Math.sin(secs * T.tumbleHz[0] * Math.PI * 2) * tumbleK;
@@ -3610,6 +3638,14 @@ let _officeSceneAnimationFrame = 0;
           T.spinTurns * Math.PI * 2 * vIn;
         car.scale.copy(_drawerCarAbsorbStartScale).multiplyScalar(Math.max(0, 1 - ss(v)));
         car.updateMatrixWorld(true);
+        // Safety: still reaching into the desk edge's zone (it turns and tumbles)? Out in front of it.
+        if (!desk.isEmpty() && car.scale.x > 0.01) {
+          _tornadoCarBox.setFromObject(car);
+          if (_tornadoCarBox.max.y > desk.min.y && _tornadoCarBox.min.z < desk.max.z + T.deskMargin) {
+            car.position.z += desk.max.z + T.deskMargin - _tornadoCarBox.min.z;
+            car.updateMatrixWorld(true);
+          }
+        }
 
         if (progress >= 1 && !_drawerCarTransitionEmitted) {
           _drawerCarTransitionEmitted = true;
