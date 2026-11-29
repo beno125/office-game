@@ -222,6 +222,81 @@ let _officeSceneAnimationFrame = 0;
         return camera === carCamera;
       }
 
+      /**
+       * Camera 1 turns round when the laptop's screen (macScreenFramePhysic) hides the car (it drove behind it):
+       * the orbit swings to the nearest side view where the line from the camera to the car is clear (from the
+       * desk's left end first, `sideYaws`, as in the reference shot), then, once the car has been in view for
+       * `clearDelay` s and the usual angle would show it again, back to where it was. Eased (`turn` / `back`,
+       * per second). The test is a ray from the car to the camera against the screen's own collision box.
+       */
+      const OFFICE_SCREEN_CAM = { sideYaws: [-70, 70], turn: 2.4, back: 1.4, clearDelay: 0.6 };
+      const _screenCam = { active: false, baseYaw: 0, target: 0, clearT: 0, ray: new THREE.Raycaster() };
+      const _screenCamLook = new THREE.Vector3();
+      const _screenCamPos = new THREE.Vector3();
+      const _screenCamDir = new THREE.Vector3();
+      function screenHidesCarAtYaw(yaw) {
+        const mesh = _propMeshes["macScreenFramePhysic"];
+        if (!mesh) return false;
+        getCarCameraLookAtPoint(_screenCamLook);
+        const horiz = _carOrbitCamDistance * Math.cos(_carOrbitCamElev);
+        _screenCamPos.set(
+          _screenCamLook.x + Math.sin(yaw) * horiz,
+          _screenCamLook.y + _carOrbitCamDistance * Math.sin(_carOrbitCamElev),
+          _screenCamLook.z + Math.cos(yaw) * horiz,
+        );
+        _screenCamDir.subVectors(_screenCamPos, _screenCamLook);
+        const far = _screenCamDir.length();
+        if (far < 1e-4) return false;
+        _screenCamDir.divideScalar(far);
+        _screenCam.ray.set(_screenCamLook, _screenCamDir);
+        _screenCam.ray.far = far;
+        return _screenCam.ray.intersectObject(mesh, false).length > 0;
+      }
+      /** Per frame, between reading camera 1's yaw and placing it: steers the yaw round the screen. */
+      function avoidScreenOcclusionYaw(dt) {
+        if (!car || _carOrbitCamDistance < 1e-6 || officeIntro.state !== "done") {
+          _screenCam.active = false;
+          return;
+        }
+        const C = OFFICE_SCREEN_CAM;
+        const S = _screenCam;
+        const yaw = _carOrbitCamWorldYaw;
+        const hidden = screenHidesCarAtYaw(yaw);
+        if (!S.active) {
+          if (!hidden) return;
+          S.active = true;
+          S.baseYaw = yaw;
+          S.clearT = 0;
+          // The nearest clear side view (the left end first when equally near).
+          const cands = C.sideYaws.map((d) => clampCarFollowCamWorldYaw(THREE.MathUtils.degToRad(d)));
+          cands.sort((a, b) => Math.abs(a - yaw) - Math.abs(b - yaw));
+          S.target = cands.find((c) => !screenHidesCarAtYaw(c)) ?? cands[0];
+          S.returning = false;
+        }
+        if (hidden) {
+          S.clearT = 0;
+          if (S.returning) {
+            // Hidden again on the way back: out to the side again.
+            S.returning = false;
+            const cands = C.sideYaws.map((d) => clampCarFollowCamWorldYaw(THREE.MathUtils.degToRad(d)));
+            cands.sort((a, b) => Math.abs(a - yaw) - Math.abs(b - yaw));
+            S.target = cands.find((c) => !screenHidesCarAtYaw(c)) ?? cands[0];
+          }
+        } else if (!S.returning) {
+          S.clearT += dt;
+          if (S.clearT >= C.clearDelay && !screenHidesCarAtYaw(S.baseYaw)) {
+            S.returning = true;
+            S.target = S.baseYaw;
+          }
+        }
+        const k = 1 - Math.exp(-(S.returning ? C.back : C.turn) * dt);
+        _carOrbitCamWorldYaw = yaw + (S.target - yaw) * k;
+        if (S.returning && Math.abs(S.target - _carOrbitCamWorldYaw) < 0.005) {
+          _carOrbitCamWorldYaw = S.target;
+          S.active = false;
+        }
+      }
+
       function captureCarCam1ChaseOffset() {
         if (!car || camera !== carCamera) return;
         getCarCameraOffsetFromPosition(carCamera, _carCam1ChaseOffset);
@@ -18362,9 +18437,11 @@ diffuseColor.a = 1.0;
             updateCarCam1RampJumpEffect(rawDt);
             if (!isCarCameraJumpEffectActive()) {
               if (_carCam1LandShakeTime > 0) {
+                avoidScreenOcclusionYaw(Math.min(rawDt, 0.1));
                 applyCarOrbitCameraFromAngles();
               } else {
                 syncCarOrbitCamYawFromPosition();
+                avoidScreenOcclusionYaw(Math.min(rawDt, 0.1)); // round the laptop's screen when it hides the car
                 applyCarOrbitCameraFromAngles();
               }
             }
