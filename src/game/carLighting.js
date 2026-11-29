@@ -17,6 +17,11 @@ export const CAR_LAMP_GLOW_SPECS = [
  * mainRearBrakeLights mesh glows white (`color`, emissive × `intensity`; the brake's red is 8).
  */
 export const CAR_REVERSE_LIGHT = { color: 0xffffff, intensity: 4, minSpeed: 0.3 };
+/**
+ * mainRearBrakeLights when not braking or reversing: the rearLights' red, a little dimmer (rearLights: 2;
+ * was a dark red, emissive 0x440000 x 1.1).
+ */
+export const CAR_REAR_IDLE_LIGHT = { color: 0xff0000, intensity: 1.5, roughness: 0.3 };
 /** The mainRearBrakeLights material for this step: brake (red) > reversing (white) > off. */
 export function pickRearLightMaterial(mesh, braking, speed) {
   if (braking) return mesh._brakeMat;

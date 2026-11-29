@@ -30,7 +30,7 @@ import {
 import { SCENE_ROUTES, nextLevelPath } from "../game/sceneRoutes.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createPortalRing, portalGlowTexture } from "../game/portalRing.js";
-import { createCarLighting, CAR_REVERSE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
+import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
 import { addBloomGroup, addThresholdBloom, keepBelowBloomThreshold, setBloomWeight } from "../game/thresholdBloom.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { createKitchenFood, trayFromMesh, addTrayShapes, KITCHEN_FOOD } from "./kitchenFood.js";
@@ -13974,9 +13974,13 @@ let _worldSwitched = false;
                 metalness: 0,
                 roughness: 0.2,
               });
-              node._offMat = node.material.clone();
-              node._offMat.emissive = new THREE.Color(0x440000);
-              node._offMat.emissiveIntensity = 1.1;
+              node._offMat = new THREE.MeshStandardMaterial({
+                color: CAR_REAR_IDLE_LIGHT.color,
+                emissive: CAR_REAR_IDLE_LIGHT.color,
+                emissiveIntensity: CAR_REAR_IDLE_LIGHT.intensity,
+                metalness: 0,
+                roughness: CAR_REAR_IDLE_LIGHT.roughness,
+              });
               node.material = node._offMat;
               car.userData.brakeLightMesh = node;
             }

@@ -21,7 +21,7 @@ import {
   introLerp,
 } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
-import { createCarLighting, CAR_REVERSE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
+import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
@@ -15337,13 +15337,12 @@ diffuseColor.a = 1.0;
                         emissiveIntensity: CAR_REVERSE_LIGHT.intensity,
                         roughness: 0.2,
                       });
-                      node._offMat = node.material.clone();
-                      node._offMat.emissive = new THREE.Color(0x440000);
-                      node._offMat.emissiveIntensity = 1.1;
-                      node._offMat._isCarLightMaterial = true;
-                      node._offMat._baseEmissiveIntensity = 1.1;
-                      node._offMat.envMapIntensity = 0;
-                      node._offMat.toneMapped = true;
+                      node._offMat = makeCarLightMaterial({
+                        color: CAR_REAR_IDLE_LIGHT.color,
+                        emissive: CAR_REAR_IDLE_LIGHT.color,
+                        emissiveIntensity: CAR_REAR_IDLE_LIGHT.intensity,
+                        roughness: CAR_REAR_IDLE_LIGHT.roughness,
+                      });
                       node.material = node._offMat;
                       car.userData.brakeLightMesh = node;
                       node.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
