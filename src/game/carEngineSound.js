@@ -16,9 +16,17 @@ export const CAR_ENGINE_SOUND = {
   revFrom: 0.12, // speed share (0..1 of max speed) where the rev loop starts fading in
   revFull: 0.75, // speed share where the rev loop is at full volume and the idle loop is quiet
   idleAtTop: 0.25, // idle loop volume left at top speed, under the rev loop
-  gasBoost: 0.35, // extra speed share while the gas is held, so pressing it revs up at once (the car itself speeds up slowly)
-  riseRate: 14, // how fast the sound follows the speed when it rises (1/s): ~0.07 s, heard as instant
-  fallRate: 2.2, // how fast it follows when it falls (1/s): the engine winds down
+  // Gearbox: revs (0..1) climb with the speed through 4 gears and drop at each of the 3 upshifts; in top gear
+  // they settle and stay steady. Revs never jump up while coasting (no downshift blips).
+  gearEnds: [0.22, 0.45, 0.7, 1], // speed share (0..1 of max speed) where each gear ends
+  gearRevs: [0, 0.88], // 1st gear: revs at its start and end
+  shiftRevs: [0.48, 0.88], // 2nd and 3rd gears: revs right after the upshift and at the gear's end
+  topRevs: [0.48, 0.8], // 4th (top) gear: revs after the upshift and at top speed
+  gasLaunch: 0.35, // revs at least this in 1st gear while the gas is held, so pressing it revs up at once
+  riseRate: 14, // how fast the revs follow when they rise (1/s): ~0.07 s, heard as instant
+  shiftRate: 9, // how fast they drop at an upshift (1/s): a short, crisp drop
+  fallRate: 2.2, // how fast they fall otherwise (1/s): the engine winds down
+  revLayers: 2, // copies of the short rev loop, spread evenly over it, so its own swell is not heard repeating
   decelFrom: 0.45, // let go of the gas above this speed share to hear the revs-falling clip
   decelVolume: 0.7, // revs-falling clip volume
   decelGap: 1.2, // seconds before the revs-falling clip can play again
@@ -61,11 +69,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let buffers = null;
   let loading = null;
   let idle = null; // { src, gain }
-  let rev = null;
+  let rev = []; // copies of the rev loop, see revLayers
+  let gear = 0; // current gear, 0..3
   let started = false; // the start clip has played (or is playing)
   let wantStart = false; // gameplay began: start the engine as soon as sound may play
   let active = true;
-  let level = 0; // smoothed speed share driving pitch and the loop mix
+  let level = 0; // smoothed revs (0..1) driving pitch and the loop mix
   let prevGas = false;
   let decelReadyAt = 0;
   let disposed = false;
@@ -102,7 +111,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     return { src, gain };
   }
 
-  function startLoop(name, when) {
+  function startLoop(name, when, offsetShare = 0) {
     const src = ctx.createBufferSource();
     src.buffer = buffers[name];
     src.loop = true;
@@ -112,7 +121,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const gain = ctx.createGain();
     gain.gain.value = 0;
     src.connect(gain).connect(master);
-    src.start(when, a);
+    src.start(when, a + (b - a) * offsetShare);
     return { src, gain };
   }
 
@@ -122,7 +131,8 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const t = ctx.currentTime + 0.02;
     playOnce("start", S.startVolume, t);
     idle = startLoop("idle", t + S.startToIdle);
-    rev = startLoop("rev", t + S.startToIdle);
+    rev = [];
+    for (let i = 0; i < S.revLayers; i++) rev.push(startLoop("rev", t + S.startToIdle, i / S.revLayers));
     // the idle loop fades in under the start clip's tail
     idle.gain.gain.setValueAtTime(0, t + S.startToIdle);
     idle.gain.gain.linearRampToValueAtTime(S.idleVolume, t + S.startToIdle + 0.6);
@@ -159,9 +169,19 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       if (ctx) tryStart();
     }
     if (!started || !idle) return;
-    let target = Math.min(1, Math.max(0, speedShare) + (gas ? S.gasBoost : 0));
-    if (reversing) target = Math.min(S.reverseTop, target);
-    const rate = target > level ? S.riseRate : S.fallRate;
+    const v = Math.min(1, Math.max(0, speedShare));
+    const ends = S.gearEnds;
+    let g = 0;
+    while (g < ends.length - 1 && v > ends[g]) g++;
+    const shifted = g > gear; // an upshift: revs drop
+    if (g > gear || gas) gear = g; // coasting keeps the higher gear, so the revs only wind down
+    const from = gear > 0 ? ends[gear - 1] : 0;
+    const k = Math.min(1, (v - from) / (ends[gear] - from));
+    const [r0, r1] = gear === 0 ? S.gearRevs : gear === ends.length - 1 ? S.topRevs : S.shiftRevs;
+    let target = Math.max(0, r0 + (r1 - r0) * k);
+    if (gear === 0 && gas) target = Math.max(target, S.gasLaunch);
+    if (reversing) target = Math.min(S.reverseTop, Math.max(v, gas ? S.gasLaunch : 0));
+    const rate = target > level ? S.riseRate : shifted || level - target > 0.2 ? S.shiftRate : S.fallRate;
     level += (target - level) * (1 - Math.exp(-rate * Math.min(dt, 0.1)));
 
     const now = ctx.currentTime;
@@ -176,11 +196,14 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
     idle.src.playbackRate.setTargetAtTime(idleRate, now, tc);
-    rev.src.playbackRate.setTargetAtTime(revRate, now, tc);
+    const revGain = revMix / Math.sqrt(rev.length); // the copies add up to one loop's loudness
+    for (const r of rev) {
+      r.src.playbackRate.setTargetAtTime(revRate, now, tc);
+      r.gain.gain.setTargetAtTime(revGain, now, tc);
+    }
     if (now >= idle._mixFrom) {
       idle.gain.gain.setTargetAtTime(S.idleVolume * (1 - (1 - S.idleAtTop) * revMix), now, tc);
     }
-    rev.gain.gain.setTargetAtTime(revMix, now, tc);
   }
 
   /** Fades the engine out (scene hidden) or back in. */
