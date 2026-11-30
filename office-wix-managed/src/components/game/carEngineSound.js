@@ -110,6 +110,8 @@ const BOTTLE_ROLL_FILE = "bottle-roll.m4a";
 const HAND_FIRE_FILE = "hand-fire.m4a";
 /** hand-fire.m4a: the burst (0 to FIRE_BURST_LEN s, the fire catching) and the steady burning after it. */
 const FIRE_BURST_LEN = 1.6;
+/** Where the burst becomes audible in the clip (s): the near-silent lead before it is skipped, so it is not late. */
+const FIRE_BURST_FROM = 0.1;
 const FIRE_STEADY = [1.4, 12.7];
 /** Seconds after an ignite in which a still-dark flame (its fade just starting) does not stop the burning. */
 const FIRE_LIGHT_GRACE = 0.5;
@@ -692,12 +694,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     src.buffer = fireBuffer;
     src.playbackRate.value = slowPitch;
     const env = ctx.createGain();
-    const dur = FIRE_BURST_LEN / slowPitch;
+    const dur = (FIRE_BURST_LEN - FIRE_BURST_FROM) / slowPitch;
     env.gain.setValueAtTime(S.fireBurstVolume, now);
     env.gain.setValueAtTime(S.fireBurstVolume, now + dur - xf);
     env.gain.linearRampToValueAtTime(0, now + dur);
     src.connect(env).connect(muffle);
-    src.start(now, 0, FIRE_BURST_LEN);
+    src.start(now, FIRE_BURST_FROM, FIRE_BURST_LEN - FIRE_BURST_FROM);
     src.onended = () => env.disconnect();
     // the burning takes over as the burst ends
     ensureFireBus(S.fireVolume);
