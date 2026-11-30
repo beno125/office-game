@@ -17451,10 +17451,24 @@ diffuseColor.a = 1.0;
        * Gum hit sounds: each gum's first contact with anything plays the plastic click, its strength the impact
        * speed (units/s along the contact normal) from `minSpeed` (silent below) to `fullSpeed` (a fall onto the
        * desk hits ~30). Gums still in the tank are behind glass, and resting there they jitter up to ~14 under the
-       * scene's strong gravity: heard from `tankMinSpeed`, at `tankVolume`. A gum-gum contact is heard once
+       * scene's strong gravity: heard from `tankMinSpeed`, at `tankVolume`. Two gums out on the desk knocking
+       * together (rolling, pushed) are heard from `tableGumMinSpeed`, full at `tableGumFullSpeed`, at
+       * `tableGumVolume` (quieter than a fall), at most `tableGumMaxPerSec` a second (a settling pile keeps
+       * touching: ~100 contacts/s above 4, which would crowd out the falls). A gum-gum contact is heard once
        * (from the gum with the lower id).
        */
-      const OFFICE_GUM_HIT_SOUND = { minSpeed: 6, fullSpeed: 32, tankMinSpeed: 20, tankVolume: 0.35 };
+      const OFFICE_GUM_HIT_SOUND = {
+        minSpeed: 6,
+        fullSpeed: 32,
+        tankMinSpeed: 20,
+        tankVolume: 0.35,
+        tableGumMinSpeed: 4,
+        tableGumFullSpeed: 16,
+        tableGumVolume: 0.45,
+        tableGumMaxPerSec: 30,
+      };
+      let _tableGumHitTokens = 0; // gum-gum clicks on the desk allowed right now
+      let _tableGumHitAt = 0; // performance.now() of the last refill
       function bindGumCarCollide(body) {
         body.addEventListener("collide", (e) => {
           if (e.body && e.body.material === carMaterial) wakeGumFromCarHit(body);
@@ -17462,6 +17476,17 @@ diffuseColor.a = 1.0;
           const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
           const H = OFFICE_GUM_HIT_SOUND;
           const inTank = !body._exitedGumTank;
+          if (!inTank && e.body.material === gumMaterial && e.body._exitedGumTank) {
+            // two gums on the desk knocking together
+            if (v <= H.tableGumMinSpeed) return;
+            const now = performance.now();
+            _tableGumHitTokens = Math.min(3, _tableGumHitTokens + ((now - _tableGumHitAt) / 1000) * H.tableGumMaxPerSec);
+            _tableGumHitAt = now;
+            if (_tableGumHitTokens < 1) return;
+            _tableGumHitTokens -= 1;
+            _officeEngine.gumHit((v - H.tableGumMinSpeed) / (H.tableGumFullSpeed - H.tableGumMinSpeed), H.tableGumVolume);
+            return;
+          }
           const from = inTank ? H.tankMinSpeed : H.minSpeed;
           if (v > from) _officeEngine.gumHit((v - from) / (H.fullSpeed - H.minSpeed), inTank ? H.tankVolume : 1);
         });
