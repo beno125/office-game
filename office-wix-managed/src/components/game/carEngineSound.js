@@ -25,7 +25,11 @@ export const CAR_ENGINE_SOUND = {
   topRevs: [0.48, 0.8], // 4th (top) gear: revs after the upshift and at top speed
   gasLaunch: 0.35, // revs at least this in 1st gear while the gas is held, so pressing it revs up at once
   riseRate: 14, // how fast the revs follow when they rise (1/s): ~0.07 s, heard as instant
-  shiftRate: 9, // how fast they drop at an upshift (1/s): a short, crisp drop
+  shiftRate: 16, // how fast they drop at an upshift (1/s): a short, crisp drop
+  shiftDip: 0.4, // at an upshift the engine's loudness dips to this share (the throttle lifts for the shift)
+  shiftDipIn: 0.03, // seconds into the dip
+  shiftDipHold: 0.07, // seconds held at the dip
+  shiftDipOut: 0.2, // seconds back to full loudness
   fallRate: 2.2, // how fast they fall otherwise (1/s): the engine winds down
   grainLength: 0.11, // seconds per high-revs grain; they overlap by half, with equal-power fades
   grainJitter: 0.15, // each grain's spacing varies by up to this share, so no rhythm is heard
@@ -80,6 +84,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
 
   let ctx = null;
   let master = null;
+  let drive = null; // the idle and high-revs layers' gain, dipped at each upshift
   let buffers = null;
   let loading = null;
   let idle = null; // { src, gain }
@@ -101,6 +106,8 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     master = ctx.createGain();
     master.gain.value = active ? S.volume : 0;
     master.connect(ctx.destination);
+    drive = ctx.createGain();
+    drive.connect(master);
     loading = Promise.all(
       CLIPS.map((name) =>
         fetch(`${baseUrl}engine-${name}.m4a`)
@@ -136,7 +143,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     src.loopEnd = b;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    src.connect(gain).connect(master);
+    src.connect(gain).connect(drive);
     src.start(when, a);
     return { src, gain };
   }
@@ -149,7 +156,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     idle = startLoop("idle", t + S.startToIdle);
     revBus = ctx.createGain();
     revBus.gain.value = 0;
-    revBus.connect(master);
+    revBus.connect(drive);
     nextGrainAt = t + S.startToIdle;
     // the idle loop fades in under the start clip's tail
     idle.gain.gain.setValueAtTime(0, t + S.startToIdle);
@@ -213,8 +220,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const ends = S.gearEnds;
     let g = 0;
     while (g < ends.length - 1 && v > ends[g]) g++;
-    const shifted = g > gear; // an upshift: revs drop
-    if (g > gear || gas) gear = g; // coasting keeps the higher gear, so the revs only wind down
+    const shifted = g > gear && !reversing; // an upshift: revs drop
+    if (reversing) gear = 0; // reverse has one gear
+    else if (g > gear || gas) gear = g; // coasting keeps the higher gear, so the revs only wind down
     const from = gear > 0 ? ends[gear - 1] : 0;
     const k = Math.min(1, (v - from) / (ends[gear] - from));
     const [r0, r1] = gear === 0 ? S.gearRevs : gear === ends.length - 1 ? S.topRevs : S.shiftRevs;
@@ -225,6 +233,14 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     level += (target - level) * (1 - Math.exp(-rate * Math.min(dt, 0.1)));
 
     const now = ctx.currentTime;
+    if (shifted) {
+      const d = drive.gain;
+      d.cancelScheduledValues(now);
+      d.setValueAtTime(d.value, now);
+      d.linearRampToValueAtTime(S.shiftDip, now + S.shiftDipIn);
+      d.setValueAtTime(S.shiftDip, now + S.shiftDipIn + S.shiftDipHold);
+      d.linearRampToValueAtTime(1, now + S.shiftDipIn + S.shiftDipHold + S.shiftDipOut);
+    }
     if (prevGas && !gas && !reversing && speedShare > S.decelFrom && now >= decelReadyAt) {
       playOnce("decel", S.decelVolume * smooth01(S.decelFrom, 1, speedShare + 0.3));
       decelReadyAt = now + S.decelGap;
