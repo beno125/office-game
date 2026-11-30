@@ -26,6 +26,7 @@ import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
+import { createCarEngineSound } from "../game/carEngineSound.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -14482,6 +14483,8 @@ diffuseColor.a = 1.0;
         settings: _officeSparkSettings,
         groundY: () => tableSurfaceY,
       });
+      /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
+      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
       const _officeSparkLast = {};
       /** A hit on `what` at (x, z), off its surface (nx, nz, toward the car), at `hitSpeed` (units/s, before the stop). */
       function officeCarHitSparks(what, x, z, nx, nz, hitSpeed) {
@@ -18116,6 +18119,12 @@ diffuseColor.a = 1.0;
             }
             carTimeLeft -= step;
           }
+          _officeEngine.update(
+            Math.min(rawDt, 0.1),
+            Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed),
+            keys.forward || keys.reverse,
+            officeIntro.state === "done",
+          );
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(
               jumpLaunchSpeed / Math.max(0.01, carState.maxSpeed),
@@ -19477,6 +19486,7 @@ diffuseColor.a = 1.0;
       }
       export function setOfficeSceneRendering(active) {
         const shouldRender = Boolean(active);
+        _officeEngine.setActive(shouldRender);
         if (!shouldRender) {
           _officeSceneRendering = false;
           if (_officeSceneAnimationFrame) {
