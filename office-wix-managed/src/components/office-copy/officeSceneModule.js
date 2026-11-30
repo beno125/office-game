@@ -7197,6 +7197,23 @@ let _officeSceneAnimationFrame = 0;
        * (the car's colliders are kinematic, so a deep overlap isn't always
        * pushed out by the solver): pushed out the short way, inward speed removed.
        */
+      /**
+       * A knocked prop (bottle, certified plaque, cones, stars) still moving: the idle physics coalescing (one
+       * big step every ~1/28 s while the car is still) must not run then, or it falls and slides in coarse jumps
+       * (the plaque jerked and hopped after a hit, and could hang over the desk). Moving: awake and faster than
+       * `KNOCKABLE_SETTLED_SPEED` (linear, or angular in rad/s).
+       */
+      const KNOCKABLE_SETTLED_SPEED = 0.05;
+      function knockablesMoving() {
+        const lim = KNOCKABLE_SETTLED_SPEED * KNOCKABLE_SETTLED_SPEED;
+        const moving = (b) =>
+          b && !b._frozen && b.sleepState !== CANNON.Body.SLEEPING &&
+          (b.velocity.lengthSquared() > lim || b.angularVelocity.lengthSquared() > lim);
+        if (moving(bottlePhysBody) || moving(certifiedPhysBody)) return true;
+        for (const inst of _conusInstances) if (moving(inst.physBody)) return true;
+        for (const inst of _starInstances) if (moving(inst.physBody)) return true;
+        return false;
+      }
       function protectKnockables() {
         const K = KNOCKABLE_PHYS;
         const top = getTableTopY();
@@ -18008,7 +18025,8 @@ diffuseColor.a = 1.0;
               _gumPrevFrameTankAllStatic &&
               !gumsReadyToDrop &&
               !dispenserActive &&
-              !animBusy
+              !animBusy &&
+              !knockablesMoving()
             ) {
               _physCoalesceDt += dt;
               if (_physCoalesceDt < 1 / 28) physicsStepDt = 0;
@@ -19100,8 +19118,14 @@ diffuseColor.a = 1.0;
               const sinkThreshold = tableTop + minHalf * 0.3;
               if (b.position.y < sinkThreshold) {
                 b.position.y = sinkThreshold;
-                b.velocity.set(0, 0, 0);
-                b.angularVelocity.set(0, 0, 0);
+                if (b === bottlePhysBody || b === certifiedPhysBody) {
+                  // Knocked props: only the sinking stops; they keep sliding and turning. Stopping it all froze the
+                  // thin certified plaque half toppled (it looked to float) and made it hop on hard landings.
+                  if (b.velocity.y < 0) b.velocity.y = 0;
+                } else {
+                  b.velocity.set(0, 0, 0);
+                  b.angularVelocity.set(0, 0, 0);
+                }
               }
             }
           }
