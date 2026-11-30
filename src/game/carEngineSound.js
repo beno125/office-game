@@ -2,7 +2,8 @@
  * Car engine sound (Web Audio), built from four clips cut from one engine recording:
  *  - start: the engine cranking and catching, played once when gameplay begins;
  *  - idle:  a steady idle loop, sped up with the car's speed;
- *  - rev:   a high-revs loop, faded in as the car speeds up;
+ *  - rev:   high revs, faded in as the car speeds up: short overlapping grains from random spots of two steady
+ *           stretches, so no loop is heard repeating;
  *  - decel: revs falling, played when the gas is let go at speed.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
@@ -11,11 +12,11 @@ export const CAR_ENGINE_SOUND = {
   volume: 0.32, // master volume
   idleVolume: 0.75, // idle loop volume at a standstill
   idleRateTop: 1.7, // idle loop playback rate at top speed (1 = recorded pitch)
-  revRateLow: 0.8, // rev loop playback rate where it starts to fade in
-  revRateTop: 1.2, // rev loop playback rate at top speed
-  revFrom: 0.12, // speed share (0..1 of max speed) where the rev loop starts fading in
-  revFull: 0.75, // speed share where the rev loop is at full volume and the idle loop is quiet
-  idleAtTop: 0.25, // idle loop volume left at top speed, under the rev loop
+  revRateLow: 0.8, // high-revs playback rate where they start to fade in
+  revRateTop: 1.2, // high-revs playback rate at top speed
+  revFrom: 0.12, // revs (0..1) where the high-revs layer starts fading in
+  revFull: 0.75, // revs where the high-revs layer is at full volume and the idle loop is quiet
+  idleAtTop: 0.25, // idle loop volume left at top speed, under the high-revs layer
   // Gearbox: revs (0..1) climb with the speed through 4 gears and drop at each of the 3 upshifts; in top gear
   // they settle and stay steady. Revs never jump up while coasting (no downshift blips).
   gearEnds: [0.22, 0.45, 0.7, 1], // speed share (0..1 of max speed) where each gear ends
@@ -26,7 +27,8 @@ export const CAR_ENGINE_SOUND = {
   riseRate: 14, // how fast the revs follow when they rise (1/s): ~0.07 s, heard as instant
   shiftRate: 9, // how fast they drop at an upshift (1/s): a short, crisp drop
   fallRate: 2.2, // how fast they fall otherwise (1/s): the engine winds down
-  revLayers: 2, // copies of the short rev loop, spread evenly over it, so its own swell is not heard repeating
+  grainLength: 0.11, // seconds per high-revs grain; they overlap by half, with equal-power fades
+  grainJitter: 0.15, // each grain's spacing varies by up to this share, so no rhythm is heard
   decelFrom: 0.45, // let go of the gas above this speed share to hear the revs-falling clip
   decelVolume: 0.7, // revs-falling clip volume
   decelGap: 1.2, // seconds before the revs-falling clip can play again
@@ -37,6 +39,18 @@ export const CAR_ENGINE_SOUND = {
 };
 
 const CLIPS = ["start", "idle", "rev", "decel"];
+/**
+ * The steady stretches in engine-rev.m4a (seconds into the file) that grains are taken from, and the rate that
+ * matches each one's pitch to the first: 25.55-26.05 s of the recording (~190 Hz) and 30.0-30.45 s (~183 Hz).
+ */
+const REV_GRAIN_SPANS = [
+  { from: 0.05, to: 0.55, rate: 1 },
+  { from: 0.75, to: 1.2, rate: 1.04 },
+];
+/** How far ahead grains are scheduled (s): covers a slow frame. */
+const GRAIN_LOOKAHEAD = 0.15;
+/** The equal-power fade in and out of each grain. */
+const GRAIN_CURVE = new Float32Array(33).map((_, i) => Math.sin((Math.PI * i) / 32));
 /** Samples below this count as encoder padding, not sound, when finding a loop's ends. */
 const LOOP_EDGE_SILENCE = 1e-4;
 
@@ -69,7 +83,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let buffers = null;
   let loading = null;
   let idle = null; // { src, gain }
-  let rev = []; // copies of the rev loop, see revLayers
+  let revBus = null; // the high-revs layer's gain; grains play into it
+  let revRate = 1; // current high-revs playback rate
+  let nextGrainAt = 0; // context time of the next grain
   let gear = 0; // current gear, 0..3
   let started = false; // the start clip has played (or is playing)
   let wantStart = false; // gameplay began: start the engine as soon as sound may play
@@ -111,7 +127,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     return { src, gain };
   }
 
-  function startLoop(name, when, offsetShare = 0) {
+  function startLoop(name, when) {
     const src = ctx.createBufferSource();
     src.buffer = buffers[name];
     src.loop = true;
@@ -121,7 +137,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const gain = ctx.createGain();
     gain.gain.value = 0;
     src.connect(gain).connect(master);
-    src.start(when, a + (b - a) * offsetShare);
+    src.start(when, a);
     return { src, gain };
   }
 
@@ -131,12 +147,36 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const t = ctx.currentTime + 0.02;
     playOnce("start", S.startVolume, t);
     idle = startLoop("idle", t + S.startToIdle);
-    rev = [];
-    for (let i = 0; i < S.revLayers; i++) rev.push(startLoop("rev", t + S.startToIdle, i / S.revLayers));
+    revBus = ctx.createGain();
+    revBus.gain.value = 0;
+    revBus.connect(master);
+    nextGrainAt = t + S.startToIdle;
     // the idle loop fades in under the start clip's tail
     idle.gain.gain.setValueAtTime(0, t + S.startToIdle);
     idle.gain.gain.linearRampToValueAtTime(S.idleVolume, t + S.startToIdle + 0.6);
     idle._mixFrom = t + S.startToIdle + 0.6;
+  }
+
+  /** Schedules high-revs grains up to the lookahead: each from a random spot of a random steady stretch. */
+  function scheduleGrains(now) {
+    if (nextGrainAt < now) nextGrainAt = now + 0.01; // after a pause (hidden tab, slow frame)
+    const len = S.grainLength;
+    while (nextGrainAt < now + GRAIN_LOOKAHEAD) {
+      const span = REV_GRAIN_SPANS[(Math.random() * REV_GRAIN_SPANS.length) | 0];
+      const rate = revRate * span.rate;
+      const take = len * rate; // seconds of the file one grain plays
+      const offset = span.from + Math.random() * Math.max(0, span.to - span.from - take);
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.rev;
+      src.playbackRate.value = rate;
+      const env = ctx.createGain();
+      env.gain.value = 0;
+      env.gain.setValueCurveAtTime(GRAIN_CURVE, nextGrainAt, len);
+      src.connect(env).connect(revBus);
+      src.start(nextGrainAt, offset, take);
+      src.onended = () => env.disconnect();
+      nextGrainAt += (len / 2) * (1 + (Math.random() * 2 - 1) * S.grainJitter);
+    }
   }
 
   function unlock() {
@@ -193,14 +233,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
 
     const revMix = reversing ? 0 : smooth01(S.revFrom, S.revFull, level);
     const idleRate = 1 + (S.idleRateTop - 1) * level;
-    const revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
+    revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
     idle.src.playbackRate.setTargetAtTime(idleRate, now, tc);
-    const revGain = revMix / Math.sqrt(rev.length); // the copies add up to one loop's loudness
-    for (const r of rev) {
-      r.src.playbackRate.setTargetAtTime(revRate, now, tc);
-      r.gain.gain.setTargetAtTime(revGain, now, tc);
-    }
+    revBus.gain.setTargetAtTime(revMix, now, tc);
+    if (revMix > 0.001 || revBus.gain.value > 0.001) scheduleGrains(now);
+    else nextGrainAt = 0; // silent: no grains
     if (now >= idle._mixFrom) {
       idle.gain.gain.setTargetAtTime(S.idleVolume * (1 - (1 - S.idleAtTop) * revMix), now, tc);
     }
