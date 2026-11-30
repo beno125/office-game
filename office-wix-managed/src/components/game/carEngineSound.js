@@ -26,7 +26,7 @@ export const CAR_ENGINE_SOUND = {
   gasLaunch: 0.35, // revs at least this in 1st gear while the gas is held, so pressing it revs up at once
   riseRate: 14, // how fast the revs follow when they rise (1/s): ~0.07 s, heard as instant
   shiftRate: 16, // how fast they drop at an upshift (1/s): a short, crisp drop
-  shiftDip: 0.6, // at an upshift the engine's loudness eases to this share (the throttle lifts for the shift)
+  shiftDip: 1, // at an upshift the engine's loudness eases to this share (1 = no dip: the shift is the rev drop alone)
   shiftDipIn: 0.05, // seconds into the dip, while the revs drop
   shiftDipHold: 0.05, // seconds held at the dip
   shiftDipOut: 0.25, // seconds back to full loudness, as the revs pull up again
@@ -36,7 +36,9 @@ export const CAR_ENGINE_SOUND = {
   decelFrom: 0.45, // let go of the gas above this speed share to hear the revs-falling clip
   decelVolume: 0.7, // revs-falling clip volume
   decelGap: 1.2, // seconds before the revs-falling clip can play again
-  reverseTop: 0.3, // in reverse: the engine revs no higher than this share (idle loop only, no rev loop or revs-falling clip)
+  // Reverse: one gear, idle loop only (no high revs, upshifts or revs-falling clip); the revs climb with the speed.
+  reverseRevs: [0.1, 0.6], // revs when the gas is pressed at a standstill, and at full reverse speed
+  reverseTopSpeed: 0.5, // the car's top reverse speed as a share of its max speed
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -236,7 +238,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const [r0, r1] = gear === 0 ? S.gearRevs : gear === ends.length - 1 ? S.topRevs : S.shiftRevs;
     let target = Math.max(0, r0 + (r1 - r0) * k);
     if (gear === 0 && gas) target = Math.max(target, S.gasLaunch);
-    if (reversing) target = Math.min(S.reverseTop, Math.max(v, gas ? S.gasLaunch : 0));
+    if (reversing) {
+      const [b0, b1] = S.reverseRevs;
+      const kr = Math.min(1, v / S.reverseTopSpeed);
+      target = Math.max(gas ? b0 : 0, b0 + (b1 - b0) * kr);
+      if (!gas && v < 0.02) target = 0;
+    }
     const rate = target > level ? S.riseRate : shifted || level - target > 0.2 ? S.shiftRate : S.fallRate;
     level += (target - level) * (1 - Math.exp(-rate * Math.min(dt, 0.1)));
 
