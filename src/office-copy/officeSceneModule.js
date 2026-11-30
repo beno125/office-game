@@ -17447,9 +17447,23 @@ diffuseColor.a = 1.0;
         body._carDisturbedUntil = performance.now() + GUM_CAR_DISTURB_MS;
       }
 
+      /**
+       * Gum hit sounds: each gum's first contact with anything plays the plastic click, its strength the impact
+       * speed (units/s along the contact normal) from `minSpeed` (silent below: gums resting in the tank jitter
+       * up to ~14 under the scene's strong gravity) to `fullSpeed` (a fall onto the desk hits ~30). Gums still in
+       * the tank are behind glass: heard from `tankMinSpeed`, at `tankVolume`. A gum-gum contact is heard once
+       * (from the gum with the lower id).
+       */
+      const OFFICE_GUM_HIT_SOUND = { minSpeed: 15, fullSpeed: 32, tankMinSpeed: 20, tankVolume: 0.35 };
       function bindGumCarCollide(body) {
         body.addEventListener("collide", (e) => {
           if (e.body && e.body.material === carMaterial) wakeGumFromCarHit(body);
+          if (e.body && e.body.material === gumMaterial && e.body.id < body.id) return;
+          const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+          const H = OFFICE_GUM_HIT_SOUND;
+          const inTank = !body._exitedGumTank;
+          const from = inTank ? H.tankMinSpeed : H.minSpeed;
+          if (v > from) _officeEngine.gumHit((v - from) / (H.fullSpeed - H.minSpeed), inTank ? H.tankVolume : 1);
         });
       }
 

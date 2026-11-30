@@ -7,6 +7,7 @@
  *  - decel: revs falling, played when the gas is let go at speed.
  * Plus tyre squeals on sharp turns (tire-squeal-1..3.m4a): a random squeal's onset, then segments of the three
  * squeals' steady parts chained with cross-fades for as long as the turn lasts, faded out when it ends.
+ * And gum hits: a short plastic click (gum-hit.wav) per gum impact, by its strength.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
@@ -58,6 +59,12 @@ export const CAR_ENGINE_SOUND = {
   squealSegment: [0.22, 0.34], // seconds per steady segment (random in this range)
   squealCrossfade: 0.1, // seconds each segment fades into the next
   squealPitch: 0.03, // each segment's pitch varies by up to this share, at random
+  // Gum hits: `gumHit(strength)` (0..1, from the scene: the impact's speed) plays the plastic click.
+  gumHitVolume: 0.7, // click volume at full strength
+  gumHitCurve: 1.5, // volume = strength ^ this: soft taps much quieter than hard hits
+  gumHitPitch: [0.85, 1.25], // random playback rate range, so a pile does not click on one note
+  gumHitPitchBySize: 0.15, // harder hits a little lower (rate drops by up to this share)
+  gumHitMaxPerSec: 45, // at most this many clicks a second, so a spill sounds like a cascade, not noise
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -65,6 +72,8 @@ export const CAR_ENGINE_SOUND = {
 
 const CLIPS = ["start", "idle", "rev", "decel"];
 const SQUEAL_CLIPS = ["tire-squeal-1", "tire-squeal-2", "tire-squeal-3"];
+/** The gum-hit click: 46 ms, kept as WAV (AAC's start padding would delay so short a sound). */
+const GUM_HIT_FILE = "gum-hit.wav";
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
 const SQUEAL_STEADY = [
   [0.35, 0.78],
@@ -112,7 +121,7 @@ function loopBounds(buffer) {
 export function createCarEngineSound({ baseUrl, settings = {} }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
-  if (!AC) return { settings: S, update() {}, updateSqueal() {}, setActive() {}, dispose() {} };
+  if (!AC) return { settings: S, update() {}, updateSqueal() {}, gumHit() {}, setActive() {}, dispose() {} };
 
   let ctx = null;
   let master = null;
@@ -134,6 +143,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let decelReadyAt = 0;
   let disposed = false;
   let squealBuffers = null;
+  let gumHitBuffer = null;
+  let gumHitTokens = 0; // clicks allowed right now (refilled at gumHitMaxPerSec)
+  let gumHitTokensAt = 0; // context time of the last refill
   let squealBus = null; // the squeal's gain (follows the turn); null when no squeal plays
   let squealSegs = []; // its segments playing or scheduled
   let squealNextAt = 0; // context time when the next segment starts
@@ -153,10 +165,10 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     muffle.connect(master);
     drive = ctx.createGain();
     drive.connect(muffle);
-    const files = [...CLIPS.map((name) => `engine-${name}`), ...SQUEAL_CLIPS];
+    const files = [...CLIPS.map((name) => `engine-${name}.m4a`), ...SQUEAL_CLIPS.map((f) => `${f}.m4a`), GUM_HIT_FILE];
     loading = Promise.all(
       files.map((file) =>
-        fetch(`${baseUrl}${file}.m4a`)
+        fetch(`${baseUrl}${file}`)
           .then((r) => r.arrayBuffer())
           .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej))),
       ),
@@ -164,7 +176,8 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       .then((list) => {
         buffers = {};
         CLIPS.forEach((name, i) => (buffers[name] = list[i]));
-        squealBuffers = list.slice(CLIPS.length);
+        squealBuffers = list.slice(CLIPS.length, CLIPS.length + SQUEAL_CLIPS.length);
+        gumHitBuffer = list[list.length - 1];
         tryStart();
       })
       .catch((e) => console.warn("Engine sound failed to load:", e));
@@ -410,6 +423,30 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     }
   }
 
+  /**
+   * One gum impact: `strength` 0..1 (the scene maps the impact speed), `volumeScale` for quieter hits (behind
+   * glass, say). Dropped past gumHitMaxPerSec.
+   */
+  function gumHit(strength, volumeScale = 1) {
+    if (disposed || !gumHitBuffer || !ctx || ctx.state !== "running" || !active) return;
+    const st = Math.min(1, Math.max(0, strength));
+    if (st <= 0) return;
+    const now = ctx.currentTime;
+    gumHitTokens = Math.min(S.gumHitMaxPerSec * 0.1, gumHitTokens + (now - gumHitTokensAt) * S.gumHitMaxPerSec);
+    gumHitTokensAt = now;
+    if (gumHitTokens < 1) return;
+    gumHitTokens -= 1;
+    const [p0, p1] = S.gumHitPitch;
+    const src = ctx.createBufferSource();
+    src.buffer = gumHitBuffer;
+    src.playbackRate.value = (p0 + Math.random() * (p1 - p0)) * (1 - S.gumHitPitchBySize * st) * slowPitch;
+    const gain = ctx.createGain();
+    gain.gain.value = S.gumHitVolume * Math.pow(st, S.gumHitCurve) * volumeScale;
+    src.connect(gain).connect(muffle);
+    src.start(now);
+    src.onended = () => gain.disconnect();
+  }
+
   function dispose() {
     disposed = true;
     GESTURES.forEach((g) => window.removeEventListener(g, unlock, { capture: true }));
@@ -417,5 +454,5 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (ctx) ctx.close().catch(() => {});
   }
 
-  return { settings: S, update, updateSqueal, setActive, dispose };
+  return { settings: S, update, updateSqueal, gumHit, setActive, dispose };
 }
