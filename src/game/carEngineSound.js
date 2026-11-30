@@ -73,7 +73,7 @@ export const CAR_ENGINE_SOUND = {
   gumHitPitchBySize: 0.15, // harder hits a little lower (rate drops by up to this share)
   gumHitMaxPerSec: 90, // at most this many clicks a second, so a spill sounds like a cascade, not noise
   // Bottle hits: `bottleHit(strength)` (0..1, from the scene) plays a random can flick (not the last one).
-  bottleHitVolume: 0.9, // flick volume at full strength
+  bottleHitVolume: 1.25, // flick volume at full strength
   bottleHitCurve: 0.8, // volume = strength ^ this
   bottleHitRandomVolume: [0.6, 1], // and a random share in this range
   bottleHitPitch: [0.92, 1.08], // random playback rate range
@@ -81,7 +81,7 @@ export const CAR_ENGINE_SOUND = {
   // Bottle rolling: `updateRoll(roll)` (0..1, from the scene: how fast it rolls on a surface, 0 when not).
   rollOn: 0.08, // roll amount that starts the sound
   rollOff: 0.04, // below this it fades out
-  rollVolume: 0.8, // volume at full roll
+  rollVolume: 1.1, // volume at full roll
   rollMinVolume: 0.3, // share of rollVolume at rollOn
   rollRate: [0.85, 1.15], // playback rate from a slow to a full roll
   rollFade: 0.2, // seconds to fade out when it stops rolling
