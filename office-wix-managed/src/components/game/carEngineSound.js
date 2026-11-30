@@ -8,7 +8,8 @@
  * Plus tyre squeals on sharp turns (tire-squeal-1..3.m4a): a random squeal's onset, then segments of the three
  * squeals' steady parts chained with cross-fades for as long as the turn lasts, faded out when it ends.
  * And gum hits: a short plastic click (gum-hit.wav) per gum impact, by its strength; and bottle hits: one of
- * eight metal-can flicks (bottle-hit-1..8.m4a), at random, per impact of the bottle.
+ * eight metal-can flicks (bottle-hit-1..8.m4a), at random, per impact of the bottle; and the bottle rolling
+ * (bottle-roll.m4a): its onset, then cross-faded segments of its steady part while it rolls.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
@@ -75,6 +76,18 @@ export const CAR_ENGINE_SOUND = {
   bottleHitRandomVolume: [0.6, 1], // and a random share in this range
   bottleHitPitch: [0.92, 1.08], // random playback rate range
   bottleHitGap: 0.05, // seconds between flicks at least (one bump can touch several faces at once)
+  // Bottle rolling: `updateRoll(roll)` (0..1, from the scene: how fast it rolls on a surface, 0 when not).
+  rollOn: 0.08, // roll amount that starts the sound
+  rollOff: 0.04, // below this it fades out
+  rollVolume: 0.8, // volume at full roll
+  rollMinVolume: 0.3, // share of rollVolume at rollOn
+  rollRate: [0.85, 1.15], // playback rate from a slow to a full roll
+  rollFade: 0.2, // seconds to fade out when it stops rolling
+  rollAttack: 0.05, // s: the roll amount rises this fast…
+  rollRelease: 0.35, // …and falls this slowly, so a bounce off the desk does not cut the sound
+  rollOnset: 0.9, // seconds of the clip's start played first (the roll setting in)
+  rollSegment: [0.45, 0.7], // seconds per steady segment (random in this range)
+  rollCrossfade: 0.15, // seconds each segment fades into the next
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -83,6 +96,9 @@ export const CAR_ENGINE_SOUND = {
 const CLIPS = ["start", "idle", "rev", "decel"];
 const SQUEAL_CLIPS = ["tire-squeal-1", "tire-squeal-2", "tire-squeal-3"];
 const BOTTLE_HIT_CLIPS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `bottle-hit-${i}.m4a`);
+const BOTTLE_ROLL_FILE = "bottle-roll.m4a";
+/** The roll clip's steady part (seconds into it): it swells in before and fades out after. */
+const ROLL_STEADY = [0.5, 3.0];
 /** The gum-hit click: 46 ms, kept as WAV (AAC's start padding would delay so short a sound). */
 const GUM_HIT_FILE = "gum-hit.wav";
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -110,6 +126,16 @@ const GRAIN_CURVE = new Float32Array(33).map((_, i) => Math.sin((Math.PI * i) / 
 /** Samples below this count as encoder padding, not sound, when finding a loop's ends. */
 const LOOP_EDGE_SILENCE = 1e-4;
 
+/** RMS of a buffer's first channel between two times (s). */
+function rmsOf(buffer, from, to) {
+  const d = buffer.getChannelData(0);
+  const a = Math.max(0, Math.floor(from * buffer.sampleRate));
+  const b = Math.min(d.length, Math.floor(to * buffer.sampleRate));
+  let e = 0;
+  for (let i = a; i < b; i++) e += d[i] * d[i];
+  return Math.sqrt(e / Math.max(1, b - a)) || 1;
+}
+
 function smooth01(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -133,7 +159,16 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC)
-    return { settings: S, update() {}, updateSqueal() {}, gumHit() {}, bottleHit() {}, setActive() {}, dispose() {} };
+    return {
+      settings: S,
+      update() {},
+      updateSqueal() {},
+      gumHit() {},
+      bottleHit() {},
+      updateRoll() {},
+      setActive() {},
+      dispose() {},
+    };
 
   let ctx = null;
   let master = null;
@@ -157,6 +192,13 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let squealBuffers = null;
   let gumHitBuffer = null;
   let bottleHitBuffers = null;
+  let rollBuffer = null;
+  let rollSteadyRms = 1; // the steady part's loudness: each segment is matched to it
+  let rollBus = null; // the roll's gain (follows the roll); null when silent
+  let rollSegs = []; // its segments playing or scheduled
+  let rollNextAt = 0; // context time when the next segment starts
+  let rollLevel = 0; // the smoothed roll amount
+  let rollAt = 0; // context time of the last updateRoll
   let bottleHitLast = -1; // index of the last flick, so the next one differs
   let bottleHitAt = 0; // context time of the last flick
   let gumHitTokens = 0; // clicks allowed right now (refilled at gumHitMaxPerSec)
@@ -185,6 +227,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       ...SQUEAL_CLIPS.map((f) => `${f}.m4a`),
       GUM_HIT_FILE,
       ...BOTTLE_HIT_CLIPS,
+      BOTTLE_ROLL_FILE,
     ];
     loading = Promise.all(
       files.map((file) =>
@@ -199,7 +242,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
         squealBuffers = list.slice(CLIPS.length, CLIPS.length + SQUEAL_CLIPS.length);
         const gumAt = CLIPS.length + SQUEAL_CLIPS.length;
         gumHitBuffer = list[gumAt];
-        bottleHitBuffers = list.slice(gumAt + 1);
+        bottleHitBuffers = list.slice(gumAt + 1, gumAt + 1 + BOTTLE_HIT_CLIPS.length);
+        rollBuffer = list[list.length - 1];
+        rollSteadyRms = rmsOf(rollBuffer, ROLL_STEADY[0], ROLL_STEADY[1]);
         tryStart();
       })
       .catch((e) => console.warn("Engine sound failed to load:", e));
@@ -500,6 +545,83 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     src.onended = () => gain.disconnect();
   }
 
+  /** One roll segment into the bus: `offset`..+`len` s of the clip at `rate`, matched in loudness, faded. */
+  function rollSegment(offset, len, at, rate, fadeIn, level) {
+    const xf = S.rollCrossfade;
+    const src = ctx.createBufferSource();
+    src.buffer = rollBuffer;
+    src.playbackRate.value = rate;
+    const env = ctx.createGain();
+    const dur = len / rate;
+    env.gain.setValueAtTime(fadeIn ? 0 : level, at);
+    if (fadeIn) env.gain.linearRampToValueAtTime(level, at + xf);
+    env.gain.setValueAtTime(level, at + dur - xf);
+    env.gain.linearRampToValueAtTime(0, at + dur);
+    src.connect(env).connect(rollBus);
+    src.start(at, offset, len);
+    const seg = { src };
+    rollSegs.push(seg);
+    src.onended = () => {
+      env.disconnect();
+      rollSegs = rollSegs.filter((x) => x !== seg);
+    };
+    return at + dur - xf;
+  }
+
+  function stopRoll(now) {
+    if (!rollBus) return;
+    const g = rollBus.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, now + S.rollFade);
+    for (const seg of rollSegs) seg.src.stop(now + S.rollFade + 0.02);
+    const bus = rollBus;
+    setTimeout(() => bus.disconnect(), (S.rollFade + 0.1) * 1000);
+    rollBus = null;
+    rollSegs = [];
+  }
+
+  /**
+   * Call every frame with how fast the bottle rolls (0..1; 0 when it is not rolling on a surface). Past rollOn the
+   * clip's onset plays, then random segments of its steady part, each matched in loudness, cross-faded, for as
+   * long as it rolls; the volume and pitch follow the roll; below rollOff it fades out.
+   */
+  function updateRoll(roll) {
+    if (disposed || !rollBuffer || !ctx || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const dt = Math.min(0.1, Math.max(0, now - rollAt));
+    rollAt = now;
+    const target = Math.min(1, Math.max(0, roll));
+    const tau = target > rollLevel ? S.rollAttack : S.rollRelease;
+    rollLevel += (target - rollLevel) * (1 - Math.exp(-dt / tau));
+    const r = rollLevel;
+    const vol = S.rollVolume * (S.rollMinVolume + (1 - S.rollMinVolume) * smooth01(S.rollOn, 1, r));
+    const rate = (S.rollRate[0] + (S.rollRate[1] - S.rollRate[0]) * r) * slowPitch;
+    if (!rollBus) {
+      if (r < S.rollOn) return;
+      rollBus = ctx.createGain();
+      rollBus.gain.value = vol;
+      rollBus.connect(muffle);
+      rollNextAt = rollSegment(0, S.rollOnset, now, rate, false, 1);
+      return;
+    }
+    if (r < S.rollOff) {
+      stopRoll(now);
+      return;
+    }
+    rollBus.gain.setTargetAtTime(vol, now, 0.08);
+    for (const seg of rollSegs) seg.src.playbackRate.setTargetAtTime(rate, now, 0.08);
+    if (rollNextAt < now) rollNextAt = now;
+    while (rollNextAt < now + GRAIN_LOOKAHEAD) {
+      const [a, b] = ROLL_STEADY;
+      const [l0, l1] = S.rollSegment;
+      const len = l0 + Math.random() * (l1 - l0);
+      const off = a + Math.random() * (b - a - len);
+      const level = Math.min(2, rollSteadyRms / rmsOf(rollBuffer, off, off + len)); // even loudness
+      rollNextAt = rollSegment(off, len, rollNextAt, rate, true, level);
+    }
+  }
+
   function dispose() {
     disposed = true;
     stopMuteWatch();
@@ -508,5 +630,5 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (ctx) ctx.close().catch(() => {});
   }
 
-  return { settings: S, update, updateSqueal, gumHit, bottleHit, setActive, dispose };
+  return { settings: S, update, updateSqueal, gumHit, bottleHit, updateRoll, setActive, dispose };
 }

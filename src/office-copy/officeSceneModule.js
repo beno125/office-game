@@ -14497,6 +14497,31 @@ diffuseColor.a = 1.0;
        */
       const OFFICE_BOTTLE_HIT_SOUND = { minSpeed: 4, fullSpeed: 20 }; // a rolling bottle jitters at 1-4; a hard knock ~19
       /**
+       * Bottle rolling sound: the roll amount handed to the car sound is the bottle's speed along the surface, from
+       * `minSpeed` (0) to `fullSpeed` (1, units/s), while it lies on its side (its long axis within `lyingMaxUp` of
+       * level: |up component|) and touches something; 0 otherwise (standing, in the air, asleep).
+       */
+      const OFFICE_BOTTLE_ROLL_SOUND = { minSpeed: 0.4, fullSpeed: 10, lyingMaxUp: 0.45 };
+      const _rollQ0Inv = new CANNON.Quaternion();
+      const _rollAxis = new CANNON.Vec3();
+      const _rollUp = new CANNON.Vec3(0, 1, 0);
+      function officeBottleRollAmount() {
+        const b = bottlePhysBody;
+        if (!b || b._frozen || !_bottleInitQuat || b.sleepState === CANNON.Body.SLEEPING) return 0;
+        // its long axis now: the body's up at rest (world up), carried by its turn since
+        _bottleInitQuat.conjugate(_rollQ0Inv);
+        _rollQ0Inv.vmult(_rollUp, _rollAxis);
+        b.quaternion.vmult(_rollAxis, _rollAxis);
+        const R = OFFICE_BOTTLE_ROLL_SOUND;
+        if (Math.abs(_rollAxis.y) > R.lyingMaxUp) return 0;
+        let touching = false;
+        const cs = physicsWorld.contacts;
+        for (let i = 0; i < cs.length && !touching; i++) touching = cs[i].bi === b || cs[i].bj === b;
+        if (!touching) return 0;
+        const v = Math.hypot(b.velocity.x, b.velocity.z);
+        return Math.min(1, Math.max(0, (v - R.minSpeed) / (R.fullSpeed - R.minSpeed)));
+      }
+      /**
        * Tyre squeals: the turn amount handed to the car sound is the steer share (of MAX_STEER_RAD) times how fast
        * the car goes, eased in from `speedFrom` to `speedFull` (shares of max speed); 0 in the air.
        */
@@ -18189,6 +18214,7 @@ diffuseColor.a = 1.0;
             simTimeScale, // the ramp jump's slow motion slows the engine too
           );
           _officeEngine.updateSqueal(officeIntro.state === "done" ? officeCarTurnAmount() : 0); // tyre squeals on sharp turns
+          _officeEngine.updateRoll(officeBottleRollAmount()); // the bottle rolling on the desk
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(
               jumpLaunchSpeed / Math.max(0.01, carState.maxSpeed),
