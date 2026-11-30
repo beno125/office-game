@@ -7,7 +7,8 @@
  *  - decel: revs falling, played when the gas is let go at speed.
  * Plus tyre squeals on sharp turns (tire-squeal-1..3.m4a): a random squeal's onset, then segments of the three
  * squeals' steady parts chained with cross-fades for as long as the turn lasts, faded out when it ends.
- * And gum hits: a short plastic click (gum-hit.wav) per gum impact, by its strength.
+ * And gum hits: a short plastic click (gum-hit.wav) per gum impact, by its strength; and bottle hits: one of
+ * eight metal-can flicks (bottle-hit-1..8.m4a), at random, per impact of the bottle.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
@@ -68,6 +69,12 @@ export const CAR_ENGINE_SOUND = {
   gumHitPitch: [0.85, 1.25], // random playback rate range, so a pile does not click on one note
   gumHitPitchBySize: 0.15, // harder hits a little lower (rate drops by up to this share)
   gumHitMaxPerSec: 90, // at most this many clicks a second, so a spill sounds like a cascade, not noise
+  // Bottle hits: `bottleHit(strength)` (0..1, from the scene) plays a random can flick (not the last one).
+  bottleHitVolume: 0.9, // flick volume at full strength
+  bottleHitCurve: 0.8, // volume = strength ^ this
+  bottleHitRandomVolume: [0.6, 1], // and a random share in this range
+  bottleHitPitch: [0.92, 1.08], // random playback rate range
+  bottleHitGap: 0.05, // seconds between flicks at least (one bump can touch several faces at once)
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -75,6 +82,7 @@ export const CAR_ENGINE_SOUND = {
 
 const CLIPS = ["start", "idle", "rev", "decel"];
 const SQUEAL_CLIPS = ["tire-squeal-1", "tire-squeal-2", "tire-squeal-3"];
+const BOTTLE_HIT_CLIPS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `bottle-hit-${i}.m4a`);
 /** The gum-hit click: 46 ms, kept as WAV (AAC's start padding would delay so short a sound). */
 const GUM_HIT_FILE = "gum-hit.wav";
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -124,7 +132,8 @@ function loopBounds(buffer) {
 export function createCarEngineSound({ baseUrl, settings = {} }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
-  if (!AC) return { settings: S, update() {}, updateSqueal() {}, gumHit() {}, setActive() {}, dispose() {} };
+  if (!AC)
+    return { settings: S, update() {}, updateSqueal() {}, gumHit() {}, bottleHit() {}, setActive() {}, dispose() {} };
 
   let ctx = null;
   let master = null;
@@ -147,6 +156,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let disposed = false;
   let squealBuffers = null;
   let gumHitBuffer = null;
+  let bottleHitBuffers = null;
+  let bottleHitLast = -1; // index of the last flick, so the next one differs
+  let bottleHitAt = 0; // context time of the last flick
   let gumHitTokens = 0; // clicks allowed right now (refilled at gumHitMaxPerSec)
   let gumHitTokensAt = 0; // context time of the last refill
   let squealBus = null; // the squeal's gain (follows the turn); null when no squeal plays
@@ -168,7 +180,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     muffle.connect(master);
     drive = ctx.createGain();
     drive.connect(muffle);
-    const files = [...CLIPS.map((name) => `engine-${name}.m4a`), ...SQUEAL_CLIPS.map((f) => `${f}.m4a`), GUM_HIT_FILE];
+    const files = [
+      ...CLIPS.map((name) => `engine-${name}.m4a`),
+      ...SQUEAL_CLIPS.map((f) => `${f}.m4a`),
+      GUM_HIT_FILE,
+      ...BOTTLE_HIT_CLIPS,
+    ];
     loading = Promise.all(
       files.map((file) =>
         fetch(`${baseUrl}${file}`)
@@ -180,7 +197,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
         buffers = {};
         CLIPS.forEach((name, i) => (buffers[name] = list[i]));
         squealBuffers = list.slice(CLIPS.length, CLIPS.length + SQUEAL_CLIPS.length);
-        gumHitBuffer = list[list.length - 1];
+        const gumAt = CLIPS.length + SQUEAL_CLIPS.length;
+        gumHitBuffer = list[gumAt];
+        bottleHitBuffers = list.slice(gumAt + 1);
         tryStart();
       })
       .catch((e) => console.warn("Engine sound failed to load:", e));
@@ -457,6 +476,30 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     src.onended = () => gain.disconnect();
   }
 
+  /** One bottle impact: `strength` 0..1 (the scene maps the impact speed); a random flick, not the last one. */
+  function bottleHit(strength) {
+    if (disposed || !bottleHitBuffers || !ctx || ctx.state !== "running" || !active) return;
+    const st = Math.min(1, Math.max(0, strength));
+    if (st <= 0) return;
+    const now = ctx.currentTime;
+    if (now - bottleHitAt < S.bottleHitGap) return;
+    bottleHitAt = now;
+    const n = bottleHitBuffers.length;
+    let i = (Math.random() * n) | 0;
+    if (i === bottleHitLast) i = (i + 1 + ((Math.random() * (n - 1)) | 0)) % n;
+    bottleHitLast = i;
+    const [p0, p1] = S.bottleHitPitch;
+    const [v0, v1] = S.bottleHitRandomVolume;
+    const src = ctx.createBufferSource();
+    src.buffer = bottleHitBuffers[i];
+    src.playbackRate.value = (p0 + Math.random() * (p1 - p0)) * slowPitch;
+    const gain = ctx.createGain();
+    gain.gain.value = S.bottleHitVolume * Math.pow(st, S.bottleHitCurve) * (v0 + Math.random() * (v1 - v0));
+    src.connect(gain).connect(muffle);
+    src.start(now);
+    src.onended = () => gain.disconnect();
+  }
+
   function dispose() {
     disposed = true;
     stopMuteWatch();
@@ -465,5 +508,5 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (ctx) ctx.close().catch(() => {});
   }
 
-  return { settings: S, update, updateSqueal, gumHit, setActive, dispose };
+  return { settings: S, update, updateSqueal, gumHit, bottleHit, setActive, dispose };
 }

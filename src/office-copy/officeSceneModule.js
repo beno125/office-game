@@ -7395,6 +7395,12 @@ let _officeSceneAnimationFrame = 0;
             unfreezeKnockableBody(bottlePhysBody);
           }
         });
+        // its metal-can flick on each impact of a face (on the desk, the floor, the car, another object)
+        bottlePhysBody.addEventListener("collide", (e) => {
+          const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+          const H = OFFICE_BOTTLE_HIT_SOUND;
+          if (v > H.minSpeed) _officeEngine.bottleHit((v - H.minSpeed) / (H.fullSpeed - H.minSpeed));
+        });
 
         _bottleInitPos = new CANNON.Vec3(com.x, com.y, com.z);
         _bottleInitQuat = new CANNON.Quaternion(phQuat.x, phQuat.y, phQuat.z, phQuat.w);
@@ -14485,6 +14491,11 @@ diffuseColor.a = 1.0;
       });
       /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
       const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+      /**
+       * Bottle hit sounds: each first contact of the bottle with anything plays a can flick, its strength the impact
+       * speed (units/s along the contact normal) from `minSpeed` (silent below) to `fullSpeed`.
+       */
+      const OFFICE_BOTTLE_HIT_SOUND = { minSpeed: 4, fullSpeed: 20 }; // a rolling bottle jitters at 1-4; a hard knock ~19
       /**
        * Tyre squeals: the turn amount handed to the car sound is the steer share (of MAX_STEER_RAD) times how fast
        * the car goes, eased in from `speedFrom` to `speedFull` (shares of max speed); 0 in the air.
