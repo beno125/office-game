@@ -25,6 +25,7 @@ import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLigh
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
+import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -5600,7 +5601,13 @@ let _officeSceneAnimationFrame = 0;
         car.position.z += bestZ * best;
         // Moving into the screen (against the push): stop. Moving away or along it: keep the speed.
         const mv = (sa * bestX + ca * bestZ) * carState.speed;
-        if (mv < 0) carState.speed = 0;
+        if (mv < 0) {
+          // Sparks where it meets the screen (the nearest point of the screen's footprint to the car).
+          const px = Math.max(bx - he.x, Math.min(bx + he.x, car.position.x));
+          const pz = Math.max(bz - he.z, Math.min(bz + he.z, car.position.z));
+          officeCarHitSparks("macScreen", px, pz, bestX, bestZ, carState.speed);
+          carState.speed = 0;
+        }
         return true;
       }
       /**
@@ -5706,6 +5713,13 @@ let _officeSceneAnimationFrame = 0;
         const now = performance.now();
         if (now - _bottleLastKnockMs < B.cooldownMs) return;
         _bottleLastKnockMs = now;
+        {
+          // Sparks where the car meets it: its side toward the car.
+          const ndx = car.position.x - pb.position.x, ndz = car.position.z - pb.position.z;
+          const nl = Math.hypot(ndx, ndz) || 1;
+          const rad = pb.shapes[1] && pb.shapes[1].radiusTop ? pb.shapes[1].radiusTop : 0.8;
+          officeCarHitSparks("bottle", pb.position.x + (ndx / nl) * rad, pb.position.z + (ndz / nl) * rad, ndx, ndz, carState.speed);
+        }
         const sign = carState.speed >= 0 ? 1 : -1;
         const dx = Math.sin(carState.angle) * sign;
         const dz = Math.cos(carState.angle) * sign;
@@ -14450,6 +14464,48 @@ diffuseColor.a = 1.0;
         return parts;
       }
 
+      /**
+       * Metal sparks when the car hits the desk's side wall (tableSideWall), the laptop's screen
+       * (macScreenFramePhysic) or the bottle: the kitchen's car-hit sparks (game/impactSparks.js), scaled to this
+       * car (`size` × the kitchen's, same top speed), a burst at the contact point by the car's speed into it
+       * (plus the flash on strong hits), at `height` under the car's centre, at most once per `cooldown` s per
+       * thing hit. Their heads are `headSize` × that (the office camera is much further out than the kitchen's:
+       * at 1× they were a few faint dots). Their flash light is in the scene from the start (the light count
+       * never changes).
+       */
+      const OFFICE_CAR_SPARKS = { size: 1.17, speed: 1, headSize: 2.6, height: 0.35, cooldown: 0.15 };
+      const _officeSparkSettings = scaleImpactSparks(OFFICE_CAR_SPARKS.size, OFFICE_CAR_SPARKS.speed);
+      _officeSparkSettings.size *= OFFICE_CAR_SPARKS.headSize;
+      const _officeSparks = createImpactSparks({
+        THREE,
+        scene,
+        settings: _officeSparkSettings,
+        groundY: () => tableSurfaceY,
+      });
+      const _officeSparkLast = {};
+      /** A hit on `what` at (x, z), off its surface (nx, nz, toward the car), at `hitSpeed` (units/s, before the stop). */
+      function officeCarHitSparks(what, x, z, nx, nz, hitSpeed) {
+        if (!car) return;
+        const S = _officeSparks.settings;
+        const v = Math.abs(hitSpeed);
+        if (v < S.impactThreshold) return;
+        const now = performance.now() / 1000;
+        if (now - (_officeSparkLast[what] || -1) < OFFICE_CAR_SPARKS.cooldown) return;
+        _officeSparkLast[what] = now;
+        const strength = Math.min(1, (v - S.impactThreshold) / (S.impactFull - S.impactThreshold));
+        const nl = Math.hypot(nx, nz) || 1;
+        const sign = hitSpeed >= 0 ? 1 : -1;
+        const bx = -Math.sin(carState.angle) * sign, bz = -Math.cos(carState.angle) * sign; // back against the travel
+        const y = car.position.y - OFFICE_CAR_SPARKS.height;
+        const count = Math.round(S.burstMin + (S.burstMax - S.burstMin) * strength);
+        // Out to both sides along the surface, as the kitchen's hits.
+        const tx = -nz / nl, tz = nx / nl;
+        const half = Math.ceil(count / 2);
+        _officeSparks.emit(x, y, z, nx / nl + tx * 0.6, nz / nl + tz * 0.6, bx, bz, half, strength);
+        _officeSparks.emit(x, y, z, nx / nl - tx * 0.6, nz / nl - tz * 0.6, bx, bz, count - half, strength);
+        _officeSparks.flashAt(x, y + 0.3, z, strength);
+      }
+
       const loader = new GLTFLoader();
       loader.setResourcePath("./");
       /**
@@ -16794,8 +16850,10 @@ diffuseColor.a = 1.0;
             if (overlapX <= 0 || overlapZ <= 0) continue;
             if (overlapX < overlapZ) {
               car.position.x += Math.sign(dx) * overlapX;
+              officeCarHitSparks("sideWall", off.x + Math.sign(dx) * he.x, car.position.z, Math.sign(dx), 0, carState.speed);
             } else {
               car.position.z += Math.sign(dz) * overlapZ;
+              officeCarHitSparks("sideWall", car.position.x, off.z + Math.sign(dz) * he.z, 0, Math.sign(dz), carState.speed);
             }
             carState.speed = 0;
           }
@@ -17999,6 +18057,7 @@ diffuseColor.a = 1.0;
           trackPerformanceFrame(rawDt);
           updateMusaAnimation(Math.min(rawDt, 0.1)); // musa's wave and hip wiggle
           updateSnowGlobeFlakes(Math.min(rawDt, 0.1)); // the snow globe's snowfall after a hit
+          _officeSparks.update(Math.min(rawDt, 0.1)); // car-hit sparks
           let physicsStepDt = dt;
           const gumsTankBusy =
             gumsReadyToDrop ||
