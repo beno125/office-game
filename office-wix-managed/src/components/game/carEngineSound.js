@@ -60,11 +60,12 @@ export const CAR_ENGINE_SOUND = {
   squealCrossfade: 0.1, // seconds each segment fades into the next
   squealPitch: 0.03, // each segment's pitch varies by up to this share, at random
   // Gum hits: `gumHit(strength)` (0..1, from the scene: the impact's speed) plays the plastic click.
-  gumHitVolume: 0.7, // click volume at full strength
-  gumHitCurve: 1.5, // volume = strength ^ this: soft taps much quieter than hard hits
+  gumHitVolume: 1.5, // click volume at full strength
+  gumHitCurve: 0.8, // volume = strength ^ this: soft taps a little quieter than hard hits
+  gumHitRandomVolume: [0.5, 1], // each click's volume is also scaled by a random share in this range
   gumHitPitch: [0.85, 1.25], // random playback rate range, so a pile does not click on one note
   gumHitPitchBySize: 0.15, // harder hits a little lower (rate drops by up to this share)
-  gumHitMaxPerSec: 45, // at most this many clicks a second, so a spill sounds like a cascade, not noise
+  gumHitMaxPerSec: 90, // at most this many clicks a second, so a spill sounds like a cascade, not noise
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -441,7 +442,8 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     src.buffer = gumHitBuffer;
     src.playbackRate.value = (p0 + Math.random() * (p1 - p0)) * (1 - S.gumHitPitchBySize * st) * slowPitch;
     const gain = ctx.createGain();
-    gain.gain.value = S.gumHitVolume * Math.pow(st, S.gumHitCurve) * volumeScale;
+    const [v0, v1] = S.gumHitRandomVolume;
+    gain.gain.value = S.gumHitVolume * Math.pow(st, S.gumHitCurve) * volumeScale * (v0 + Math.random() * (v1 - v0));
     src.connect(gain).connect(muffle);
     src.start(now);
     src.onended = () => gain.disconnect();
