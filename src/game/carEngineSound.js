@@ -26,10 +26,10 @@ export const CAR_ENGINE_SOUND = {
   gasLaunch: 0.35, // revs at least this in 1st gear while the gas is held, so pressing it revs up at once
   riseRate: 14, // how fast the revs follow when they rise (1/s): ~0.07 s, heard as instant
   shiftRate: 16, // how fast they drop at an upshift (1/s): a short, crisp drop
-  shiftDip: 0.4, // at an upshift the engine's loudness dips to this share (the throttle lifts for the shift)
-  shiftDipIn: 0.03, // seconds into the dip
-  shiftDipHold: 0.07, // seconds held at the dip
-  shiftDipOut: 0.2, // seconds back to full loudness
+  shiftDip: 0.6, // at an upshift the engine's loudness eases to this share (the throttle lifts for the shift)
+  shiftDipIn: 0.05, // seconds into the dip, while the revs drop
+  shiftDipHold: 0.05, // seconds held at the dip
+  shiftDipOut: 0.25, // seconds back to full loudness, as the revs pull up again
   fallRate: 2.2, // how fast they fall otherwise (1/s): the engine winds down
   grainLength: 0.11, // seconds per high-revs grain; they overlap by half, with equal-power fades
   grainJitter: 0.15, // each grain's spacing varies by up to this share, so no rhythm is heard
@@ -52,7 +52,9 @@ const REV_GRAIN_SPANS = [
   { from: 0.75, to: 1.2, rate: 1.04 },
 ];
 /** How far ahead grains are scheduled (s): covers a slow frame. */
-const GRAIN_LOOKAHEAD = 0.15;
+const GRAIN_LOOKAHEAD = 0.08;
+/** A grain may play this much more of the file than at its starting pitch, so a pitch rise while it plays leaves no gap. */
+const GRAIN_TAKE_SPARE = 1.4;
 /** The equal-power fade in and out of each grain. */
 const GRAIN_CURVE = new Float32Array(33).map((_, i) => Math.sin((Math.PI * i) / 32));
 /** Samples below this count as encoder padding, not sound, when finding a loop's ends. */
@@ -91,6 +93,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let revBus = null; // the high-revs layer's gain; grains play into it
   let revRate = 1; // current high-revs playback rate
   let nextGrainAt = 0; // context time of the next grain
+  const grains = new Set(); // grains playing or scheduled: their pitch follows the revs
   let gear = 0; // current gear, 0..3
   let started = false; // the start clip has played (or is playing)
   let wantStart = false; // gameplay began: start the engine as soon as sound may play
@@ -171,7 +174,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     while (nextGrainAt < now + GRAIN_LOOKAHEAD) {
       const span = REV_GRAIN_SPANS[(Math.random() * REV_GRAIN_SPANS.length) | 0];
       const rate = revRate * span.rate;
-      const take = len * rate; // seconds of the file one grain plays
+      const take = len * rate * GRAIN_TAKE_SPARE; // seconds of the file one grain may play (its fade ends it on time)
       const offset = span.from + Math.random() * Math.max(0, span.to - span.from - take);
       const src = ctx.createBufferSource();
       src.buffer = buffers.rev;
@@ -181,7 +184,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       env.gain.setValueCurveAtTime(GRAIN_CURVE, nextGrainAt, len);
       src.connect(env).connect(revBus);
       src.start(nextGrainAt, offset, take);
-      src.onended = () => env.disconnect();
+      const grain = { src, rate: span.rate };
+      grains.add(grain);
+      src.onended = () => {
+        env.disconnect();
+        grains.delete(grain);
+      };
       nextGrainAt += (len / 2) * (1 + (Math.random() * 2 - 1) * S.grainJitter);
     }
   }
@@ -253,6 +261,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
     idle.src.playbackRate.setTargetAtTime(idleRate, now, tc);
     revBus.gain.setTargetAtTime(revMix, now, tc);
+    for (const gr of grains) gr.src.playbackRate.setTargetAtTime(revRate * gr.rate, now, tc); // in step with the idle loop
     if (revMix > 0.001 || revBus.gain.value > 0.001) scheduleGrains(now);
     else nextGrainAt = 0; // silent: no grains
     if (now >= idle._mixFrom) {
