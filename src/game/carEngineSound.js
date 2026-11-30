@@ -13,7 +13,9 @@ export const CAR_ENGINE_SOUND = {
   idleVolume: 0.75, // idle loop volume at a standstill
   idleRateTop: 1.7, // idle loop playback rate at top speed (1 = recorded pitch)
   revRateLow: 0.8, // high-revs playback rate where they start to fade in
-  revRateTop: 1.2, // high-revs playback rate at top speed
+  revRateTop: 1.5, // high-revs playback rate at top speed
+  revLoudTop: 0.4, // the high revs grow this much louder toward top speed (from revLoudFrom revs)
+  revLoudFrom: 0.6, // revs where the high revs start growing louder
   revFrom: 0.12, // revs (0..1) where the high-revs layer starts fading in
   revFull: 0.75, // revs where the high-revs layer is at full volume and the idle loop is quiet
   idleAtTop: 0.25, // idle loop volume left at top speed, under the high-revs layer
@@ -22,7 +24,7 @@ export const CAR_ENGINE_SOUND = {
   gearEnds: [0.22, 0.45, 0.7, 1], // speed share (0..1 of max speed) where each gear ends
   gearRevs: [0, 0.88], // 1st gear: revs at its start and end
   shiftRevs: [0.48, 0.88], // 2nd and 3rd gears: revs right after the upshift and at the gear's end
-  topRevs: [0.48, 0.8], // 4th (top) gear: revs after the upshift and at top speed
+  topRevs: [0.5, 1], // 4th (top) gear: revs after the upshift and at top speed (the engine's peak)
   gasLaunch: 0.35, // revs at least this in 1st gear while the gas is held, so pressing it revs up at once
   riseRate: 14, // how fast the revs follow when they rise (1/s): ~0.07 s, heard as instant
   shiftRate: 16, // how fast they drop at an upshift (1/s): a short, crisp drop
@@ -267,7 +269,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
     idle.src.playbackRate.setTargetAtTime(idleRate, now, tc);
-    revBus.gain.setTargetAtTime(revMix, now, tc);
+    revBus.gain.setTargetAtTime(revMix * (1 + S.revLoudTop * smooth01(S.revLoudFrom, 1, level)), now, tc);
     for (const gr of grains) gr.src.playbackRate.setTargetAtTime(revRate * gr.rate, now, tc); // in step with the idle loop
     if (revMix > 0.001 || revBus.gain.value > 0.001) scheduleGrains(now);
     else nextGrainAt = 0; // silent: no grains
