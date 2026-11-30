@@ -5,6 +5,7 @@
  *  - rev:   high revs, faded in as the car speeds up: short overlapping grains from random spots of two steady
  *           stretches, so no loop is heard repeating;
  *  - decel: revs falling, played when the gas is let go at speed.
+ * Plus tyre squeals on sharp turns: one of three squeals (tire-squeal-1..3.m4a), picked at random.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
@@ -45,12 +46,21 @@ export const CAR_ENGINE_SOUND = {
   slowMoPitch: 0.45, // pitch share at the slowest slow motion (1 = unchanged)
   slowMoMuffle: 500, // Hz: the low-pass cutoff at the slowest slow motion (none at normal speed)
   slowMoFloor: 0.08, // the game's slowest time scale, where those apply in full
+  // Tyre squeals: `turn` (0..1, from the scene: how hard it steers at speed) starts one past squealOn.
+  squealOn: 0.5, // turn amount that starts a squeal
+  squealOff: 0.3, // turn amount below which the squeal fades out
+  squealVolume: 0.55, // squeal volume at the hardest turn
+  squealMinVolume: 0.35, // share of squealVolume at squealOn
+  squealFade: 0.25, // seconds for a squeal to fade out when the turn eases
+  squealGap: [0.15, 0.6], // seconds (random in this range) before the next squeal on a long turn
+  squealPitch: 0.08, // each squeal's pitch varies by up to this share, at random
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
 };
 
 const CLIPS = ["start", "idle", "rev", "decel"];
+const SQUEAL_CLIPS = ["tire-squeal-1", "tire-squeal-2", "tire-squeal-3"];
 /**
  * The steady stretches in engine-rev.m4a (seconds into the file) that grains are taken from, and the rate that
  * matches each one's pitch to the first: 25.55-26.05 s of the recording (~190 Hz) and 30.0-30.45 s (~183 Hz).
@@ -92,7 +102,7 @@ function loopBounds(buffer) {
 export function createCarEngineSound({ baseUrl, settings = {} }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
-  if (!AC) return { settings: S, update() {}, setActive() {}, dispose() {} };
+  if (!AC) return { settings: S, update() {}, updateSqueal() {}, setActive() {}, dispose() {} };
 
   let ctx = null;
   let master = null;
@@ -113,6 +123,11 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let prevGas = false;
   let decelReadyAt = 0;
   let disposed = false;
+  let squealBuffers = null;
+  let squeal = null; // the squeal playing: { src, gain }
+  let squealLast = -1; // index of the last squeal, so the next one differs
+  let squealNextAt = 0; // context time when the next squeal may start on a long turn
+  let slowPitch = 1; // pitch share in slow motion (1 = normal)
 
   function ensureContext() {
     if (ctx) return ctx;
@@ -127,9 +142,10 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     muffle.connect(master);
     drive = ctx.createGain();
     drive.connect(muffle);
+    const files = [...CLIPS.map((name) => `engine-${name}`), ...SQUEAL_CLIPS];
     loading = Promise.all(
-      CLIPS.map((name) =>
-        fetch(`${baseUrl}engine-${name}.m4a`)
+      files.map((file) =>
+        fetch(`${baseUrl}${file}.m4a`)
           .then((r) => r.arrayBuffer())
           .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej))),
       ),
@@ -137,6 +153,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       .then((list) => {
         buffers = {};
         CLIPS.forEach((name, i) => (buffers[name] = list[i]));
+        squealBuffers = list.slice(CLIPS.length);
         tryStart();
       })
       .catch((e) => console.warn("Engine sound failed to load:", e));
@@ -279,7 +296,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
 
     const revMix = reversing ? 0 : smooth01(S.revFrom, S.revFull, level);
     const slow = smooth01(1, S.slowMoFloor, Math.min(1, timeScale)); // 0 at normal speed, 1 at the slowest
-    const slowPitch = 1 - (1 - S.slowMoPitch) * slow;
+    slowPitch = 1 - (1 - S.slowMoPitch) * slow;
     const idleRate = (1 + (S.idleRateTop - 1) * level) * slowPitch;
     revRate = (S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level)) * slowPitch;
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
@@ -306,6 +323,52 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (active && !document.hidden) ctx.resume().then(tryStart, () => {});
   }
 
+  function fadeOutSqueal(now) {
+    if (!squeal) return;
+    const g = squeal.gain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, now + S.squealFade);
+    squeal.src.stop(now + S.squealFade + 0.02);
+    squeal = null;
+    squealNextAt = now + S.squealFade; // a new sharp turn may squeal again soon
+  }
+
+  /**
+   * Call every frame with how hard the car turns: 0 = straight or slow, 1 = full steer at speed (0 in the air).
+   * Past squealOn a random squeal (not the last one) starts, its volume following the turn; on a long turn another
+   * follows after a short random gap; when the turn eases below squealOff it fades out.
+   */
+  function updateSqueal(turn) {
+    if (disposed || !started || !squealBuffers || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const vol = (t) => S.squealVolume * (S.squealMinVolume + (1 - S.squealMinVolume) * smooth01(S.squealOn, 1, t));
+    if (squeal) {
+      if (turn < S.squealOff) fadeOutSqueal(now);
+      else squeal.gain.gain.setTargetAtTime(vol(turn), now, 0.05);
+      return;
+    }
+    if (turn < S.squealOn || now < squealNextAt) return;
+    let i = (Math.random() * SQUEAL_CLIPS.length) | 0;
+    if (i === squealLast) i = (i + 1 + ((Math.random() * (SQUEAL_CLIPS.length - 1)) | 0)) % SQUEAL_CLIPS.length;
+    squealLast = i;
+    const src = ctx.createBufferSource();
+    src.buffer = squealBuffers[i];
+    src.playbackRate.value = (1 + (Math.random() * 2 - 1) * S.squealPitch) * slowPitch;
+    const gain = ctx.createGain();
+    gain.gain.value = vol(turn);
+    src.connect(gain).connect(muffle);
+    src.start(now);
+    const mine = { src, gain };
+    squeal = mine;
+    const [g0, g1] = S.squealGap;
+    squealNextAt = now + src.buffer.duration / src.playbackRate.value + g0 + Math.random() * (g1 - g0);
+    src.onended = () => {
+      gain.disconnect();
+      if (squeal === mine) squeal = null;
+    };
+  }
+
   function dispose() {
     disposed = true;
     GESTURES.forEach((g) => window.removeEventListener(g, unlock, { capture: true }));
@@ -313,5 +376,5 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (ctx) ctx.close().catch(() => {});
   }
 
-  return { settings: S, update, setActive, dispose };
+  return { settings: S, update, updateSqueal, setActive, dispose };
 }

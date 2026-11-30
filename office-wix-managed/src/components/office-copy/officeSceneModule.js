@@ -14485,6 +14485,17 @@ diffuseColor.a = 1.0;
       });
       /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
       const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+      /**
+       * Tyre squeals: the turn amount handed to the car sound is the steer share (of MAX_STEER_RAD) times how fast
+       * the car goes, eased in from `speedFrom` to `speedFull` (shares of max speed); 0 in the air.
+       */
+      const OFFICE_TIRE_SQUEAL = { speedFrom: 0.35, speedFull: 0.8 };
+      function officeCarTurnAmount() {
+        if (carState.velY !== 0) return 0;
+        const v = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
+        const t = Math.min(1, Math.max(0, (v - OFFICE_TIRE_SQUEAL.speedFrom) / (OFFICE_TIRE_SQUEAL.speedFull - OFFICE_TIRE_SQUEAL.speedFrom)));
+        return (Math.abs(carState.steerAngle) / MAX_STEER_RAD) * t * t * (3 - 2 * t);
+      }
       const _officeSparkLast = {};
       /** A hit on `what` at (x, z), off its surface (nx, nz, toward the car), at `hitSpeed` (units/s, before the stop). */
       function officeCarHitSparks(what, x, z, nx, nz, hitSpeed) {
@@ -18127,6 +18138,7 @@ diffuseColor.a = 1.0;
             carState.speed < -0.04 || (keys.reverse && !keys.forward && carState.speed <= 0.3), // reversing: low revs only
             simTimeScale, // the ramp jump's slow motion slows the engine too
           );
+          _officeEngine.updateSqueal(officeIntro.state === "done" ? officeCarTurnAmount() : 0); // tyre squeals on sharp turns
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(
               jumpLaunchSpeed / Math.max(0.01, carState.maxSpeed),
