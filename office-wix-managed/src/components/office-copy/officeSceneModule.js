@@ -5914,6 +5914,8 @@ let _officeSceneAnimationFrame = 0;
       const PHYS_GROUP_CAR = 512;
       const PHYS_GROUP_DESK_STATIC = 1024;
       const PHYS_GROUP_SCREEN_FRAME = 2048; // the two big screens' frames: only knocked props (group 1) hit them
+      const PHYS_GROUP_BOTTLE = 4096; // the bottle: hits the gum machine's true shape (below), not its box
+      const PHYS_GROUP_GUM_SHAPE = 8192; // the gum machine's true shape, for the bottle only
       const PHYS_MASK_GUM_SPHERE =
         PHYS_GROUP_DEFAULT |
         PHYS_GROUP_GUM_SPHERE |
@@ -5922,7 +5924,8 @@ let _officeSceneAnimationFrame = 0;
         PHYS_GROUP_GUMS_BODY |
         PHYS_GROUP_GUMS_STAND |
         PHYS_GROUP_GUMS_RAMP |
-        PHYS_GROUP_CAR;
+        PHYS_GROUP_CAR |
+        PHYS_GROUP_BOTTLE;
       let gumsBodyObject = null;
       let gumsStoperObject = null;
       let gumsStoperBody = null;
@@ -7334,7 +7337,7 @@ let _officeSceneAnimationFrame = 0;
           allowSleep: true,
           sleepSpeedLimit: KNOCKABLE_PHYS.sleep.speed,
           sleepTimeLimit: KNOCKABLE_PHYS.sleep.time,
-          collisionFilterGroup: PHYS_GROUP_DEFAULT,
+          collisionFilterGroup: PHYS_GROUP_BOTTLE, // was PHYS_GROUP_DEFAULT (see GUM_TRUE_SHAPE)
           collisionFilterMask: -1,
           ccdSpeedThreshold: 1,
           ccdIterations: 10,
@@ -9555,7 +9558,7 @@ let _officeSceneAnimationFrame = 0;
             type: CANNON.Body.STATIC,
             material: propMaterial,
             collisionFilterGroup: PHYS_GROUP_SCREEN_FRAME,
-            collisionFilterMask: PHYS_GROUP_DEFAULT,
+            collisionFilterMask: PHYS_GROUP_DEFAULT | PHYS_GROUP_BOTTLE,
           });
           body.addShape(new CANNON.Box(new CANNON.Vec3(
             (size.x / 2) * Math.abs(scl.x),
@@ -9612,7 +9615,7 @@ let _officeSceneAnimationFrame = 0;
         const shape = new CANNON.Box(new CANNON.Vec3(hx, hy, hz));
         const GD_MASK = ~(PHYS_GROUP_GUM_SPHERE | PHYS_GROUP_GUMS_TRIMESH |
           PHYS_GROUP_GUMS_BODY | PHYS_GROUP_GUMS_STAND | PHYS_GROUP_GUMS_RAMP |
-          PHYS_GROUP_GUMS_STOPPER | PHYS_GROUP_GUMS_INNER);
+          PHYS_GROUP_GUMS_STOPPER | PHYS_GROUP_GUMS_INNER | PHYS_GROUP_BOTTLE);
         gumDispenserPhysBody = new CANNON.Body({
           mass: 1500.0,
           type: CANNON.Body.DYNAMIC,
@@ -9645,6 +9648,66 @@ let _officeSceneAnimationFrame = 0;
         _gumDispenserInitQuat = new CANNON.Quaternion(phQuat.x, phQuat.y, phQuat.z, phQuat.w);
         refreshGumDispenserInternalAnchors();
         applyKnockableGroupShadow(gumDispenserGroup);
+        setupGumTrueShape(model);
+      }
+
+      /**
+       * The gum machine's true shape, for the bottle: its collision box is 1.35 half wide all the way up, but the
+       * machine is a narrow column (0.64) on a disc, under a globe; on its side the bottle lay on the box's empty
+       * corners (it looked to float) and bumped oddly into it. So the bottle (PHYS_GROUP_BOTTLE) no longer hits
+       * the box but this: a kinematic body moving with the machine, made of its parts' shapes (from their meshes:
+       * `cylinder` / `box` / `sphere` per part), which only the bottle hits. The car and the gums keep the box.
+       */
+      const GUM_TRUE_SHAPE = {
+        gumsStand: "cylinder",
+        gumsBody: "box",
+        gumsTank: "sphere",
+        gumsCup: "cylinder",
+      };
+      let gumTrueShapeBody = null;
+      function setupGumTrueShape(model) {
+        const pb = gumDispenserPhysBody;
+        if (!pb || !gumDispenserGroup) return;
+        gumDispenserGroup.updateMatrixWorld(true);
+        const body = new CANNON.Body({
+          mass: 0,
+          type: CANNON.Body.KINEMATIC,
+          material: gumDispenserMaterial,
+          collisionFilterGroup: PHYS_GROUP_GUM_SHAPE,
+          collisionFilterMask: PHYS_GROUP_BOTTLE,
+        });
+        const inv = new THREE.Quaternion(pb.quaternion.x, pb.quaternion.y, pb.quaternion.z, pb.quaternion.w).invert();
+        const centre = new THREE.Vector3(pb.position.x, pb.position.y, pb.position.z);
+        for (const [name, kind] of Object.entries(GUM_TRUE_SHAPE)) {
+          let mesh = null;
+          gumDispenserGroup.traverse((n) => {
+            if (!mesh && n.isMesh && n.name === name) mesh = n;
+          });
+          if (!mesh) continue;
+          const b = new THREE.Box3().setFromObject(mesh);
+          const size = b.getSize(new THREE.Vector3());
+          const off = b.getCenter(new THREE.Vector3()).sub(centre).applyQuaternion(inv);
+          let shape;
+          if (kind === "sphere") shape = new CANNON.Sphere(Math.max(size.x, size.z) / 2);
+          else if (kind === "cylinder") shape = new CANNON.Cylinder(Math.max(size.x, size.z) / 2, Math.max(size.x, size.z) / 2, size.y, 16);
+          else shape = new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2));
+          body.addShape(shape, new CANNON.Vec3(off.x, off.y, off.z));
+        }
+        if (!body.shapes.length) return;
+        body.position.copy(pb.position);
+        body.quaternion.copy(pb.quaternion);
+        physicsWorld.addBody(body);
+        gumTrueShapeBody = body;
+      }
+      /** Per step: the true shape follows the machine (its motion too, so it pushes the bottle as it moves). */
+      function syncGumTrueShape() {
+        const b = gumTrueShapeBody, pb = gumDispenserPhysBody;
+        if (!b || !pb) return;
+        b.position.copy(pb.position);
+        b.quaternion.copy(pb.quaternion);
+        b.velocity.copy(pb.velocity);
+        b.angularVelocity.copy(pb.angularVelocity);
+        b.aabbNeedsUpdate = true;
       }
 
       const _gdDelta = new CANNON.Vec3();
@@ -9664,6 +9727,7 @@ let _officeSceneAnimationFrame = 0;
           gumDispenserPhysBody.angularVelocity.set(0, 0, 0);
         }
 
+        syncGumTrueShape();
         const p = gumDispenserPhysBody.position;
         const q = gumDispenserPhysBody.quaternion;
         gumDispenserGroup.position.set(p.x, p.y, p.z);
