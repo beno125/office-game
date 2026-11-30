@@ -18,6 +18,7 @@ import { isSoundMuted, onSoundMutedChange } from "./soundMute.js";
 
 export const CAR_ENGINE_SOUND = {
   volume: 0.32, // master volume
+  engineVolume: 0.75, // the engine (start, idle, revs, revs falling) under the master, apart from the other sounds
   idleVolume: 0.75, // idle loop volume at a standstill
   idleRateTop: 1.7, // idle loop playback rate at top speed (1 = recorded pitch)
   revRateLow: 0.8, // high-revs playback rate where they start to fade in
@@ -244,6 +245,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     muffle.Q.value = 0.7;
     muffle.connect(master);
     drive = ctx.createGain();
+    drive.gain.value = S.engineVolume;
     drive.connect(muffle);
     const files = [
       ...CLIPS.map((name) => `engine-${name}.m4a`),
@@ -305,7 +307,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (started || !wantStart || !buffers || !ctx || ctx.state !== "running") return;
     started = true;
     const t = ctx.currentTime + 0.02;
-    playOnce("start", S.startVolume, t);
+    playOnce("start", S.startVolume * S.engineVolume, t);
     idle = startLoop("idle", t + S.startToIdle);
     revBus = ctx.createGain();
     revBus.gain.value = 0;
@@ -401,12 +403,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       const d = drive.gain;
       d.cancelScheduledValues(now);
       d.setValueAtTime(d.value, now);
-      d.linearRampToValueAtTime(S.shiftDip, now + S.shiftDipIn);
-      d.setValueAtTime(S.shiftDip, now + S.shiftDipIn + S.shiftDipHold);
-      d.linearRampToValueAtTime(1, now + S.shiftDipIn + S.shiftDipHold + S.shiftDipOut);
+      d.linearRampToValueAtTime(S.engineVolume * S.shiftDip, now + S.shiftDipIn);
+      d.setValueAtTime(S.engineVolume * S.shiftDip, now + S.shiftDipIn + S.shiftDipHold);
+      d.linearRampToValueAtTime(S.engineVolume, now + S.shiftDipIn + S.shiftDipHold + S.shiftDipOut);
     }
     if (prevGas && !gas && !reversing && speedShare > S.decelFrom && now >= decelReadyAt) {
-      playOnce("decel", S.decelVolume * smooth01(S.decelFrom, 1, speedShare + 0.3));
+      playOnce("decel", S.decelVolume * S.engineVolume * smooth01(S.decelFrom, 1, speedShare + 0.3));
       decelReadyAt = now + S.decelGap;
     }
     prevGas = gas;
