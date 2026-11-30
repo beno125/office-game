@@ -9,7 +9,8 @@
  * squeals' steady parts chained with cross-fades for as long as the turn lasts, faded out when it ends.
  * And gum hits: a short plastic click (gum-hit.wav) per gum impact, by its strength; and bottle hits: one of
  * eight metal-can flicks (bottle-hit-1..8.m4a), at random, per impact of the bottle; and the bottle rolling
- * (bottle-roll.m4a): its onset, then cross-faded segments of its steady part while it rolls.
+ * (bottle-roll.m4a): its onset, then cross-faded segments of its steady part while it rolls; and the hand's green
+ * flame (hand-fire.m4a): the fire catching when it lights, then its steady burning while it shows.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
@@ -88,6 +89,14 @@ export const CAR_ENGINE_SOUND = {
   rollOnset: 0.9, // seconds of the clip's start played first (the roll setting in)
   rollSegment: [0.45, 0.7], // seconds per steady segment (random in this range)
   rollCrossfade: 0.15, // seconds each segment fades into the next
+  // The hand's green flame: `igniteFire()` when it lights, `updateFire(level)` (0..1, how strongly it shows).
+  fireVolume: 0.7, // volume of the burning at full flame (the catching burst plays at its own, louder level)
+  fireBurstVolume: 0.8, // volume of the catching burst
+  fireOn: 0.05, // flame level that starts the burning sound (when it shows without lighting, say)
+  fireOff: 0.02, // below this it fades out
+  fireFade: 0.35, // seconds to fade out when the flame goes
+  fireSegment: [1.2, 2.2], // seconds per burning segment (random in this range)
+  fireCrossfade: 0.3, // seconds each segment fades into the next
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -97,6 +106,12 @@ const CLIPS = ["start", "idle", "rev", "decel"];
 const SQUEAL_CLIPS = ["tire-squeal-1", "tire-squeal-2", "tire-squeal-3"];
 const BOTTLE_HIT_CLIPS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `bottle-hit-${i}.m4a`);
 const BOTTLE_ROLL_FILE = "bottle-roll.m4a";
+const HAND_FIRE_FILE = "hand-fire.m4a";
+/** hand-fire.m4a: the burst (0 to FIRE_BURST_LEN s, the fire catching) and the steady burning after it. */
+const FIRE_BURST_LEN = 1.6;
+const FIRE_STEADY = [1.4, 12.7];
+/** Seconds after an ignite in which a still-dark flame (its fade just starting) does not stop the burning. */
+const FIRE_LIGHT_GRACE = 0.5;
 /** The roll clip's steady part (seconds into it): it swells in before and fades out after. */
 const ROLL_STEADY = [0.5, 3.0];
 /** The gum-hit click: 46 ms, kept as WAV (AAC's start padding would delay so short a sound). */
@@ -166,6 +181,8 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       gumHit() {},
       bottleHit() {},
       updateRoll() {},
+      igniteFire() {},
+      updateFire() {},
       setActive() {},
       dispose() {},
     };
@@ -198,6 +215,12 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let rollSegs = []; // its segments playing or scheduled
   let rollNextAt = 0; // context time when the next segment starts
   let rollLevel = 0; // the smoothed roll amount
+  let fireBuffer = null;
+  let fireSteadyRms = 1;
+  let fireBus = null; // the burning's gain (follows the flame); null when silent
+  let fireSegs = [];
+  let fireNextAt = 0;
+  let fireLitAt = -1; // context time of the last ignite: the flame is still fading in for a moment after
   let rollAt = 0; // context time of the last updateRoll
   let bottleHitLast = -1; // index of the last flick, so the next one differs
   let bottleHitAt = 0; // context time of the last flick
@@ -228,6 +251,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       GUM_HIT_FILE,
       ...BOTTLE_HIT_CLIPS,
       BOTTLE_ROLL_FILE,
+      HAND_FIRE_FILE,
     ];
     loading = Promise.all(
       files.map((file) =>
@@ -243,7 +267,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
         const gumAt = CLIPS.length + SQUEAL_CLIPS.length;
         gumHitBuffer = list[gumAt];
         bottleHitBuffers = list.slice(gumAt + 1, gumAt + 1 + BOTTLE_HIT_CLIPS.length);
-        rollBuffer = list[list.length - 1];
+        rollBuffer = list[list.length - 2];
+        fireBuffer = list[list.length - 1];
+        fireSteadyRms = rmsOf(fireBuffer, FIRE_STEADY[0], FIRE_STEADY[1]);
         rollSteadyRms = rmsOf(rollBuffer, ROLL_STEADY[0], ROLL_STEADY[1]);
         tryStart();
       })
@@ -622,6 +648,99 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     }
   }
 
+  /** One burning segment into the fire bus, matched in loudness to the steady part, cross-faded. */
+  function fireSegment(offset, len, at, fadeIn, level) {
+    const xf = S.fireCrossfade;
+    const src = ctx.createBufferSource();
+    src.buffer = fireBuffer;
+    src.playbackRate.value = slowPitch;
+    const env = ctx.createGain();
+    const dur = len / slowPitch;
+    env.gain.setValueAtTime(fadeIn ? 0 : level, at);
+    if (fadeIn) env.gain.linearRampToValueAtTime(level, at + xf);
+    env.gain.setValueAtTime(level, at + dur - xf);
+    env.gain.linearRampToValueAtTime(0, at + dur);
+    src.connect(env).connect(fireBus);
+    src.start(at, offset, len);
+    const seg = { src };
+    fireSegs.push(seg);
+    src.onended = () => {
+      env.disconnect();
+      fireSegs = fireSegs.filter((x) => x !== seg);
+    };
+    return at + dur - xf;
+  }
+
+  function ensureFireBus(vol) {
+    if (fireBus) return false;
+    fireBus = ctx.createGain();
+    fireBus.gain.value = vol;
+    fireBus.connect(muffle);
+    return true;
+  }
+
+  /** The flame lights: the fire-catching burst, then the burning goes on (updateFire keeps it going). */
+  function igniteFire() {
+    if (disposed || !fireBuffer || !ctx || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    if (fireBus) stopFire(now, 0.06); // a fresh catch over the old burning
+    // the burst at its own level, straight out (not through the burning's gain, which fades in with the flame)
+    const xf = S.fireCrossfade;
+    const src = ctx.createBufferSource();
+    src.buffer = fireBuffer;
+    src.playbackRate.value = slowPitch;
+    const env = ctx.createGain();
+    const dur = FIRE_BURST_LEN / slowPitch;
+    env.gain.setValueAtTime(S.fireBurstVolume, now);
+    env.gain.setValueAtTime(S.fireBurstVolume, now + dur - xf);
+    env.gain.linearRampToValueAtTime(0, now + dur);
+    src.connect(env).connect(muffle);
+    src.start(now, 0, FIRE_BURST_LEN);
+    src.onended = () => env.disconnect();
+    // the burning takes over as the burst ends
+    ensureFireBus(S.fireVolume);
+    fireNextAt = now + dur - xf;
+    fireLitAt = now;
+  }
+
+  function stopFire(now, fade = S.fireFade) {
+    if (!fireBus) return;
+    const g = fireBus.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, now + fade);
+    for (const seg of fireSegs) seg.src.stop(now + fade + 0.02);
+    const bus = fireBus;
+    setTimeout(() => bus.disconnect(), (fade + 0.1) * 1000);
+    fireBus = null;
+    fireSegs = [];
+  }
+
+  /** Call every frame with how strongly the flame shows (0..1): the burning follows it, and fades out with it. */
+  function updateFire(level) {
+    if (disposed || !fireBuffer || !ctx || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const l = Math.min(1, Math.max(0, level));
+    if (!fireBus) {
+      if (l < S.fireOn) return;
+      ensureFireBus(S.fireVolume * l); // showing without a catch: the burning fades in
+      fireNextAt = now;
+    } else if (l < S.fireOff && now - fireLitAt > FIRE_LIGHT_GRACE) {
+      stopFire(now);
+      return;
+    }
+    fireBus.gain.setTargetAtTime(S.fireVolume * Math.max(l, S.fireOn), now, 0.08);
+    if (fireNextAt < now) fireNextAt = now;
+    while (fireNextAt < now + GRAIN_LOOKAHEAD) {
+      const [a, b] = FIRE_STEADY;
+      const [l0, l1] = S.fireSegment;
+      const len = l0 + Math.random() * (l1 - l0);
+      const off = a + Math.random() * (b - a - len);
+      const lv = Math.min(2, fireSteadyRms / rmsOf(fireBuffer, off, off + len));
+      fireNextAt = fireSegment(off, len, fireNextAt, true, lv);
+    }
+  }
+
   function dispose() {
     disposed = true;
     stopMuteWatch();
@@ -630,5 +749,5 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (ctx) ctx.close().catch(() => {});
   }
 
-  return { settings: S, update, updateSqueal, gumHit, bottleHit, updateRoll, setActive, dispose };
+  return { settings: S, update, updateSqueal, gumHit, bottleHit, updateRoll, igniteFire, updateFire, setActive, dispose };
 }

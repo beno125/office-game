@@ -12053,6 +12053,7 @@ let _officeSceneAnimationFrame = 0;
         const fx = handWalkSmallFx;
         if (!fx) return;
         _handWalkSmallFxIgniteT = 0;
+        _officeEngine.igniteFire(); // the fire catching
         for (let i = 0; i < fx.count; i++) {
           fx.rise[i] = Math.random() * 0.05;
           if (fx.burstImpulse) {
@@ -12437,6 +12438,7 @@ let _officeSceneAnimationFrame = 0;
         _handWalkBigFxFade +=
           (THREE.MathUtils.clamp(bigTarget, 0, 1) - _handWalkBigFxFade) *
           Math.min(1, dt * 6.5);
+        _officeEngine.updateFire(Math.max(_handWalkSmallFxFade, _handWalkBigFxFade)); // the flame's burning
         const hasHandPivot = getHandWalkFxWorldPosition(
           _handWalkPartFxWorldPos,
         );
