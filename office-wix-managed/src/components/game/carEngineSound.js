@@ -60,7 +60,7 @@ export const CAR_ENGINE_SOUND = {
   squealCrossfade: 0.1, // seconds each segment fades into the next
   squealPitch: 0.03, // each segment's pitch varies by up to this share, at random
   // Gum hits: `gumHit(strength)` (0..1, from the scene: the impact's speed) plays the plastic click.
-  gumHitVolume: 1.5, // click volume at full strength
+  gumHitVolume: 1, // click volume at full strength
   gumHitCurve: 0.8, // volume = strength ^ this: soft taps a little quieter than hard hits
   gumHitRandomVolume: [0.5, 1], // each click's volume is also scaled by a random share in this range
   gumHitPitch: [0.85, 1.25], // random playback rate range, so a pile does not click on one note
