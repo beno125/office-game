@@ -7395,11 +7395,25 @@ let _officeSceneAnimationFrame = 0;
             unfreezeKnockableBody(bottlePhysBody);
           }
         });
-        // its metal-can flick on each impact of a face (on the desk, the floor, the car, another object)
-        bottlePhysBody.addEventListener("collide", (e) => {
-          const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
-          const H = OFFICE_BOTTLE_HIT_SOUND;
-          if (v > H.minSpeed) _officeEngine.bottleHit((v - H.minSpeed) / (H.fullSpeed - H.minSpeed));
+        // its metal-can flick on each impact of a face (on the desk, the floor, the car, another object): from the
+        // sudden change in its velocity each physics step, as "collide" comes only on a pair's first contact (the
+        // bottle never leaves the desk as it tips over onto its side, so that landing raised none)
+        const _bottlePrevVel = new CANNON.Vec3();
+        physicsWorld.addEventListener("postStep", () => {
+          const b = bottlePhysBody;
+          const v = b.velocity;
+          const prev = _bottlePrevVel;
+          if (!b._frozen && b.sleepState !== CANNON.Body.SLEEPING) {
+            const g = physicsWorld.gravity;
+            const dt = physicsWorld.dt;
+            // the change beyond gravity's pull, less one step of gravity: 0 at rest (the desk holds it) and in a fall
+            const kick =
+              Math.hypot(v.x - prev.x - g.x * dt, v.y - prev.y - g.y * dt, v.z - prev.z - g.z * dt) -
+              Math.hypot(g.x, g.y, g.z) * dt;
+            const H = OFFICE_BOTTLE_HIT_SOUND;
+            if (kick > H.minSpeed) _officeEngine.bottleHit((kick - H.minSpeed) / (H.fullSpeed - H.minSpeed));
+          }
+          prev.copy(v);
         });
 
         _bottleInitPos = new CANNON.Vec3(com.x, com.y, com.z);
@@ -14494,10 +14508,11 @@ diffuseColor.a = 1.0;
       /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
       const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
       /**
-       * Bottle hit sounds: each first contact of the bottle with anything plays a can flick, its strength the impact
-       * speed (units/s along the contact normal) from `minSpeed` (silent below) to `fullSpeed`.
+       * Bottle hit sounds: each sudden change in the bottle's velocity (units/s in one physics step, beyond gravity)
+       * plays a can flick, its strength from `minSpeed` (silent below) to `fullSpeed`. Measured: rolling 1-2, tipping
+       * over onto its side 7.6 at the landing, a drop onto the desk ~87.
        */
-      const OFFICE_BOTTLE_HIT_SOUND = { minSpeed: 4, fullSpeed: 20 }; // a rolling bottle jitters at 1-4; a hard knock ~19
+      const OFFICE_BOTTLE_HIT_SOUND = { minSpeed: 2.5, fullSpeed: 15 };
       /**
        * Bottle rolling sound: the roll amount handed to the car sound is the bottle's speed along the surface, from
        * `minSpeed` (0) to `fullSpeed` (1, units/s), while it lies on its side (its long axis within `lyingMaxUp` of
