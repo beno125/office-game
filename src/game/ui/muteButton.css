@@ -1,0 +1,75 @@
+/* Mute button (MuteButton.jsx): bottom left, styled like the menu icon (white outline, no surface, blue glow). */
+:root {
+  --wx-mute-inset: 16px; /* from the left edge and the bottom, like "Skip intro" */
+  --wx-mute-left: max(var(--wx-mute-inset), env(safe-area-inset-left));
+  --wx-mute-bottom: max(var(--wx-mute-inset), env(safe-area-inset-bottom));
+  --wx-mute-icon: 20px;
+  --wx-mute-pad: 8px; /* 20 + 2 × 8 = 36px tall: the height of "Skip intro" (wx-btn-sm) */
+  --wx-mute-size: calc(var(--wx-mute-icon) + 2 * var(--wx-mute-pad));
+  --wx-mute-wave-ms: 220ms; /* waves fold away / cross draws in */
+}
+
+.wx-mute {
+  position: absolute;
+  left: var(--wx-mute-left);
+  bottom: var(--wx-mute-bottom);
+  z-index: 7; /* over the letterbox bars (4), "Skip intro" (5) and the controls guide (6) */
+  display: grid;
+  place-items: center;
+  padding: var(--wx-mute-pad);
+  color: rgba(255, 255, 255, 0.9);
+  background: none;
+  border: 0;
+  border-radius: var(--wx-radius-pill);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color var(--wx-dur-fast) var(--wx-ease-out),
+    box-shadow var(--wx-dur-fast) var(--wx-ease-out),
+    transform var(--wx-dur-fast) var(--wx-ease-out);
+}
+.wx-mute:hover { color: #fff; }
+.wx-mute:active { transform: scale(var(--wx-press-scale)); }
+.wx-mute:focus-visible { outline: none; color: #fff; box-shadow: var(--wx-focus-ring); }
+.wx-mute.is-muted { color: var(--wx-text-2); } /* dimmer while muted */
+.wx-mute.is-muted:hover { color: #fff; }
+
+.wx-mute-icon {
+  display: block;
+  width: var(--wx-mute-icon);
+  height: var(--wx-mute-icon);
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wx-mute-icon * { vector-effect: non-scaling-stroke; }
+.wx-mute:hover .wx-mute-icon,
+.wx-mute:focus-visible .wx-mute-icon { filter: drop-shadow(0 0 3px rgba(77, 151, 255, 0.9)); }
+
+/* Sound on: the waves; muted: they fold toward the speaker and the cross scales in. */
+.wx-mute-wave,
+.wx-mute-cross {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transition:
+    opacity var(--wx-mute-wave-ms) var(--wx-ease-out),
+    transform var(--wx-mute-wave-ms) var(--wx-ease-out);
+}
+.wx-mute-wave-2 { transition-delay: 40ms; }
+.wx-mute-cross { opacity: 0; transform: scale(0.4); transform-origin: center; }
+.wx-mute.is-muted .wx-mute-wave { opacity: 0; transform: scaleX(0.3); }
+.wx-mute.is-muted .wx-mute-wave-2 { transition-delay: 0ms; }
+.wx-mute.is-muted .wx-mute-cross { opacity: 1; transform: none; transition-delay: 60ms; }
+
+/* "Skip intro" sits just right of the mute button, on the same line. */
+.wx-mute ~ .wx-intro-skip {
+  left: calc(var(--wx-mute-left) + var(--wx-mute-size) + var(--wx-space-2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-mute-wave,
+  .wx-mute-cross { transition: none; }
+}

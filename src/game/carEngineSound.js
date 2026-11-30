@@ -11,6 +11,8 @@
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
+import { isSoundMuted, onSoundMutedChange } from "./soundMute.js";
+
 export const CAR_ENGINE_SOUND = {
   volume: 0.32, // master volume
   idleVolume: 0.75, // idle loop volume at a standstill
@@ -157,7 +159,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (ctx) return ctx;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = active ? S.volume : 0;
+    master.gain.value = active && !isSoundMuted() ? S.volume : 0;
     master.connect(ctx.destination);
     muffle = ctx.createBiquadFilter();
     muffle.type = "lowpass";
@@ -340,13 +342,19 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   /** Fades the engine out (scene hidden) or back in. */
   function setActive(on) {
     active = Boolean(on);
+    fadeMaster();
+    if (ctx && active && !document.hidden) ctx.resume().then(tryStart, () => {});
+  }
+
+  /** Fades all of it to the volume it should have now: silent when the scene is hidden or the sound is muted. */
+  function fadeMaster() {
     if (!ctx) return;
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
     master.gain.setValueAtTime(master.gain.value, now);
-    master.gain.linearRampToValueAtTime(active ? S.volume : 0, now + S.fadeTime);
-    if (active && !document.hidden) ctx.resume().then(tryStart, () => {});
+    master.gain.linearRampToValueAtTime(active && !isSoundMuted() ? S.volume : 0, now + S.fadeTime);
   }
+  const stopMuteWatch = onSoundMutedChange(fadeMaster);
 
   function pickSquealClip() {
     let i = (Math.random() * SQUEAL_CLIPS.length) | 0;
@@ -451,6 +459,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
 
   function dispose() {
     disposed = true;
+    stopMuteWatch();
     GESTURES.forEach((g) => window.removeEventListener(g, unlock, { capture: true }));
     document.removeEventListener("visibilitychange", onVisibility);
     if (ctx) ctx.close().catch(() => {});
