@@ -5,7 +5,8 @@
  *  - rev:   high revs, faded in as the car speeds up: short overlapping grains from random spots of two steady
  *           stretches, so no loop is heard repeating;
  *  - decel: revs falling, played when the gas is let go at speed.
- * Plus tyre squeals on sharp turns: one of three squeals (tire-squeal-1..3.m4a), picked at random.
+ * Plus tyre squeals on sharp turns (tire-squeal-1..3.m4a): a random squeal's onset, then segments of the three
+ * squeals' steady parts chained with cross-fades for as long as the turn lasts, faded out when it ends.
  * Browsers only play sound after a click or key press, so the start waits for the first one.
  */
 
@@ -46,14 +47,17 @@ export const CAR_ENGINE_SOUND = {
   slowMoPitch: 0.45, // pitch share at the slowest slow motion (1 = unchanged)
   slowMoMuffle: 500, // Hz: the low-pass cutoff at the slowest slow motion (none at normal speed)
   slowMoFloor: 0.08, // the game's slowest time scale, where those apply in full
-  // Tyre squeals: `turn` (0..1, from the scene: how hard it steers at speed) starts one past squealOn.
+  // Tyre squeals: `turn` (0..1, from the scene: how hard it steers at speed) starts one past squealOn; it lasts
+  // while the turn stays above squealOff.
   squealOn: 0.5, // turn amount that starts a squeal
-  squealOff: 0.3, // turn amount below which the squeal fades out
+  squealOff: 0.4, // turn amount below which the squeal fades out (the turn is ending)
   squealVolume: 0.55, // squeal volume at the hardest turn
   squealMinVolume: 0.35, // share of squealVolume at squealOn
-  squealFade: 0.25, // seconds for a squeal to fade out when the turn eases
-  squealGap: [0.15, 0.6], // seconds (random in this range) before the next squeal on a long turn
-  squealPitch: 0.08, // each squeal's pitch varies by up to this share, at random
+  squealFade: 0.25, // seconds for a squeal to fade out when the turn ends
+  squealOnset: 0.6, // seconds of the opening squeal played before the steady segments take over
+  squealSegment: [0.22, 0.34], // seconds per steady segment (random in this range)
+  squealCrossfade: 0.1, // seconds each segment fades into the next
+  squealPitch: 0.03, // each segment's pitch varies by up to this share, at random
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -61,6 +65,12 @@ export const CAR_ENGINE_SOUND = {
 
 const CLIPS = ["start", "idle", "rev", "decel"];
 const SQUEAL_CLIPS = ["tire-squeal-1", "tire-squeal-2", "tire-squeal-3"];
+/** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
+const SQUEAL_STEADY = [
+  [0.35, 0.78],
+  [0.35, 0.78],
+  [0.4, 0.83],
+];
 /**
  * The steady stretches in engine-rev.m4a (seconds into the file) that grains are taken from, and the rate that
  * matches each one's pitch to the first: 25.55-26.05 s of the recording (~190 Hz) and 30.0-30.45 s (~183 Hz).
@@ -124,9 +134,10 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let decelReadyAt = 0;
   let disposed = false;
   let squealBuffers = null;
-  let squeal = null; // the squeal playing: { src, gain }
-  let squealLast = -1; // index of the last squeal, so the next one differs
-  let squealNextAt = 0; // context time when the next squeal may start on a long turn
+  let squealBus = null; // the squeal's gain (follows the turn); null when no squeal plays
+  let squealSegs = []; // its segments playing or scheduled
+  let squealNextAt = 0; // context time when the next segment starts
+  let squealLast = -1; // index of the last clip used, so the next one differs
   let slowPitch = 1; // pitch share in slow motion (1 = normal)
 
   function ensureContext() {
@@ -323,50 +334,80 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     if (active && !document.hidden) ctx.resume().then(tryStart, () => {});
   }
 
-  function fadeOutSqueal(now) {
-    if (!squeal) return;
-    const g = squeal.gain.gain;
+  function pickSquealClip() {
+    let i = (Math.random() * SQUEAL_CLIPS.length) | 0;
+    if (i === squealLast) i = (i + 1 + ((Math.random() * (SQUEAL_CLIPS.length - 1)) | 0)) % SQUEAL_CLIPS.length;
+    squealLast = i;
+    return i;
+  }
+
+  /** One squeal segment into the bus: `offset`..+`len` s of clip `i`, faded in (unless the onset) and out. */
+  function squealSegment(i, offset, len, at, fadeIn) {
+    const xf = S.squealCrossfade;
+    const rate = (1 + (Math.random() * 2 - 1) * S.squealPitch) * slowPitch;
+    const src = ctx.createBufferSource();
+    src.buffer = squealBuffers[i];
+    src.playbackRate.value = rate;
+    const env = ctx.createGain();
+    const dur = len / rate; // seconds it plays
+    env.gain.setValueAtTime(fadeIn ? 0 : 1, at);
+    if (fadeIn) env.gain.linearRampToValueAtTime(1, at + xf);
+    env.gain.setValueAtTime(1, at + dur - xf);
+    env.gain.linearRampToValueAtTime(0, at + dur);
+    src.connect(env).connect(squealBus);
+    src.start(at, offset, len);
+    const seg = { src };
+    squealSegs.push(seg);
+    src.onended = () => {
+      env.disconnect();
+      squealSegs = squealSegs.filter((x) => x !== seg);
+    };
+    return at + dur - xf; // when the next one should start
+  }
+
+  function stopSqueal(now) {
+    if (!squealBus) return;
+    const g = squealBus.gain;
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
     g.linearRampToValueAtTime(0, now + S.squealFade);
-    squeal.src.stop(now + S.squealFade + 0.02);
-    squeal = null;
-    squealNextAt = now + S.squealFade; // a new sharp turn may squeal again soon
+    for (const seg of squealSegs) seg.src.stop(now + S.squealFade + 0.02);
+    const bus = squealBus;
+    setTimeout(() => bus.disconnect(), (S.squealFade + 0.1) * 1000);
+    squealBus = null;
+    squealSegs = [];
   }
 
   /**
    * Call every frame with how hard the car turns: 0 = straight or slow, 1 = full steer at speed (0 in the air).
-   * Past squealOn a random squeal (not the last one) starts, its volume following the turn; on a long turn another
-   * follows after a short random gap; when the turn eases below squealOff it fades out.
+   * Past squealOn the squeal starts (a random clip's onset) and keeps going, chaining random segments of the
+   * clips' steady parts, its volume following the turn; below squealOff it fades out.
    */
   function updateSqueal(turn) {
     if (disposed || !started || !squealBuffers || ctx.state !== "running") return;
     const now = ctx.currentTime;
     const vol = (t) => S.squealVolume * (S.squealMinVolume + (1 - S.squealMinVolume) * smooth01(S.squealOn, 1, t));
-    if (squeal) {
-      if (turn < S.squealOff) fadeOutSqueal(now);
-      else squeal.gain.gain.setTargetAtTime(vol(turn), now, 0.05);
+    if (!squealBus) {
+      if (turn < S.squealOn) return;
+      squealBus = ctx.createGain();
+      squealBus.gain.value = vol(turn);
+      squealBus.connect(muffle);
+      squealNextAt = squealSegment(pickSquealClip(), 0, S.squealOnset, now, false);
       return;
     }
-    if (turn < S.squealOn || now < squealNextAt) return;
-    let i = (Math.random() * SQUEAL_CLIPS.length) | 0;
-    if (i === squealLast) i = (i + 1 + ((Math.random() * (SQUEAL_CLIPS.length - 1)) | 0)) % SQUEAL_CLIPS.length;
-    squealLast = i;
-    const src = ctx.createBufferSource();
-    src.buffer = squealBuffers[i];
-    src.playbackRate.value = (1 + (Math.random() * 2 - 1) * S.squealPitch) * slowPitch;
-    const gain = ctx.createGain();
-    gain.gain.value = vol(turn);
-    src.connect(gain).connect(muffle);
-    src.start(now);
-    const mine = { src, gain };
-    squeal = mine;
-    const [g0, g1] = S.squealGap;
-    squealNextAt = now + src.buffer.duration / src.playbackRate.value + g0 + Math.random() * (g1 - g0);
-    src.onended = () => {
-      gain.disconnect();
-      if (squeal === mine) squeal = null;
-    };
+    if (turn < S.squealOff) {
+      stopSqueal(now);
+      return;
+    }
+    squealBus.gain.setTargetAtTime(vol(turn), now, 0.05);
+    if (squealNextAt < now) squealNextAt = now; // after a pause (hidden tab)
+    while (squealNextAt < now + GRAIN_LOOKAHEAD) {
+      const i = pickSquealClip();
+      const [a, b] = SQUEAL_STEADY[i];
+      const [l0, l1] = S.squealSegment;
+      const len = Math.min(b - a, l0 + Math.random() * (l1 - l0));
+      squealNextAt = squealSegment(i, a + Math.random() * (b - a - len), len, squealNextAt, true);
+    }
   }
 
   function dispose() {
