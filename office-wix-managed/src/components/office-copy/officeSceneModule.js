@@ -18124,6 +18124,7 @@ diffuseColor.a = 1.0;
             Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed),
             keys.forward || keys.reverse,
             officeIntro.state === "done",
+            carState.speed < -0.04 || (keys.reverse && !keys.forward && carState.speed <= 0.3), // reversing: low revs only
           );
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(

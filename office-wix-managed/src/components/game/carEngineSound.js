@@ -22,6 +22,7 @@ export const CAR_ENGINE_SOUND = {
   decelFrom: 0.45, // let go of the gas above this speed share to hear the revs-falling clip
   decelVolume: 0.7, // revs-falling clip volume
   decelGap: 1.2, // seconds before the revs-falling clip can play again
+  reverseTop: 0.3, // in reverse: the engine revs no higher than this share (idle loop only, no rev loop or revs-falling clip)
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -149,26 +150,28 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
    * @param {number} speedShare |speed| / max speed, 0..1
    * @param {boolean} gas the forward or reverse key is held
    * @param {boolean} playing gameplay has begun (the intro is over)
+   * @param {boolean} [reversing] the car is driving (or about to drive) backwards
    */
-  function update(dt, speedShare, gas, playing) {
+  function update(dt, speedShare, gas, playing, reversing = false) {
     if (disposed) return;
     if (playing && !wantStart) {
       wantStart = true;
       if (ctx) tryStart();
     }
     if (!started || !idle) return;
-    const target = Math.min(1, Math.max(0, speedShare) + (gas ? S.gasBoost : 0));
+    let target = Math.min(1, Math.max(0, speedShare) + (gas ? S.gasBoost : 0));
+    if (reversing) target = Math.min(S.reverseTop, target);
     const rate = target > level ? S.riseRate : S.fallRate;
     level += (target - level) * (1 - Math.exp(-rate * Math.min(dt, 0.1)));
 
     const now = ctx.currentTime;
-    if (prevGas && !gas && speedShare > S.decelFrom && now >= decelReadyAt) {
+    if (prevGas && !gas && !reversing && speedShare > S.decelFrom && now >= decelReadyAt) {
       playOnce("decel", S.decelVolume * smooth01(S.decelFrom, 1, speedShare + 0.3));
       decelReadyAt = now + S.decelGap;
     }
     prevGas = gas;
 
-    const revMix = smooth01(S.revFrom, S.revFull, level);
+    const revMix = reversing ? 0 : smooth01(S.revFrom, S.revFull, level);
     const idleRate = 1 + (S.idleRateTop - 1) * level;
     const revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
