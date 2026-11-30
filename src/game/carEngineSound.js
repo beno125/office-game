@@ -41,6 +41,10 @@ export const CAR_ENGINE_SOUND = {
   // Reverse: one gear, idle loop only (no high revs, upshifts or revs-falling clip); the revs climb with the speed.
   reverseRevs: [0.1, 0.6], // revs when the gas is pressed at a standstill, and at full reverse speed
   reverseTopSpeed: 0.5, // the car's top reverse speed as a share of its max speed
+  // Slow motion (the ramp jump): the engine slows with the game, its pitch dropping and its sound muffled.
+  slowMoPitch: 0.45, // pitch share at the slowest slow motion (1 = unchanged)
+  slowMoMuffle: 500, // Hz: the low-pass cutoff at the slowest slow motion (none at normal speed)
+  slowMoFloor: 0.08, // the game's slowest time scale, where those apply in full
   startVolume: 0.9, // engine start clip volume
   startToIdle: 1.9, // seconds into the start clip when the idle loop fades in
   fadeTime: 0.25, // seconds for the fade when the scene stops or resumes rendering
@@ -55,6 +59,8 @@ const REV_GRAIN_SPANS = [
   { from: 0.05, to: 0.55, rate: 1 },
   { from: 0.75, to: 1.2, rate: 1.04 },
 ];
+/** The low-pass cutoff when not muffled (Hz): above hearing, so it changes nothing. */
+const MUFFLE_OPEN = 20000;
 /** How far ahead grains are scheduled (s): covers a slow frame. */
 const GRAIN_LOOKAHEAD = 0.08;
 /** A grain may play this much more of the file than at its starting pitch, so a pitch rise while it plays leaves no gap. */
@@ -91,6 +97,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
   let ctx = null;
   let master = null;
   let drive = null; // the idle and high-revs layers' gain, dipped at each upshift
+  let muffle = null; // low-pass on the idle and high-revs layers, closed in slow motion
   let buffers = null;
   let loading = null;
   let idle = null; // { src, gain }
@@ -113,8 +120,13 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     master = ctx.createGain();
     master.gain.value = active ? S.volume : 0;
     master.connect(ctx.destination);
+    muffle = ctx.createBiquadFilter();
+    muffle.type = "lowpass";
+    muffle.frequency.value = MUFFLE_OPEN;
+    muffle.Q.value = 0.7;
+    muffle.connect(master);
     drive = ctx.createGain();
-    drive.connect(master);
+    drive.connect(muffle);
     loading = Promise.all(
       CLIPS.map((name) =>
         fetch(`${baseUrl}engine-${name}.m4a`)
@@ -220,8 +232,9 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
    * @param {boolean} gas the forward or reverse key is held
    * @param {boolean} playing gameplay has begun (the intro is over)
    * @param {boolean} [reversing] the car is driving (or about to drive) backwards
+   * @param {number} [timeScale] the game's time scale (1 = normal, lower in slow motion)
    */
-  function update(dt, speedShare, gas, playing, reversing = false) {
+  function update(dt, speedShare, gas, playing, reversing = false, timeScale = 1) {
     if (disposed) return;
     if (playing && !wantStart) {
       wantStart = true;
@@ -265,9 +278,13 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     prevGas = gas;
 
     const revMix = reversing ? 0 : smooth01(S.revFrom, S.revFull, level);
-    const idleRate = 1 + (S.idleRateTop - 1) * level;
-    revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
+    const slow = smooth01(1, S.slowMoFloor, Math.min(1, timeScale)); // 0 at normal speed, 1 at the slowest
+    const slowPitch = 1 - (1 - S.slowMoPitch) * slow;
+    const idleRate = (1 + (S.idleRateTop - 1) * level) * slowPitch;
+    revRate = (S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level)) * slowPitch;
     const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
+    // the cutoff moves on a log scale, so the muffling is heard evenly as it closes
+    muffle.frequency.setTargetAtTime(MUFFLE_OPEN * Math.pow(S.slowMoMuffle / MUFFLE_OPEN, slow), now, tc);
     idle.src.playbackRate.setTargetAtTime(idleRate, now, tc);
     revBus.gain.setTargetAtTime(revMix * (1 + S.revLoudTop * smooth01(S.revLoudFrom, 1, level)), now, tc);
     for (const gr of grains) gr.src.playbackRate.setTargetAtTime(revRate * gr.rate, now, tc); // in step with the idle loop

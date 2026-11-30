@@ -18125,6 +18125,7 @@ diffuseColor.a = 1.0;
             keys.forward || keys.reverse,
             officeIntro.state === "done",
             carState.speed < -0.04 || (keys.reverse && !keys.forward && carState.speed <= 0.3), // reversing: low revs only
+            simTimeScale, // the ramp jump's slow motion slows the engine too
           );
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(
