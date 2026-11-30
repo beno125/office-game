@@ -16,8 +16,8 @@ export const CAR_ENGINE_SOUND = {
   revFrom: 0.12, // speed share (0..1 of max speed) where the rev loop starts fading in
   revFull: 0.75, // speed share where the rev loop is at full volume and the idle loop is quiet
   idleAtTop: 0.25, // idle loop volume left at top speed, under the rev loop
-  gasBoost: 0.12, // extra speed share while the gas is held, so pressing it revs up at once
-  riseRate: 5, // how fast the sound follows the speed when it rises (1/s)
+  gasBoost: 0.35, // extra speed share while the gas is held, so pressing it revs up at once (the car itself speeds up slowly)
+  riseRate: 14, // how fast the sound follows the speed when it rises (1/s): ~0.07 s, heard as instant
   fallRate: 2.2, // how fast it follows when it falls (1/s): the engine winds down
   decelFrom: 0.45, // let go of the gas above this speed share to hear the revs-falling clip
   decelVolume: 0.7, // revs-falling clip volume
@@ -171,7 +171,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     const revMix = smooth01(S.revFrom, S.revFull, level);
     const idleRate = 1 + (S.idleRateTop - 1) * level;
     const revRate = S.revRateLow + (S.revRateTop - S.revRateLow) * smooth01(S.revFrom, 1, level);
-    const tc = 0.05; // smoothing time constant for the audio params (s)
+    const tc = 0.02; // smoothing time constant for the audio params (s), just enough to avoid clicks
     idle.src.playbackRate.setTargetAtTime(idleRate, now, tc);
     rev.src.playbackRate.setTargetAtTime(revRate, now, tc);
     if (now >= idle._mixFrom) {
