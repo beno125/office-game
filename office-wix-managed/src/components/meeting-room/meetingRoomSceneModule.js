@@ -1189,8 +1189,8 @@ function makeCarDynamicFromDrive() {
 function applyImpactYawHeading(stepDt) {
   if (!carPhysBody) return;
   if (stepDt) carState.angle += carPhysBody.angularVelocity.y * stepDt;
-  _quatY.setFromAxisAngle(_flatUp, carState.angle);
-  car.quaternion.copy(_quatY);
+  const g = sampleCarGround(); // on a surface it keeps that height and tilt (was: flat, at the table's height)
+  setCarYawAndTilt(stepDt, g);
   carPhysBody.quaternion.set(
     car.quaternion.x,
     car.quaternion.y,
@@ -1203,7 +1203,7 @@ function applyImpactYawHeading(stepDt) {
     carPhysBody.position.y - _physOffset.y,
     carPhysBody.position.z - _physOffset.z,
   );
-  const restY = tableSurfaceY + carBottomOffsetY;
+  const restY = g.meanY + carBottomOffsetY;
   if (car.position.y <= restY) {
     car.position.y = restY;
     if (carPhysBody.velocity.y < 0) carPhysBody.velocity.y = 0;
@@ -1215,11 +1215,11 @@ function applyImpactYawHeading(stepDt) {
 
 function flattenCarYawOnTable(allowHop) {
   _hitEuler.setFromQuaternion(car.quaternion, "YXZ");
-  _hitEuler.x = 0;
-  _hitEuler.z = 0;
-  car.quaternion.setFromEuler(_hitEuler);
   carState.angle = _hitEuler.y;
-  const restY = tableSurfaceY + carBottomOffsetY;
+  // its heading, and the ground's tilt it has (was: flat, at the table's height even on a surface)
+  const g = sampleCarGround();
+  setCarYawAndTilt(0, g);
+  const restY = g.meanY + carBottomOffsetY;
   if (!allowHop || car.position.y <= restY) {
     car.position.y = restY;
     if (carPhysBody && carPhysBody.velocity.y < 0) carPhysBody.velocity.y = 0;
@@ -1590,7 +1590,7 @@ function stepCarPhysicsPost(dt) {
     carImpactAge += dt;
     const spd = Math.hypot(carPhysBody.velocity.x, carPhysBody.velocity.z);
     const yaw = Math.abs(carPhysBody.angularVelocity.y);
-    const restY = tableSurfaceY + carBottomOffsetY;
+    const restY = carGroundRestY();
     const hopping =
       car.position.y > restY + 0.02 || Math.abs(carPhysBody.velocity.y) > 0.35;
     if (carImpactAge > 0.28 && spd < 0.16 && yaw < 0.18 && !hopping) {
@@ -1681,11 +1681,15 @@ function carWheelGroundOffsets() {
   car.userData._wheelGroundOffsets = o;
   return o;
 }
-/** The driving car on the table or the surfaces on it: its height, heading and tilt. */
-function placeCarOnGround(dt) {
-  let groundY = tableSurfaceY;
-  let pitch = 0;
-  let roll = 0;
+/**
+ * The ground under the car's four wheels now: `meanY` (their mean height) and the `pitch` / `roll` it gives;
+ * the bare table (flat, at its height) where there are no surfaces.
+ */
+function sampleCarGround() {
+  const g = _groundAngles;
+  g.meanY = tableSurfaceY;
+  g.pitch = 0;
+  g.roll = 0;
   const offs = MEETING_DRIVE_SURFACES.length ? carWheelGroundOffsets() : null;
   if (offs) {
     const sa = Math.sin(carState.angle);
@@ -1698,19 +1702,29 @@ function placeCarOnGround(dt) {
       for (const box of MEETING_DRIVE_SURFACES) y = Math.max(y, boxWheelSurfaceY(box, wx, wz, r));
       _groundSurf[i] = y;
     }
-    carGroundAngles(_groundSurf, offs.lf, offs.lr, (CAR_GROUND_TILT.maxTiltDeg * Math.PI) / 180, _groundAngles);
-    groundY = _groundAngles.meanY;
-    pitch = _groundAngles.pitch;
-    roll = _groundAngles.roll;
+    carGroundAngles(_groundSurf, offs.lf, offs.lr, (CAR_GROUND_TILT.maxTiltDeg * Math.PI) / 180, g);
   }
+  return g;
+}
+/** The car's height resting on the ground under it (the table, or a surface on it). */
+function carGroundRestY() {
+  return sampleCarGround().meanY + carBottomOffsetY;
+}
+/** The car's heading (carState.angle) and its tilt, eased toward the ground's `g` over `dt` (0: kept as it is). */
+function setCarYawAndTilt(dt, g) {
   const k = 1 - Math.exp(-CAR_GROUND_TILT.alignRate * dt);
-  carState.tiltPitch = (carState.tiltPitch || 0) + (pitch - (carState.tiltPitch || 0)) * k;
-  carState.tiltRoll = (carState.tiltRoll || 0) + (roll - (carState.tiltRoll || 0)) * k;
-  car.position.y = groundY + carBottomOffsetY;
+  carState.tiltPitch = (carState.tiltPitch || 0) + (g.pitch - (carState.tiltPitch || 0)) * k;
+  carState.tiltRoll = (carState.tiltRoll || 0) + (g.roll - (carState.tiltRoll || 0)) * k;
   _quatY.setFromAxisAngle(_flatUp, carState.angle);
   car.quaternion.copy(_quatY);
   if (Math.abs(carState.tiltPitch) > 1e-5) car.quaternion.multiply(_quatCarTilt.setFromAxisAngle(_axisCarPitch, -carState.tiltPitch));
   if (Math.abs(carState.tiltRoll) > 1e-5) car.quaternion.multiply(_quatCarTilt.setFromAxisAngle(_axisCarRoll, carState.tiltRoll));
+}
+/** The driving car on the table or the surfaces on it: its height, heading and tilt. */
+function placeCarOnGround(dt) {
+  const g = sampleCarGround();
+  setCarYawAndTilt(dt, g);
+  car.position.y = g.meanY + carBottomOffsetY;
 }
 
 function updateCar(dt) {
