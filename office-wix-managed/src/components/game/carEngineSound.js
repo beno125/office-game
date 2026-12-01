@@ -171,6 +171,23 @@ function loopBounds(buffer) {
 }
 
 /**
+ * How hard the tyres squeal on a turn (0..1, for updateSqueal): the steer share (of the scene's max steer) times
+ * how fast the car goes, eased in from `speedFrom` to `speedFull` (shares of its max speed); 0 in the air. The
+ * office's own (OFFICE_TIRE_SQUEAL) has the same values.
+ */
+export const TIRE_SQUEAL_SPEED = { speedFrom: 0.35, speedFull: 0.8 };
+export function tireSquealTurn(steerShare, speedShare, inAir) {
+  if (inAir) return 0;
+  const T = TIRE_SQUEAL_SPEED;
+  const t = Math.min(1, Math.max(0, (speedShare - T.speedFrom) / (T.speedFull - T.speedFrom)));
+  return Math.min(1, Math.abs(steerShare)) * t * t * (3 - 2 * t);
+}
+/** Whether the engine plays reverse: moving backward, or the reverse key held from (almost) a standstill. */
+export function engineReversing(speed, keys) {
+  return speed < -0.04 || (keys.reverse && !keys.forward && speed <= 0.3);
+}
+
+/**
  * @param {{ baseUrl: string, settings?: Partial<typeof CAR_ENGINE_SOUND> }} opts
  * baseUrl: folder holding engine-start.m4a, engine-idle.m4a, engine-rev.m4a, engine-decel.m4a.
  */

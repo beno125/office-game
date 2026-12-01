@@ -5,6 +5,7 @@ import { SCENE_ROUTES } from "./sceneRoutes.js";
 import { useLevelHotkeys } from "./useLevelHotkeys.js";
 import { Label } from "./ui/ui.jsx";
 import GameMenu from "./ui/GameMenu.jsx";
+import MuteButton from "./ui/MuteButton.jsx";
 import MeetingRoomSignTransition from "./MeetingRoomSignTransition.jsx";
 
 /** Sign loader fade-out once its lights have dimmed. */
@@ -138,6 +139,7 @@ export default function MeetingRoomScene() {
       }}
     >
       <div id="perfBadge" aria-hidden="true" />
+      <MuteButton />
       <GameMenu level={SCENE_ROUTES.meetingRoom} getState={getMenuState} onPause={pauseForMenu} />
       {!signGone && phase !== "error" && (
         <div

@@ -42,6 +42,7 @@ import { createTrailingPlants } from "./kitchenTrailingPlants.js";
 import { createCupStacks } from "./kitchenCupStacks.js";
 import { createKitchenNapkins } from "./kitchenNapkins.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
+import { createCarEngineSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import {
   CAR_MASS,
   CAR_BUMP_SLIDE_DECAY,
@@ -501,6 +502,23 @@ export function isKitchenSceneReady() {
 
 
 
+
+      /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
+      const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+      function updateKitchenCarSound(rawDt) {
+        const playing = _kIntro.state === "done";
+        const speedShare = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
+        _kitchenEngine.update(
+          Math.min(rawDt, 0.1),
+          speedShare,
+          keys.forward || keys.reverse,
+          playing,
+          engineReversing(carState.speed, keys),
+          _kitchenTimeScale, // the ramp jump's slow motion slows the engine too
+        );
+        const inAir = carFalling || carState.velY !== 0;
+        _kitchenEngine.updateSqueal(playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, inAir) : 0);
+      }
 
       function getMatrixJumpGravityScale() {
         return 1;
@@ -14847,6 +14865,7 @@ let _worldSwitched = false;
             }
             carTimeLeft -= step;
           }
+          updateKitchenCarSound(rawDt);
           updateKitchenRace(dt);
           if (_startLights) _startLights.update(raceTimeFromGo());
           if (_counterScreen) _counterScreen.set(raceClockSec());
@@ -15223,6 +15242,7 @@ let _worldSwitched = false;
 
       export function setKitchenSceneRendering(active) {
         const shouldRender = Boolean(active);
+        _kitchenEngine.setActive(shouldRender);
         if (!shouldRender) {
           _kitchenSceneRendering = false;
           if (_kitchenSceneAnimationFrame) {
