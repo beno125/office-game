@@ -182,9 +182,43 @@ export function tireSquealTurn(steerShare, speedShare, inAir) {
   const t = Math.min(1, Math.max(0, (speedShare - T.speedFrom) / (T.speedFull - T.speedFrom)));
   return Math.min(1, Math.abs(steerShare)) * t * t * (3 - 2 * t);
 }
+/**
+ * The other cars' sounds (the race's / arena's rivals): the same sounds as the player's car, at this share of its
+ * volume, so the player's own car stays in front.
+ */
+export const RIVAL_CAR_SOUND = { volumeShare: 0.55 };
+/** A rival car's sound (createCarEngineSound, quieter by RIVAL_CAR_SOUND.volumeShare). */
+export function createRivalCarSound(baseUrl) {
+  return createCarEngineSound({ baseUrl, settings: { volume: CAR_ENGINE_SOUND.volume * RIVAL_CAR_SOUND.volumeShare } });
+}
 /** Whether the engine plays reverse: moving backward, or the reverse key held from (almost) a standstill. */
 export function engineReversing(speed, keys) {
   return speed < -0.04 || (keys.reverse && !keys.forward && speed <= 0.3);
+}
+
+/**
+ * One audio context for every car's sound on the page (a browser allows only a few), and each clip fetched and
+ * decoded once for all of them. The context closes when the last car's sound is disposed.
+ */
+let sharedCtx = null;
+let sharedUsers = 0;
+const sharedClips = new Map(); // url -> Promise<AudioBuffer>
+function sharedContext(AC) {
+  if (!sharedCtx || sharedCtx.state === "closed") {
+    sharedCtx = new AC();
+    sharedClips.clear();
+  }
+  return sharedCtx;
+}
+function sharedClip(ctx, url) {
+  let p = sharedClips.get(url);
+  if (!p) {
+    p = fetch(url)
+      .then((r) => r.arrayBuffer())
+      .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)));
+    sharedClips.set(url, p);
+  }
+  return p;
 }
 
 /**
@@ -255,7 +289,8 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
 
   function ensureContext() {
     if (ctx) return ctx;
-    ctx = new AC();
+    ctx = sharedContext(AC);
+    sharedUsers++;
     master = ctx.createGain();
     master.gain.value = active && !isSoundMuted() ? S.volume : 0;
     master.connect(ctx.destination);
@@ -275,13 +310,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
       BOTTLE_ROLL_FILE,
       HAND_FIRE_FILE,
     ];
-    loading = Promise.all(
-      files.map((file) =>
-        fetch(`${baseUrl}${file}`)
-          .then((r) => r.arrayBuffer())
-          .then((ab) => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej))),
-      ),
-    )
+    loading = Promise.all(files.map((file) => sharedClip(ctx, `${baseUrl}${file}`)))
       .then((list) => {
         buffers = {};
         CLIPS.forEach((name, i) => (buffers[name] = list[i]));
@@ -768,7 +797,14 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     stopMuteWatch();
     GESTURES.forEach((g) => window.removeEventListener(g, unlock, { capture: true }));
     document.removeEventListener("visibilitychange", onVisibility);
-    if (ctx) ctx.close().catch(() => {});
+    if (!ctx) return;
+    master.disconnect();
+    // the shared context closes with the last car's sound
+    if (--sharedUsers <= 0 && ctx === sharedCtx) {
+      ctx.close().catch(() => {});
+      sharedCtx = null;
+      sharedClips.clear();
+    }
   }
 
   return { settings: S, update, updateSqueal, gumHit, bottleHit, updateRoll, igniteFire, updateFire, setActive, dispose };

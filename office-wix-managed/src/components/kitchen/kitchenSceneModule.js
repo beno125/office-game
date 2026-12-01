@@ -42,7 +42,7 @@ import { createTrailingPlants } from "./kitchenTrailingPlants.js";
 import { createCupStacks } from "./kitchenCupStacks.js";
 import { createKitchenNapkins } from "./kitchenNapkins.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
-import { createCarEngineSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
+import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import {
   CAR_MASS,
   CAR_BUMP_SLIDE_DECAY,
@@ -518,6 +518,19 @@ export function isKitchenSceneReady() {
         );
         const inAir = carFalling || carState.velY !== 0;
         _kitchenEngine.updateSqueal(playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, inAir) : 0);
+        // the rival cars: the same sounds, quieter (RIVAL_CAR_SOUND)
+        for (const rc of _raceCars) {
+          if (rc.isPlayer) continue;
+          if (!rc.sound) {
+            rc.sound = createRivalCarSound(`${import.meta.env.BASE_URL}audio/`);
+            rc.sound.setActive(_kitchenSceneRendering);
+          }
+          const st = rc.state;
+          const input = rc.soundInput || _raceNoInput;
+          const share = Math.abs(st.speed) / Math.max(0.01, st.maxSpeed);
+          rc.sound.update(Math.min(rawDt, 0.1), share, input.forward || input.reverse, playing, engineReversing(st.speed, input), _kitchenTimeScale);
+          rc.sound.updateSqueal(playing ? tireSquealTurn(st.steerAngle / MAX_STEER_RAD, share, st.velY !== 0) : 0);
+        }
       }
 
       function getMatrixJumpGravityScale() {
@@ -5354,6 +5367,7 @@ let _worldSwitched = false;
             input = rc.ai.computeInput(rc.pos, rc.state, dt, rc.input, _raceOthers);
           }
           stepCarDrive(rc.state, input, rc.pos, false, dt);
+          rc.soundInput = input; // its gas / reverse for its engine sound
           updateRaceCarBrakeLights(rc, input, dt);
           integrateRaceCarBump(rc.pos, rc.state, dt);
           raceCarVerticalStep(rc, dt);
@@ -15243,6 +15257,7 @@ let _worldSwitched = false;
       export function setKitchenSceneRendering(active) {
         const shouldRender = Boolean(active);
         _kitchenEngine.setActive(shouldRender);
+        for (const rc of _raceCars) if (rc.sound) rc.sound.setActive(shouldRender);
         if (!shouldRender) {
           _kitchenSceneRendering = false;
           if (_kitchenSceneAnimationFrame) {

@@ -31,7 +31,7 @@ import { SCENE_ROUTES, nextLevelPath, goToLevelWithTransition } from "../game/sc
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
 import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
-import { createCarEngineSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
+import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 
 /**
  * Dev-only perf tooling (both false in production builds):
@@ -12423,15 +12423,26 @@ const meetingRoomCameraDrag = createCameraDrag({
 
 /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
 const _meetingRoomEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+/** One car's sounds this frame (run with that car loaded, withCar). */
+function updateLoadedCarSound(sound, dt) {
+  const playing = _meetingRoomSceneReady && _carReady && (!_mrIntro.enabled || _mrIntro.state === "done");
+  const speedShare = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
+  sound.update(dt, speedShare, keys.forward || keys.reverse, playing, engineReversing(carState.speed, keys), 1);
+  const driving = carPhysState === CAR_PHYS.DRIVING; // not in a hit, a fall or on the floor
+  sound.updateSqueal(playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, !driving) : 0);
+}
+/** The player's car's sounds, and the rival cars' (the same sounds, quieter: RIVAL_CAR_SOUND). */
 function updateMeetingRoomCarSound(dt) {
-  if (_activeCarCtx !== _playerCarCtx && !_playerCarCtx.carState) return; // the player's car not set up yet
-  withCar(_playerCarCtx, () => {
-    const playing = _meetingRoomSceneReady && _carReady && (!_mrIntro.enabled || _mrIntro.state === "done");
-    const speedShare = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
-    _meetingRoomEngine.update(dt, speedShare, keys.forward || keys.reverse, playing, engineReversing(carState.speed, keys), 1);
-    const driving = carPhysState === CAR_PHYS.DRIVING; // not in a hit, a fall or on the floor
-    _meetingRoomEngine.updateSqueal(playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, !driving) : 0);
-  });
+  for (let i = 0; i < arenaCars.length; i++) {
+    const c = arenaCars[i];
+    const isPlayer = c === _playerCarCtx;
+    if (isPlayer ? _activeCarCtx !== _playerCarCtx && !_playerCarCtx.carState : !c.ready) continue; // not set up yet
+    if (!isPlayer && !c.sound) {
+      c.sound = createRivalCarSound(`${import.meta.env.BASE_URL}audio/`);
+      c.sound.setActive(_meetingRoomSceneRendering);
+    }
+    withCar(c, () => updateLoadedCarSound(isPlayer ? _meetingRoomEngine : c.sound, dt));
+  }
 }
 
 function animate() {
@@ -12515,6 +12526,7 @@ export function getMeetingRoomMenuState() {
 export function setMeetingRoomSceneRendering(active) {
   const shouldRender = Boolean(active);
   _meetingRoomEngine.setActive(shouldRender);
+  for (let i = 0; i < arenaCars.length; i++) if (arenaCars[i].sound) arenaCars[i].sound.setActive(shouldRender);
   if (!shouldRender) {
     _meetingRoomSceneRendering = false;
     if (_meetingRoomSceneAnimationFrame) {
