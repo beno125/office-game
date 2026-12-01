@@ -30,6 +30,7 @@ import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { SCENE_ROUTES, nextLevelPath, goToLevelWithTransition } from "../game/sceneRoutes.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
+import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 
 /**
  * Dev-only perf tooling (both false in production builds):
@@ -1628,6 +1629,90 @@ function stepCarPhysicsPost(dt) {
   }
 }
 
+/**
+ * Driveable surfaces on the table the cars climb (none yet): boxes `{ x, z, halfX, halfZ, top, yaw }` (centre,
+ * half sizes on the table plane, top height, turn about up); add new elements with addMeetingDriveSurface /
+ * addMeetingDriveSurfaceFromMesh. A wheel stands on the highest one under it (past an edge it rests on the edge),
+ * and the car tilts with the four wheels' heights, forward / back and to the sides.
+ */
+const MEETING_DRIVE_SURFACES = [];
+/** The car's tilt on those surfaces: how fast it follows them (1/s) and its largest pitch / roll (degrees). */
+const CAR_GROUND_TILT = { alignRate: 12, maxTiltDeg: 35 };
+function addMeetingDriveSurface(box) {
+  MEETING_DRIVE_SURFACES.push({ yaw: 0, ...box });
+}
+/** A driveable surface from a mesh's world box (its top face, axis-aligned on the table). */
+function addMeetingDriveSurfaceFromMesh(mesh) {
+  const b = new THREE.Box3().setFromObject(mesh);
+  addMeetingDriveSurface({
+    x: (b.min.x + b.max.x) * 0.5,
+    z: (b.min.z + b.max.z) * 0.5,
+    halfX: (b.max.x - b.min.x) * 0.5,
+    halfZ: (b.max.z - b.min.z) * 0.5,
+    top: b.max.y,
+  });
+}
+const _groundWheelPos = new THREE.Vector3();
+const _groundSurf = [0, 0, 0, 0];
+const _groundAngles = { pitch: 0, roll: 0, meanY: 0 };
+const _axisCarPitch = new THREE.Vector3(1, 0, 0);
+const _axisCarRoll = new THREE.Vector3(0, 0, 1);
+const _quatCarTilt = new THREE.Quaternion();
+/** The wheels' offsets from the car's centre (world units: right +x, forward +z), FL, FR, RL, RR; once per car. */
+function carWheelGroundOffsets() {
+  if (car.userData._wheelGroundOffsets) return car.userData._wheelGroundOffsets;
+  const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
+  if (wheels.some((w) => !w)) return null;
+  _quatY.setFromAxisAngle(_flatUp, carState.angle);
+  car.quaternion.copy(_quatY);
+  car.updateMatrixWorld(true);
+  const offs = wheels.map((w) => {
+    w.getWorldPosition(_groundWheelPos);
+    car.worldToLocal(_groundWheelPos);
+    return { x: _groundWheelPos.x * car.scale.x, z: _groundWheelPos.z * car.scale.z };
+  });
+  // in FL, FR, RL, RR order by where they sit (front: +z, right: +x), whatever the meshes are named
+  offs.sort((a, b) => b.z - a.z);
+  const front = offs.slice(0, 2).sort((a, b) => a.x - b.x);
+  const rear = offs.slice(2).sort((a, b) => a.x - b.x);
+  const o = [front[0], front[1], rear[0], rear[1]];
+  o.lf = (Math.abs(front[0].z) + Math.abs(front[1].z) + Math.abs(rear[0].z) + Math.abs(rear[1].z)) * 0.25;
+  o.lr = (Math.abs(front[0].x) + Math.abs(front[1].x) + Math.abs(rear[0].x) + Math.abs(rear[1].x)) * 0.25;
+  car.userData._wheelGroundOffsets = o;
+  return o;
+}
+/** The driving car on the table or the surfaces on it: its height, heading and tilt. */
+function placeCarOnGround(dt) {
+  let groundY = tableSurfaceY;
+  let pitch = 0;
+  let roll = 0;
+  const offs = MEETING_DRIVE_SURFACES.length ? carWheelGroundOffsets() : null;
+  if (offs) {
+    const sa = Math.sin(carState.angle);
+    const ca = Math.cos(carState.angle);
+    const r = WHEEL_RADIUS * storedCarScale;
+    for (let i = 0; i < 4; i++) {
+      const wx = car.position.x + offs[i].x * ca + offs[i].z * sa;
+      const wz = car.position.z - offs[i].x * sa + offs[i].z * ca;
+      let y = tableSurfaceY;
+      for (const box of MEETING_DRIVE_SURFACES) y = Math.max(y, boxWheelSurfaceY(box, wx, wz, r));
+      _groundSurf[i] = y;
+    }
+    carGroundAngles(_groundSurf, offs.lf, offs.lr, (CAR_GROUND_TILT.maxTiltDeg * Math.PI) / 180, _groundAngles);
+    groundY = _groundAngles.meanY;
+    pitch = _groundAngles.pitch;
+    roll = _groundAngles.roll;
+  }
+  const k = 1 - Math.exp(-CAR_GROUND_TILT.alignRate * dt);
+  carState.tiltPitch = (carState.tiltPitch || 0) + (pitch - (carState.tiltPitch || 0)) * k;
+  carState.tiltRoll = (carState.tiltRoll || 0) + (roll - (carState.tiltRoll || 0)) * k;
+  car.position.y = groundY + carBottomOffsetY;
+  _quatY.setFromAxisAngle(_flatUp, carState.angle);
+  car.quaternion.copy(_quatY);
+  if (Math.abs(carState.tiltPitch) > 1e-5) car.quaternion.multiply(_quatCarTilt.setFromAxisAngle(_axisCarPitch, -carState.tiltPitch));
+  if (Math.abs(carState.tiltRoll) > 1e-5) car.quaternion.multiply(_quatCarTilt.setFromAxisAngle(_axisCarRoll, carState.tiltRoll));
+}
+
 function updateCar(dt) {
   if (!_carReady) return;
   if (carSpawnGrace > 0) carSpawnGrace = Math.max(0, carSpawnGrace - dt);
@@ -1717,9 +1802,7 @@ function updateCar(dt) {
       car.position.z += forwardZ * carState.speed * dt;
     }
     integrateCarBump(dt);
-    car.position.y = tableSurfaceY + carBottomOffsetY;
-    _quatY.setFromAxisAngle(_flatUp, carState.angle);
-    car.quaternion.copy(_quatY);
+    placeCarOnGround(dt);
     syncCarBodyFromMesh();
     if (carSpawnGrace <= 0 && isCarOffTablePlate()) beginCarFall();
   } else if (

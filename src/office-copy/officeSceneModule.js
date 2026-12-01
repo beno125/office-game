@@ -22,6 +22,7 @@ import {
 } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
+import { wheelEdgeDrop } from "../game/carGroundTilt.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
@@ -5575,14 +5576,6 @@ let _officeSceneAnimationFrame = 0;
         const ox = Math.max(0, Math.abs(_propLocalOff.x) - he.x);
         const oz = Math.max(0, Math.abs(_propLocalOff.z) - he.z);
         return Math.hypot(ox, oz);
-      }
-      /**
-       * A wheel of radius `r` whose centre is `out` past an edge rests on that edge: its bottom sits this much below
-       * the top (0 over the top, `r` a radius away), so a wheel rolls smoothly over a step's edge.
-       */
-      function wheelEdgeDrop(r, out) {
-        if (out <= 0) return 0;
-        return r - Math.sqrt(Math.max(0, r * r - out * out));
       }
       /**
        * The laptop's screen is a thin slab, so the car's own rotated footprint is tested against it (2D
