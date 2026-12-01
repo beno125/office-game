@@ -30,7 +30,7 @@ import {
 import { SCENE_ROUTES, nextLevelPath } from "../game/sceneRoutes.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createPortalRing, portalGlowTexture } from "../game/portalRing.js";
-import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
+import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
 import { addBloomGroup, addThresholdBloom, keepBelowBloomThreshold, setBloomWeight } from "../game/thresholdBloom.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { createKitchenFood, trayFromMesh, addTrayShapes, KITCHEN_FOOD } from "./kitchenFood.js";
@@ -9897,14 +9897,16 @@ let _worldSwitched = false;
         }
         const tableY = getTablePlaySurfaceY();
         if (tableY == null) return;
-        carLighting.aimCarLampSpots(_carLampSpots, car, tableY);
+        const reversing = isCarReversing(keys.brake, carState.speed); // the reversing light's white on the table
+        carLighting.aimCarLampSpots(_carLampSpots, car, tableY, reversing);
         updateCarLightAxes();
-        carLighting.drawCarTableGlows(tableLightGlows, carState.angle + (carState.driftAngle || 0), keys.brake, tableY, Math.max(0.08, halfW * storedCarScale));
+        carLighting.drawCarTableGlows(tableLightGlows, carState.angle + (carState.driftAngle || 0), keys.brake, tableY, Math.max(0.08, halfW * storedCarScale), reversing);
         for (let ri = 0; ri < _raceCars.length; ri++) {
           const rc = _raceCars[ri];
           if (rc.isPlayer || !rc.glows) continue;
-          carLighting.aimCarLampSpots(rc.spots, rc.root, tableY);
-          carLighting.drawCarTableGlows(rc.glows, rc.state.angle, rc.braking, tableY, Math.max(0.08, halfW * storedCarScale));
+          const rcReversing = isCarReversing(rc.braking, rc.state.speed);
+          carLighting.aimCarLampSpots(rc.spots, rc.root, tableY, rcReversing);
+          carLighting.drawCarTableGlows(rc.glows, rc.state.angle, rc.braking, tableY, Math.max(0.08, halfW * storedCarScale), rcReversing);
         }
       }
 

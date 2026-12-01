@@ -14,9 +14,23 @@ export const CAR_LAMP_GLOW_SPECS = [
 ];
 /**
  * Reversing lights: while the car moves backward (speed below -`minSpeed`) and isn't braking, the
- * mainRearBrakeLights mesh glows white (`color`, emissive × `intensity`; the brake's red is 8).
+ * mainRearBrakeLights mesh glows white (`color`, emissive × `intensity`; the brake's red is 8), and so does its
+ * light on the table: the brake glow turns `color` at `glowAlpha` (its red when off: brakeOff 0.18), the red
+ * tail glow keeps `rearGlowShare` of its strength (the tail lamps stay red), and the rear lamp spots turn
+ * `spotColor` (from their red 0xff2a2a).
  */
-export const CAR_REVERSE_LIGHT = { color: 0xffffff, intensity: 4, minSpeed: 0.3 };
+export const CAR_REVERSE_LIGHT = {
+  color: 0xffffff,
+  intensity: 4,
+  minSpeed: 0.3,
+  glowAlpha: 0.7,
+  rearGlowShare: 0.35,
+  spotColor: 0xfff4ea,
+};
+/** Whether the reversing lights are on: moving backward and not braking. */
+export function isCarReversing(braking, speed) {
+  return !braking && speed < -CAR_REVERSE_LIGHT.minSpeed;
+}
 /**
  * mainRearBrakeLights when not braking or reversing: the rearLights' red, a little dimmer (rearLights: 2;
  * was a dark red, emissive 0x440000 x 1.1).
@@ -25,7 +39,7 @@ export const CAR_REAR_IDLE_LIGHT = { color: 0xff0000, intensity: 1.5, roughness:
 /** The mainRearBrakeLights material for this step: brake (red) > reversing (white) > off. */
 export function pickRearLightMaterial(mesh, braking, speed) {
   if (braking) return mesh._brakeMat;
-  if (mesh._reverseMat && speed < -CAR_REVERSE_LIGHT.minSpeed) return mesh._reverseMat;
+  if (mesh._reverseMat && isCarReversing(braking, speed)) return mesh._reverseMat;
   return mesh._offMat;
 }
 /** Light bar glow (one per lightBar1 mesh). */
@@ -36,6 +50,31 @@ export const CAR_LIGHT_BAR_GLOW = { color: 0xff2222, size: 0.24 };
  * (was 0.38): the light bar glows through the bloom only, not on the table.
  */
 export const CAR_LAMP_GLOW_ALPHA = { front: 0.08, rear: 0.52, brakeOn: 0.92, brakeOff: 0.18, bar: 0 };
+/**
+ * Table glows while reversing (see CAR_REVERSE_LIGHT): the brake glow's colour and alpha, and the tail glow's
+ * share. Returns the glow's alpha for this step; `alpha` is its usual one. The sprite keeps its own tint in
+ * `material.userData.tint` (set on first use).
+ */
+export function reverseLampGlowAlpha(entry, alpha, reversing) {
+  const mat = entry.sprite.material;
+  if (entry.kind !== "brake" && entry.kind !== "rear") return alpha;
+  if (mat.userData.tint == null) mat.userData.tint = mat.color.getHex();
+  if (entry.kind === "brake") {
+    mat.color.setHex(reversing ? CAR_REVERSE_LIGHT.color : mat.userData.tint);
+    return reversing ? CAR_REVERSE_LIGHT.glowAlpha : alpha;
+  }
+  return reversing ? alpha * CAR_REVERSE_LIGHT.rearGlowShare : alpha;
+}
+/** Rear lamp spots (entries `{ spot, kind }`) white while reversing, their own red otherwise. */
+export function setRearLampSpotsReversing(spots, reversing) {
+  if (!spots) return;
+  for (let i = 0; i < spots.length; i++) {
+    const e = spots[i];
+    if (e.kind !== "rear") continue;
+    if (e.redHex == null) e.redHex = e.spot.color.getHex();
+    e.spot.color.setHex(reversing ? CAR_REVERSE_LIGHT.spotColor : e.redHex);
+  }
+}
 /** Headlight beam texture's width / length. */
 export const HEADLIGHT_BEAM_ASPECT = 652 / 326;
 /** Lamp spot lights: colour, intensity, reach (× car length), cone; shared penumbra / decay. */
@@ -223,8 +262,8 @@ export function createCarLighting({ THREE, scene, beamTextureUrl, stencilRef = n
     return out;
   }
 
-  /** Place a car's table glows (headlight beam, tail / brake / light bar glows). */
-  function drawCarTableGlows(glows, carYaw, brakeOn, tableY, worldHalfW) {
+  /** Place a car's table glows (headlight beam, tail / brake / light bar glows); white ones while reversing. */
+  function drawCarTableGlows(glows, carYaw, brakeOn, tableY, worldHalfW, reversing = false) {
     _fwd.set(Math.sin(carYaw), 0, Math.cos(carYaw));
     for (let gi = 0; gi < glows.length; gi++) {
       const entry = glows[gi];
@@ -233,6 +272,7 @@ export function createCarLighting({ THREE, scene, beamTextureUrl, stencilRef = n
       else if (entry.kind === "rear") alpha = CAR_LAMP_GLOW_ALPHA.rear;
       else if (entry.kind === "brake") alpha = brakeOn ? CAR_LAMP_GLOW_ALPHA.brakeOn : CAR_LAMP_GLOW_ALPHA.brakeOff;
       else if (entry.kind === "bar") alpha = CAR_LAMP_GLOW_ALPHA.bar;
+      alpha = reverseLampGlowAlpha(entry, alpha, reversing);
       if (alpha < 0.02) {
         entry.sprite.visible = false;
         continue;
@@ -267,9 +307,10 @@ export function createCarLighting({ THREE, scene, beamTextureUrl, stencilRef = n
     return _tableLocal.y;
   }
 
-  /** Aim lamp spots (entries from attachCarHeadTailSpotLights) at the table. */
-  function aimCarLampSpots(spots, root, tableY) {
+  /** Aim lamp spots (entries from attachCarHeadTailSpotLights) at the table; the rear ones white while reversing. */
+  function aimCarLampSpots(spots, root, tableY, reversing = false) {
     if (!spots || !spots.length) return;
+    setRearLampSpotsReversing(spots, reversing);
     const localY = tableLocalY(root, tableY);
     for (let i = 0; i < spots.length; i++) {
       const entry = spots[i];

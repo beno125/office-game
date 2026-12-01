@@ -16,7 +16,14 @@ import {
   solveCarBump,
 } from "../game/carBumpPhysics.js";
 import { createImpactSparks, createCarContactSparks, scaleImpactSparks } from "../game/impactSparks.js";
-import { CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
+import {
+  CAR_REVERSE_LIGHT,
+  CAR_REAR_IDLE_LIGHT,
+  pickRearLightMaterial,
+  isCarReversing,
+  reverseLampGlowAlpha,
+  setRearLampSpotsReversing,
+} from "../game/carLighting.js";
 import { KnockoutHud, RaceResultsPopup, formatRaceTime } from "../kitchen/kitchenRace.js";
 import { COUNTDOWN_GO_TEXT, COUNTDOWN_STEP_TONE, drawCountdown } from "../game/ui/countdown.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
@@ -2514,6 +2521,8 @@ function updateTableLightReflections() {
   } else {
     updateCarLightAxes();
     updateCarLampSpotAim();
+    const reversing = isCarReversing(keys.brake, carState.speed); // the reversing light's white on the table
+    setRearLampSpotsReversing(_carLampSpots, reversing);
     const carYaw = carState.angle;
     const worldHalfW = Math.max(0.04, halfW * storedCarScale);
     const worldHalfL = Math.max(0.04, halfL * storedCarScale);
@@ -2526,6 +2535,9 @@ function updateTableLightReflections() {
         entry.fwd.copy(_carLightFwd).multiplyScalar(entry.zSign);
         entry.tableY = tableY;
         entry.reach = worldHalfL * 2 * ARENA_OPPONENT_LAMP_SHINE[entry.shine].reach;
+        if (entry.shine === "rear") {
+          entry.sprite.material.color.setHex(reversing ? CAR_REVERSE_LIGHT.spotColor : ARENA_OPPONENT_LAMP_SHINE.rear.color);
+        }
         // As strong as the player's spot of this kind in this light mode.
         entry.strength =
           entry.shine === "front"
@@ -2539,6 +2551,7 @@ function updateTableLightReflections() {
       else if (entry.kind === "rear") alpha = 0.3;
       else if (entry.kind === "brake") alpha = keys.brake ? 0.92 : 0.18;
       else if (entry.kind === "bar") alpha = 0.38;
+      alpha = reverseLampGlowAlpha(entry, alpha, reversing);
       // No lamp spots on this car (an opponent): its glows stand in for their light.
       const G = _carLampSpots.length ? null : ARENA_OPPONENT_GLOW;
       if (G) alpha = Math.min(1, alpha * (G[entry.kind] || 1));

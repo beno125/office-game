@@ -21,7 +21,7 @@ import {
   introLerp,
 } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
-import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial } from "../game/carLighting.js";
+import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
@@ -12861,7 +12861,8 @@ let _officeSceneAnimationFrame = 0;
         if (!car) return;
         const tableY = getTablePlaySurfaceY();
         if (tableY == null) return;
-        carLighting.aimCarLampSpots(_carLampSpots, car, tableY);
+        const reversing = isCarReversing(keys.brake, carState.speed); // the reversing light's white on the table
+        carLighting.aimCarLampSpots(_carLampSpots, car, tableY, reversing);
         if (!tableLightGlows.length || !perfSettings.reflection) {
           carLighting.hideGlows(tableLightGlows);
           return;
@@ -12872,6 +12873,7 @@ let _officeSceneAnimationFrame = 0;
           keys.brake,
           tableY,
           Math.max(0.08, halfW * storedCarScale),
+          reversing,
         );
       }
 
