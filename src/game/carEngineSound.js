@@ -47,8 +47,9 @@ export const CAR_ENGINE_SOUND = {
   decelFrom: 0.45, // let go of the gas above this speed share to hear the revs-falling clip
   decelVolume: 0.7, // revs-falling clip volume
   decelGap: 1.2, // seconds before the revs-falling clip can play again
-  // Reverse: one gear, idle loop only (no high revs, upshifts or revs-falling clip); the revs climb with the speed.
-  reverseRevs: [0.1, 0.6], // revs when the gas is pressed at a standstill, and at full reverse speed
+  // Reverse: one gear (no upshifts or revs-falling clip); the revs climb with the speed, the high revs held lower.
+  reverseRevs: [0.2, 0.85], // revs when the gas is pressed at a standstill, and at full reverse speed
+  reverseRevMix: 0.6, // the high-revs layer's share at most in reverse (1 = as going forward)
   reverseTopSpeed: 0.5, // the car's top reverse speed as a share of its max speed
   // Slow motion (the ramp jump): the engine slows with the game, its pitch dropping and its sound muffled.
   slowMoPitch: 0.45, // pitch share at the slowest slow motion (1 = unchanged)
@@ -415,7 +416,7 @@ export function createCarEngineSound({ baseUrl, settings = {} }) {
     }
     prevGas = gas;
 
-    const revMix = reversing ? 0 : smooth01(S.revFrom, S.revFull, level);
+    const revMix = smooth01(S.revFrom, S.revFull, level) * (reversing ? S.reverseRevMix : 1);
     const slow = smooth01(1, S.slowMoFloor, Math.min(1, timeScale)); // 0 at normal speed, 1 at the slowest
     slowPitch = 1 - (1 - S.slowMoPitch) * slow;
     const idleRate = (1 + (S.idleRateTop - 1) * level) * slowPitch;
