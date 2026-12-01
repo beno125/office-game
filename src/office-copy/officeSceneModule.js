@@ -5561,6 +5561,29 @@ let _officeSceneAnimationFrame = 0;
           Math.abs(_propLocalOff.z) < he.z + radius
         );
       }
+      /** How far (x, z) lies outside the prop's box in its own frame, on the table plane (0 inside it). */
+      function propXZOutsideDist(pb, he, bx, bz, px, pz) {
+        _propLocalOff.set(px - bx, 0, pz - bz);
+        const q = pb?.quaternion;
+        if (q) {
+          _propInvQuat.set(q.x, q.y, q.z, q.w);
+          if (_propInvQuat.lengthSq() > 0.25) {
+            _propInvQuat.invert();
+            _propLocalOff.applyQuaternion(_propInvQuat);
+          }
+        }
+        const ox = Math.max(0, Math.abs(_propLocalOff.x) - he.x);
+        const oz = Math.max(0, Math.abs(_propLocalOff.z) - he.z);
+        return Math.hypot(ox, oz);
+      }
+      /**
+       * A wheel of radius `r` whose centre is `out` past an edge rests on that edge: its bottom sits this much below
+       * the top (0 over the top, `r` a radius away), so a wheel rolls smoothly over a step's edge.
+       */
+      function wheelEdgeDrop(r, out) {
+        if (out <= 0) return 0;
+        return r - Math.sqrt(Math.max(0, r * r - out * out));
+      }
       /**
        * The laptop's screen is a thin slab, so the car's own rotated footprint is tested against it (2D
        * separating axes: world X / Z and the car's forward / side), not the larger `carR` square or the car's
@@ -17087,22 +17110,19 @@ diffuseColor.a = 1.0;
                 const bx = pb.position.x + (off ? off.x : 0);
                 const by = pb.position.y + (off ? off.y : 0);
                 const bz = pb.position.z + (off ? off.z : 0);
-                const onMac = pb === macBodyBasePhysBody;
-                const wheelR = onMac ? wr + 0.22 * storedCarScale : wr;
-                if (onMac) {
-                  if (!propXZOverlap(pb, he, bx, bz, wx, wz, wheelR)) continue;
-                } else {
-                  if (Math.abs(wx - bx) >= he.x + wr) continue;
-                  if (Math.abs(wz - bz) >= he.z + wr) continue;
-                }
+                // a wheel past the prop's edge rests on the edge (was: on top of it out to its radius, plus 0.22 for
+                // the laptop, so the wheels beside it floated at its height)
+                const out = propXZOutsideDist(pb, he, bx, bz, wx, wz);
+                if (out >= wr) continue;
                 const propTop = by + he.y;
+                const wheelTop = propTop - wheelEdgeDrop(wr, out);
                 if (pb._driveableStep != null) {
-                  if (propTop > _wSurfY[wi]) _wSurfY[wi] = propTop;
+                  if (wheelTop > _wSurfY[wi]) _wSurfY[wi] = wheelTop;
                   continue;
                 }
                 const wheelBottom = _wheelSyncWorldPos[wi].y - wr;
                 if (wheelBottom < propTop - 0.08) continue;
-                if (propTop > _wSurfY[wi]) _wSurfY[wi] = propTop;
+                if (wheelTop > _wSurfY[wi]) _wSurfY[wi] = wheelTop;
               }
             }
             if (rampLeftObject) {
