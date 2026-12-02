@@ -311,7 +311,17 @@ const carShadowLight = new THREE.DirectionalLight(0xffffff, 0.05);
 carShadowLight.name = "meetingRoomCarShadowLight";
 carShadowLight.position.set(3, 20, 2);
 carShadowLight.castShadow = true;
-carShadowLight.shadow.mapSize.set(512, 512);
+/**
+ * The cars' shadow: one light over the whole table (every car's shadow, not just the player's: a square around the
+ * player's car cut the others' off at its edge), its map sized so a texel stays about what it was (a 0.85 square
+ * over 512) and the blur radius scaled to keep the same softness on the table.
+ */
+const CAR_SHADOW_COVER = {
+  mapSize: 1024, // (was 512, over a square of ±0.85 around the player's car)
+  edge: 0.45, // beyond the table's edge (a car hanging over it, or just falling off)
+  radius: 8.5, // VSM blur, in texels (was 12 at 512 over ±0.85: the same blur on the table)
+};
+carShadowLight.shadow.mapSize.set(CAR_SHADOW_COVER.mapSize, CAR_SHADOW_COVER.mapSize);
 carShadowLight.shadow.camera.near = 0.5;
 carShadowLight.shadow.camera.far = 50;
 carShadowLight.shadow.camera.left = -6;
@@ -320,7 +330,7 @@ carShadowLight.shadow.camera.top = 6;
 carShadowLight.shadow.camera.bottom = -6;
 carShadowLight.shadow.bias = -0.00025;
 carShadowLight.shadow.normalBias = 0.003;
-carShadowLight.shadow.radius = 12;
+carShadowLight.shadow.radius = CAR_SHADOW_COVER.radius;
 carShadowLight.shadow.blurSamples = 16;
 scene.add(carShadowLight);
 scene.add(carShadowLight.target);
@@ -907,6 +917,7 @@ function captureTableDriveSurface(root) {
   tablePlateHalfZ = (box.max.z - box.min.z) * 0.5;
   placeGamingDarkLights();
   setupCarShadowPlane();
+  fitCarShadowCamera(); // the cars' shadow over the whole table
   setupDrivePhysics(root);
   return true;
 }
@@ -942,7 +953,10 @@ function setupCarShadowPlane() {
 function fitCarShadowCamera() {
   const worldHalfW = Math.max(0.04, halfW * storedCarScale);
   const worldHalfL = Math.max(0.04, halfL * storedCarScale);
-  const extent = Math.max(0.85, Math.max(worldHalfW, worldHalfL) * 3.4);
+  let extent = Math.max(0.85, Math.max(worldHalfW, worldHalfL) * 3.4);
+  if (Number.isFinite(tablePlateHalfX) && tablePlateHalfX < 100) {
+    extent = Math.max(extent, Math.max(tablePlateHalfX, tablePlateHalfZ) + CAR_SHADOW_COVER.edge); // the whole table
+  }
   const cam = carShadowLight.shadow.camera;
   cam.left = -extent;
   cam.right = extent;
@@ -956,12 +970,10 @@ function fitCarShadowCamera() {
 
 function updateCarShadowLight() {
   if (!_carReady) return;
-  carShadowLight.position.set(
-    car.position.x,
-    car.position.y + 20,
-    car.position.z,
-  );
-  carShadowLight.target.position.copy(car.position);
+  // over the table's centre (it covers the whole table: fitCarShadowCamera); over the car before the table is known
+  const c = Number.isFinite(tablePlateHalfX) && tablePlateHalfX < 100 ? tablePlateCenter : car.position;
+  carShadowLight.position.set(c.x, c.y + 20, c.z);
+  carShadowLight.target.position.copy(c);
   carShadowLight.target.updateMatrixWorld();
 }
 

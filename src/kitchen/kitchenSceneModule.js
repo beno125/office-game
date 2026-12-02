@@ -534,6 +534,79 @@ export function isKitchenSceneReady() {
         root.userData.skid.update(dt, out, turn);
       }
 
+      /**
+       * The cars' shadow light covers every car, the rivals' too (a ±9 square around the player's car cut a rival's
+       * shadow off at its edge): a rectangle around all of them (at least the old ±9 each way, plus `pad`), its map
+       * grown with it (powers of two, the old 256 per 18 units, up to `maxMap`) so the shadows keep their sharpness;
+       * back to a smaller map once half of it has been enough for `shrinkAfter` (no switching back and forth).
+       */
+      const KITCHEN_CAR_SHADOW = {
+        minHalf: 9, // each way (the old square's)
+        pad: 3, // around the cars (their own size, a shadow's length)
+        texelsPerUnit: 256 / 18, // the old map over the old square
+        maxMap: 1024,
+        minMap: 256, // the old map
+        shrinkAfter: 1, // s
+      };
+      const _kShadowBox = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+      const _kShadowShrink = { x: 0, y: 0 }; // s each side's map has been twice what it needs
+      function kitchenShadowMapSide(half, cur, axis, dt) {
+        const S = KITCHEN_CAR_SHADOW;
+        const need = half * 2 * S.texelsPerUnit;
+        let n = cur;
+        while (n < need && n < S.maxMap) n *= 2;
+        if (n > S.minMap && need <= n * 0.5 + 1e-6) {
+          _kShadowShrink[axis] += dt;
+          if (_kShadowShrink[axis] >= S.shrinkAfter) {
+            while (n > S.minMap && need <= n * 0.5 + 1e-6) n /= 2;
+            _kShadowShrink[axis] = 0;
+          }
+        } else {
+          _kShadowShrink[axis] = 0;
+        }
+        return n;
+      }
+      function fitKitchenCarShadow(dt) {
+        const b = _kShadowBox;
+        b.minX = b.maxX = car.position.x;
+        b.minZ = b.maxZ = car.position.z;
+        for (const rc of _raceCars) {
+          if (rc.isPlayer || !rc.root || !rc.root.visible) continue;
+          const q = rc.root.position;
+          if (q.x < b.minX) b.minX = q.x;
+          if (q.x > b.maxX) b.maxX = q.x;
+          if (q.z < b.minZ) b.minZ = q.z;
+          if (q.z > b.maxZ) b.maxZ = q.z;
+        }
+        const S = KITCHEN_CAR_SHADOW;
+        const cx = (b.minX + b.maxX) * 0.5;
+        const cz = (b.minZ + b.maxZ) * 0.5;
+        const hx = Math.max(S.minHalf, (b.maxX - b.minX) * 0.5 + S.pad);
+        const hz = Math.max(S.minHalf, (b.maxZ - b.minZ) * 0.5 + S.pad);
+        carShadowLight.position.set(cx, car.position.y + 20, cz);
+        carShadowLight.target.position.set(cx, car.position.y, cz);
+        carShadowLight.target.updateMatrixWorld();
+        const sh = carShadowLight.shadow;
+        const cam = sh.camera; // its x is the world's x, its y the world's -z (looking straight down)
+        if (cam.right !== hx || cam.top !== hz) {
+          cam.left = -hx;
+          cam.right = hx;
+          cam.top = hz;
+          cam.bottom = -hz;
+          cam.updateProjectionMatrix();
+        }
+        const w = kitchenShadowMapSide(hx, sh.mapSize.x, "x", dt);
+        const h = kitchenShadowMapSide(hz, sh.mapSize.y, "y", dt);
+        if (w !== sh.mapSize.x || h !== sh.mapSize.y) {
+          sh.mapSize.set(w, h);
+          if (sh.map) {
+            sh.map.dispose();
+            sh.map = null; // made again at the new size
+          }
+          sh.needsUpdate = true;
+        }
+      }
+
       /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
       const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
       function updateKitchenCarSound(rawDt) {
@@ -15184,13 +15257,7 @@ let _worldSwitched = false;
           if (camera === carCameraFollow) updateCarCameraFollow();
 
 
-          carShadowLight.position.set(
-            car.position.x,
-            car.position.y + 20,
-            car.position.z,
-          );
-          carShadowLight.target.position.copy(car.position);
-          carShadowLight.target.updateMatrixWorld();
+          fitKitchenCarShadow(Math.min(rawDt, 0.1));
 
           const matrixCamLock =
             isCarCameraOrbitDefault() && isCarCameraJumpEffectActive();
