@@ -28,6 +28,7 @@ import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWei
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
+import { createOfficeSlinky } from "./officeSlinky.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -8831,6 +8832,49 @@ let _officeSceneAnimationFrame = 0;
       const _propBodies = {};
       const _propMeshes = {};
 
+      /**
+       * The rainbow coil spring toy on the dock beside the duck (officeSlinky.js): stands as a stack, flips into
+       * an arch when the car hits it, walks on when hit again. Surfaces under it: the meshes round it (the
+       * dock, the desk, the duck; hidden physics meshes included), found once.
+       */
+      let _officeSlinky = null;
+      function setupOfficeSlinky(model) {
+        if (_officeSlinky) {
+          _officeSlinky.dispose();
+          _officeSlinky = null;
+        }
+        model.updateMatrixWorld(true);
+        const around = new THREE.Box3(new THREE.Vector3(4, 4, -20), new THREE.Vector3(22, 12, -3)); // round the dock
+        const box = new THREE.Box3();
+        const surfaces = [];
+        model.traverse((o) => {
+          if (!o.isMesh || !o.geometry) return;
+          box.setFromObject(o);
+          if (!box.isEmpty() && box.intersectsBox(around) && box.max.y - box.min.y < 30) surfaces.push(o);
+        });
+        const ray = new THREE.Raycaster();
+        const from = new THREE.Vector3();
+        const down = new THREE.Vector3(0, -1, 0);
+        const up = new THREE.Vector3(0, 1, 0);
+        const faceUpY = (h) => (h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).y : 1);
+        // The first upward-facing surface at or below maxY (higher ones, like the screens, overhang it).
+        const surfaceY = (x, z, maxY = Infinity) => {
+          ray.set(from.set(x, 14, z), down);
+          ray.far = Infinity;
+          const hit = ray.intersectObjects(surfaces, false).find((h) => h.point.y <= maxY && faceUpY(h) > 0.5);
+          return hit ? hit.point.y : null;
+        };
+        // How high it is free above surface y: the lowest face above it that does not face up (the duck's bottom).
+        const clearanceAt = (x, z, y) => {
+          ray.set(from.set(x, y - 0.05, z), up);
+          ray.far = 4;
+          const hit = ray.intersectObjects(surfaces, false).find((h) => faceUpY(h) < 0.5);
+          ray.far = Infinity;
+          return hit ? hit.point.y - y : Infinity;
+        };
+        _officeSlinky = createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt });
+      }
+
       function setupAllPropPhysics(model) {
         const propMasses = {
           dockingStationPhysic: 15,
@@ -15973,6 +16017,11 @@ diffuseColor.a = 1.0;
             console.warn("GumDispenser physics setup failed:", e);
           }
           setupAllPropPhysics(model);
+          try {
+            setupOfficeSlinky(model);
+          } catch (e) {
+            console.warn("Slinky setup failed:", e);
+          }
           if (_propMeshes["mainScreensPin"]) _propMeshes["mainScreensPin"].visible = true;
           if (_propMeshes["mainScreensBase"]) _propMeshes["mainScreensBase"].visible = true;
           try {
@@ -18179,6 +18228,7 @@ diffuseColor.a = 1.0;
           updateMusaAnimation(Math.min(rawDt, 0.1)); // musa's wave and hip wiggle
           updateSnowGlobeFlakes(Math.min(rawDt, 0.1)); // the snow globe's snowfall after a hit
           _officeSparks.update(Math.min(rawDt, 0.1)); // car-hit sparks
+          if (_officeSlinky) _officeSlinky.update(Math.min(rawDt, 0.1) * simTimeScale, car, carState.maxSpeed); // the coil spring toy
           let physicsStepDt = dt;
           const gumsTankBusy =
             gumsReadyToDrop ||
