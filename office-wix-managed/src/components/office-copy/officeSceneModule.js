@@ -8874,7 +8874,22 @@ let _officeSceneAnimationFrame = 0;
           ray.far = Infinity;
           return hit ? hit.point.y - y : Infinity;
         };
-        _officeSlinky = createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt });
+        // Another physical thing there: any physics body (its current bounds) but the car's and the gumballs (inside
+        // their machine), and not what the slinky stands on (top at most `support`).
+        const blockedAt = (x, z, y0, y1, r, support) => {
+          if (!physicsWorld) return false;
+          for (const b of physicsWorld.bodies) {
+            if (b.collisionFilterGroup === PHYS_GROUP_CAR || b.collisionFilterGroup === PHYS_GROUP_GUM_SPHERE) continue;
+            if (b.aabbNeedsUpdate) b.updateAABB();
+            const lo = b.aabb.lowerBound;
+            const hi = b.aabb.upperBound;
+            if (hi.y <= support || hi.y <= y0 || lo.y >= y1) continue;
+            if (x + r <= lo.x || x - r >= hi.x || z + r <= lo.z || z - r >= hi.z) continue;
+            return true;
+          }
+          return false;
+        };
+        _officeSlinky = createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blockedAt });
       }
 
       function setupAllPropPhysics(model) {

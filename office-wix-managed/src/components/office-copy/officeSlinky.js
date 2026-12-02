@@ -89,6 +89,14 @@ export const OFFICE_SLINKY = {
   headroom: 0.15,
   /** When no landing fits within step × diameter, reach up to this × diameter (e.g. off the dock's edge onto the table). */
   maxStep: 2.3,
+  /** Its moves keep out of other things' physics bodies: the flying end and the arch checked at these points along their
+   * way, as balls of this × the ring's radius (the landing stack: its whole cylinder). */
+  pathSamples: 7,
+  pathBall: 0.6,
+  /** The arch checked this much higher than at rest (its wobble). */
+  pathArchLift: 1.25,
+  /** The flying end's height over its way (× the flip's length), the highest that is clear (lower under a screen). */
+  arcs: [0.75, 0.55, 0.4],
   /** A landing keeps this clear of the car's footprint. */
   carGap: 0.1,
 };
@@ -101,8 +109,11 @@ const _ease = (t) => t * t * (3 - 2 * t);
  * @param {import("three").Scene} o.scene
  * @param {(x: number, z: number, maxY?: number) => number | null} o.surfaceY  the highest upward surface under (x, z) at or below maxY
  * @param {(x: number, z: number, y: number) => number} o.clearanceAt  the free height above the surface y at (x, z)
+ * @param {(x: number, z: number, y0: number, y1: number, r: number, support: number) => boolean} [o.blockedAt]  another
+ *   physical thing (its physics body) within r of (x, z) between heights y0 and y1 (things whose top is at most `support`,
+ *   what it stands on, don't count)
  */
-export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
+export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blockedAt = () => false }) {
   const C = OFFICE_SLINKY;
   const N = C.rings;
   const D = C.radius * 2;
@@ -160,6 +171,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     complete: false, // this flip goes on to complete (one stack at the landing)
     chain: 0, // the first move: { left, dir, speed, prefer } for the flips still to go, else 0
     c: 0, // completing: 0..1
+    arc: 0.75, // this flip's flying-end height (× its length)
   };
 
   /** The shape at move time t (0..1: tip, then settle), from stack base A toward landing base L. */
@@ -181,7 +193,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       out.nA = N - nArch;
       out.nB = 0;
       _E.set(A.x + (L.x - A.x) * ue, 0, A.z + (L.z - A.z) * ue);
-      _E.y = top + (L.y - top) * ue + Math.sin(Math.PI * ue) * len * 0.75;
+      _E.y = top + (L.y - top) * ue + Math.sin(Math.PI * ue) * len * S.arc;
       // The end ring turns over as it goes (its tangent from up to down, through the flip's direction).
       const ang = Math.PI * Math.min(1, ue * 1.05);
       _endDir.copy(up).multiplyScalar(Math.cos(ang)).addScaledVector(flat, Math.sin(ang));
@@ -228,7 +240,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     out.nA = 0;
     out.nB = N - nArch;
     const topB = B.y + out.nB * C.pitch;
-    _start.set(A.x + (B.x - A.x) * ue, A.y + (topB - A.y) * ue + Math.sin(Math.PI * ue) * len * 0.6, A.z + (B.z - A.z) * ue);
+    _start.set(A.x + (B.x - A.x) * ue, A.y + (topB - A.y) * ue + Math.sin(Math.PI * ue) * len * S.arc * 0.8, A.z + (B.z - A.z) * ue);
     const ang = Math.PI * Math.min(1, ue);
     _startDir.copy(up).multiplyScalar(Math.cos(ang)).addScaledVector(flat, Math.sin(ang));
     out.start = _start;
@@ -329,6 +341,46 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     }
     return hi - lo > C.footSpread ? null : hi;
   }
+  // The flying end of a flip from base toward L, at ue (0..1 of its way): as in shapeAt.
+  function flyEnd(base, L, ue, out, arc = S.arc) {
+    const top = base.y + N * C.pitch;
+    const len = Math.hypot(L.x - base.x, L.z - base.z);
+    return out.set(base.x + (L.x - base.x) * ue, top + (L.y - top) * ue + Math.sin(Math.PI * ue) * len * arc, base.z + (L.z - base.z) * ue);
+  }
+  const _pp = new THREE.Vector3();
+  const _b0 = new THREE.Vector3();
+  const _b1 = new THREE.Vector3();
+  const _b2 = new THREE.Vector3();
+  const _b3 = new THREE.Vector3();
+  const _bz = new THREE.CubicBezierCurve3(_b0, _b1, _b2, _b3);
+  function ballBlocked(p, r, support) {
+    return blockedAt(p.x, p.z, p.y - r, p.y + r, r, support);
+  }
+  // A flip from base to L keeps out of everything else: its flying end (the highest of `arcs` that is clear: under a
+  // screen it flies lower), the arch it rests as, the stack it lands as. Returns that arc, or 0 when blocked.
+  function pathClear(base, L) {
+    const support = Math.max(base.y, L.y) + 0.05; // what it stands on (the dock, the desk)
+    const r = C.radius * C.pathBall;
+    let arc = 0;
+    for (const a of C.arcs) {
+      let ok = true;
+      for (let k = 1; k <= C.pathSamples && ok; k++) if (ballBlocked(flyEnd(base, L, k / (C.pathSamples + 1), _pp, a), r, support)) ok = false;
+      if (ok) {
+        arc = a;
+        break;
+      }
+    }
+    if (!arc) return 0;
+    const nSide = (N * (1 - C.archShare)) / 2;
+    const len = Math.hypot(L.x - base.x, L.z - base.z);
+    const h = Math.max(D * 0.4, len * C.archHeight) * C.pathArchLift;
+    _b0.set(base.x, base.y + nSide * C.pitch, base.z);
+    _b3.set(L.x, L.y + nSide * C.pitch, L.z);
+    _b1.copy(_b0).addScaledVector(up, h);
+    _b2.copy(_b3).addScaledVector(up, h);
+    for (let k = 1; k <= C.pathSamples; k++) if (ballBlocked(_bz.getPoint(k / (C.pathSamples + 1), _pp), r, support)) return 0;
+    return blockedAt(L.x, L.z, L.y + 0.05, L.y + N * C.pitch, C.radius + C.tube, support) ? 0 : arc;
+  }
   function landingFor(base, dir, prefer) {
     const ks = [];
     for (let k = prefer; k >= 1.1; k -= 0.15) ks.push(k);
@@ -340,7 +392,10 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       const y = footprintY(x, z, base.y + C.blockRise);
       if (y == null) continue;
       if (y - base.y > C.blockRise) continue;
-      return new THREE.Vector3(x, y, z);
+      const L = new THREE.Vector3(x, y, z);
+      L.arc = pathClear(base, L);
+      if (!L.arc) continue;
+      return L;
     }
     return null;
   }
@@ -368,6 +423,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     }
     if (!S.flipped) S.chain = { left: C.firstFlips - 1, dir: way, speed, prefer }; // the first move: more flips the same way
     S.b = L;
+    S.arc = L.arc || C.arcs[0];
     S.mode = "flip";
     S.t = 0;
     S.speed = speed;
@@ -380,6 +436,17 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     for (const d of dirs) if ((L = landingFor(S.a, d, C.stepByHit[0]))) break;
     const dir = dirs[0];
     S.b = L || new THREE.Vector3(S.a.x + dir.x * D * C.step, S.a.y, S.a.z + dir.z * D * C.step);
+    S.arc = (L && L.arc) || C.arcs[0];
+    // It leans only as far as it is clear (its top end, along the flip's way).
+    const r = C.radius * C.pathBall;
+    const support = S.a.y + 0.05;
+    for (let k = 1; k <= C.pathSamples; k++) {
+      const ue = (k / C.pathSamples) * reach;
+      if (ballBlocked(flyEnd(S.a, S.b, ue, _pp), r, support)) {
+        reach = Math.max(0.05, ue - reach / C.pathSamples);
+        break;
+      }
+    }
     S.mode = "tip";
     S.t = 0;
     S.tipTo = reach * (C.tipSec / (C.tipSec + C.settleSec));
