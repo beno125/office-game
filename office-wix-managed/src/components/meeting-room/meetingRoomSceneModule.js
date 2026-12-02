@@ -33,6 +33,7 @@ import { createCameraDrag } from "../game/cameraDrag.js";
 import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
+import { createCarSuspension } from "../game/carSuspension.js";
 
 /**
  * Dev-only perf tooling (both false in production builds):
@@ -12480,6 +12481,16 @@ function updateLoadedCarSound(sound, dt) {
   const turn = playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, !driving) : 0;
   sound.updateSqueal(turn);
   updateLoadedCarSkidMarks(dt, turn); // … and their marks
+  updateLoadedCarSuspension(dt); // the body on its springs
+}
+/** The loaded car's body on its springs over its wheels (game/carSuspension.js), set up once its wheels are in. */
+function updateLoadedCarSuspension(dt) {
+  const u = car.userData;
+  if (u.suspension === undefined) {
+    if (!wheelFL) return;
+    u.suspension = createCarSuspension({ THREE, root: car }) || false;
+  }
+  if (u.suspension) u.suspension.update(dt);
 }
 /** The player's car's sounds, and the rival cars' (the same sounds, quieter: RIVAL_CAR_SOUND). */
 function updateMeetingRoomCarSound(dt) {

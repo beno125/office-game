@@ -28,6 +28,7 @@ import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWei
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
+import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
 
@@ -14787,6 +14788,13 @@ diffuseColor.a = 1.0;
         }
         _officeSkid.update(dt, _skidWheels, turn);
       }
+      /** The car's body on its springs over the wheels (game/carSuspension.js), set up once the car is in. */
+      let _officeSuspension = null;
+      function updateOfficeSuspension(dt) {
+        if (!car || !wheelFL) return;
+        if (_officeSuspension === null) _officeSuspension = createCarSuspension({ THREE, root: car }) || false;
+        if (_officeSuspension) _officeSuspension.update(dt);
+      }
       const _officeSparkLast = {};
       /** A hit on `what` at (x, z), off its surface (nx, nz, toward the car), at `hitSpeed` (units/s, before the stop). */
       function officeCarHitSparks(what, x, z, nx, nz, hitSpeed) {
@@ -18503,6 +18511,7 @@ diffuseColor.a = 1.0;
           const _turnNow = officeIntro.state === "done" ? officeCarTurnAmount() : 0;
           _officeEngine.updateSqueal(_turnNow); // tyre squeals on sharp turns
           updateOfficeSkidMarks(Math.min(rawDt, 0.1) * simTimeScale, _turnNow); // … and their black marks on the desk
+          updateOfficeSuspension(Math.min(rawDt, 0.1) * simTimeScale); // the body on its springs (game/carSuspension.js)
           _officeEngine.updateRoll(officeBottleRollAmount()); // the bottle rolling on the desk
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(

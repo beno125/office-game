@@ -44,6 +44,7 @@ import { createKitchenNapkins } from "./kitchenNapkins.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
+import { createCarSuspension } from "../game/carSuspension.js";
 import {
   CAR_MASS,
   CAR_BUMP_SLIDE_DECAY,
@@ -607,6 +608,16 @@ export function isKitchenSceneReady() {
         }
       }
 
+      /** A car's body on its springs over its wheels (game/carSuspension.js), set up once its wheels are in. */
+      function kitchenCarSuspension(root, dt) {
+        const u = root.userData;
+        if (u.suspension === undefined) {
+          if (!root.getObjectByName("wheelFL")) return;
+          u.suspension = createCarSuspension({ THREE, root }) || false;
+        }
+        if (u.suspension) u.suspension.update(dt);
+      }
+
       /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
       const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
       function updateKitchenCarSound(rawDt) {
@@ -625,6 +636,7 @@ export function isKitchenSceneReady() {
         _kitchenEngine.updateSqueal(turn);
         const simDt = Math.min(rawDt, 0.1) * _kitchenTimeScale;
         kitchenCarSkidMarks(car, [wheelFL, wheelFR, wheelRL, wheelRR], simDt, turn, !inAir); // … and their marks
+        kitchenCarSuspension(car, simDt); // the body on its springs
         // the rival cars: the same sounds, quieter (RIVAL_CAR_SOUND)
         for (const rc of _raceCars) {
           if (rc.isPlayer) continue;
@@ -639,6 +651,7 @@ export function isKitchenSceneReady() {
           const rcTurn = playing ? tireSquealTurn(st.steerAngle / MAX_STEER_RAD, share, st.velY !== 0) : 0;
           rc.sound.updateSqueal(rcTurn);
           kitchenCarSkidMarks(rc.root, rc.wheels, simDt, rcTurn, st.velY === 0);
+          kitchenCarSuspension(rc.root, simDt);
         }
       }
 
