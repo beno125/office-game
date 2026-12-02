@@ -7762,12 +7762,18 @@ let _officeSceneAnimationFrame = 0;
         // Walls around the floor's edges (the window wall behind the desk had none: a knocked prop falling there,
         // the gumball machine, went past the floor's edge, under it, and stuck there shaking, its gums clicking).
         const W = OFFICE_FLOOR_WALLS;
-        const wallBody = new CANNON.Body({
-          type: CANNON.Body.STATIC,
-          material: floorPhysMaterial,
-          collisionFilterGroup: 1,
-          collisionFilterMask: -1,
-        });
+        // Each wall its own body (not four shapes on one: that body's bounds were the whole room, so the slinky,
+        // which checks bodies' bounds, found every landing blocked and could never move out of the car's way).
+        const addWall = (half, at) => {
+          const wallBody = new CANNON.Body({
+            type: CANNON.Body.STATIC,
+            material: floorPhysMaterial,
+            collisionFilterGroup: 1,
+            collisionFilterMask: -1,
+          });
+          wallBody.addShape(new CANNON.Box(half), at);
+          physicsWorld.addBody(wallBody);
+        };
         const wy = floorTop + W.height / 2;
         const hx = size.x / 2;
         const hz = size.z / 2;
@@ -7780,11 +7786,10 @@ let _officeSceneAnimationFrame = 0;
           const gb = new THREE.Box3().setFromObject(node);
           if (gb.max.z < center.z && gb.max.z > backZ) backZ = gb.max.z;
         });
-        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(hx + W.thickness, W.height / 2, t)), new CANNON.Vec3(center.x, wy, backZ - t));
-        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(hx + W.thickness, W.height / 2, t)), new CANNON.Vec3(center.x, wy, bb.max.z + t));
-        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(t, W.height / 2, hz)), new CANNON.Vec3(bb.min.x - t, wy, center.z));
-        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(t, W.height / 2, hz)), new CANNON.Vec3(bb.max.x + t, wy, center.z));
-        physicsWorld.addBody(wallBody);
+        addWall(new CANNON.Vec3(hx + W.thickness, W.height / 2, t), new CANNON.Vec3(center.x, wy, backZ - t));
+        addWall(new CANNON.Vec3(hx + W.thickness, W.height / 2, t), new CANNON.Vec3(center.x, wy, bb.max.z + t));
+        addWall(new CANNON.Vec3(t, W.height / 2, hz), new CANNON.Vec3(bb.min.x - t, wy, center.z));
+        addWall(new CANNON.Vec3(t, W.height / 2, hz), new CANNON.Vec3(bb.max.x + t, wy, center.z));
       }
 
       /**
@@ -9131,6 +9136,44 @@ let _officeSceneAnimationFrame = 0;
           ab.aabbNeedsUpdate = true;
           if (arch.count) wakeAroundSlinkyBody(ab);
         }
+      }
+      /** The docking station's power light: a thin white ring on its front face, at the right, halfway up (a device that is on). */
+      const DOCK_POWER_LIGHT = {
+        radius: 0.07, // the ring's radius (world units; the dock's front is ~0.49 high)
+        tube: 0.011, // its thickness (thin: ~1/6 of its radius)
+        fromRight: 0.32, // its centre this far in from the front's right end
+        out: 0.004, // this far out from the face (no z-fighting)
+        color: 0xffffff,
+        bloomWeight: 0.8, // a soft glow round it (0..1, thresholdBloom.js weight)
+      };
+      function addDockPowerLight(model) {
+        const dock = model.getObjectByName("dockingStation");
+        if (!dock || !dock.geometry) return;
+        dock.updateMatrixWorld(true);
+        // The front face: the dock's vertices nearest the front (+z, toward the room).
+        const pos = dock.geometry.attributes.position;
+        const v = new THREE.Vector3();
+        let front = -Infinity;
+        for (let i = 0; i < pos.count; i++) front = Math.max(front, v.fromBufferAttribute(pos, i).applyMatrix4(dock.matrixWorld).z);
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(dock.matrixWorld);
+          if (v.z < front - 0.02) continue;
+          maxX = Math.max(maxX, v.x);
+          minY = Math.min(minY, v.y);
+          maxY = Math.max(maxY, v.y);
+        }
+        const L = DOCK_POWER_LIGHT;
+        const mat = new THREE.MeshBasicMaterial({ color: L.color, toneMapped: false });
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(L.radius, L.tube, 10, 40), mat); // faces +z: the room
+        ring.name = "dockPowerLight";
+        ring.position.set(maxX - L.fromRight, (minY + maxY) / 2, front + L.out);
+        ring.castShadow = false;
+        ring.receiveShadow = false;
+        setBloomWeight(mat, L.bloomWeight);
+        scene.add(ring);
       }
       function setupOfficeSlinky(model) {
         removeOfficeSlinkyBodies();
@@ -16379,6 +16422,11 @@ diffuseColor.a = 1.0;
           } catch (e) {
             console.warn("Slinky setup failed:", e);
           }
+          try {
+            addDockPowerLight(model);
+          } catch (e) {
+            console.warn("Dock power light setup failed:", e);
+          }
           if (_propMeshes["mainScreensPin"]) _propMeshes["mainScreensPin"].visible = true;
           if (_propMeshes["mainScreensBase"]) _propMeshes["mainScreensBase"].visible = true;
           try {
@@ -17358,6 +17406,13 @@ diffuseColor.a = 1.0;
         }
         if (!carFalling) {
           const carR = Math.max(halfW, halfL) * storedCarScale;
+          // The car's own footprint (its width and length, turned to its heading) on the world's axes, for the box
+          // props (was carR both ways: the car as a square of its half length, so its sides reached past where
+          // they are, and a prop beside its path blocked it: the duck on the dock stopped it short of the dock)
+          const _ca = Math.abs(Math.cos(carState.angle));
+          const _sa = Math.abs(Math.sin(carState.angle));
+          const carRx = (_sa * halfL + _ca * halfW) * storedCarScale;
+          const carRz = (_ca * halfL + _sa * halfW) * storedCarScale;
           syncCarWheelWorldPositions();
           const propBodiesToBlock = [
             dockingStationPhysBody, plantVasePhysBody, macScreenFramePhysBody,
@@ -17446,11 +17501,11 @@ diffuseColor.a = 1.0;
                           car.position.z,
                           carR,
                         )
-                      : Math.abs(dx) < he.x + carR &&
-                        Math.abs(dz) < he.z + carR;
+                      : Math.abs(dx) < he.x + carRx &&
+                        Math.abs(dz) < he.z + carRz;
                   if (!overlapsXZ) continue;
-                  const overlapX = he.x + carR - Math.abs(dx);
-                  const overlapZ = he.z + carR - Math.abs(dz);
+                  const overlapX = he.x + (pb === macBodyBasePhysBody ? carR : carRx) - Math.abs(dx);
+                  const overlapZ = he.z + (pb === macBodyBasePhysBody ? carR : carRz) - Math.abs(dz);
                   if (overlapX <= 0 && pb !== macBodyBasePhysBody) continue;
                   if (overlapZ <= 0 && pb !== macBodyBasePhysBody) continue;
                   if (allowDriveOnto) continue;
