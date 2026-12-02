@@ -16,8 +16,10 @@
  * wobbles. Its stacks block the car (round colliders, in officeSceneModule.js); touching one is a hit.
  *
  * How hard the car hits decides the move: a soft hit only tips the top over part of the way and it falls
- * back; a hard one flips it over, further the harder. The first flip always goes the same way (`firstDir`:
- * onto the desk, not off its back edge); from then on it goes the way the car drives.
+ * back; a hard one flips it over, further the harder. The first flip always goes the same way (`firstDirs`:
+ * onto the desk, not off its back edge) and completes (all the rings run over, it stands as one stack again
+ * there); from then on it goes the way the car drives, and a flip completes only if the hit was hard enough
+ * (`completeAt`), else it stays an arch.
  *
  * Drawn as one InstancedMesh (one torus per ring, a rainbow colour per ring): one draw call, no lights,
  * nothing rebuilt; idle (no car near, no motion) it does nothing a frame.
@@ -62,6 +64,11 @@ export const OFFICE_SLINKY = {
   tipReach: [0.22, 0.72],
   /** A flip: how far it lands (× the ring's diameter) from a just-hard-enough hit to one at top speed. */
   stepByHit: [1.3, 2.0],
+  /** From the second flip: a hit this hard (share of top speed) or more completes it; softer ones leave an arch. (The first always completes.) */
+  completeAt: 0.7,
+  /** Completing: the rest of the rings run over through the arch, then its tail lifts and goes over (seconds; the run's share). */
+  completeSec: 0.75,
+  completeRunShare: 0.4,
   /** A walk: stacks closer than this (× diameter) along the car's way count as side by side; it walks from the one hit. */
   sideHitShare: 0.5,
   /** Faster hits flip faster (up to this × at the car's top speed). */
@@ -122,7 +129,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   const S = {
     a: at(C.position[0], C.position[1]), // the stack the rings start on (its base)
     b: null, // the other stack's base (once landed)
-    mode: "stack", // "stack" | "tip" | "flip" | "gather" | "arch"
+    mode: "stack", // "stack" | "tip" | "flip" | "complete" | "gather" | "arch"
     t: 0, // the move's time (0..1 over tip + settle)
     speed: 1,
     wobT: 99, // since the last landing (the wobble)
@@ -134,6 +141,8 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     tipTo: 0, // a tip: the move time it reaches before falling back
     tipBack: false,
     flipped: false, // a full flip has happened (then it goes the car's way)
+    complete: false, // this flip goes on to complete (one stack at the landing)
+    c: 0, // completing: 0..1
   };
 
   /** The shape at move time t (0..1: tip, then settle), from stack base A toward landing base L. */
@@ -173,6 +182,43 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     return out;
   }
 
+  /** Completing at c (0..1), from A to the landed B: the rings run over, then the tail goes up and over onto B. */
+  const _start = new THREE.Vector3();
+  const _startDir = new THREE.Vector3();
+  function completeShape(c, A, B, out) {
+    const nArchEnd = Math.round(N * C.archShare);
+    const nSide = (N - nArchEnd) / 2;
+    const flat = new THREE.Vector3(B.x - A.x, 0, B.z - A.z);
+    const len = flat.length() || 1;
+    flat.divideScalar(len);
+    out.len = len;
+    out.end.copy(B);
+    out.endDir.set(0, -1, 0);
+    out.landed = true;
+    const run = C.completeRunShare;
+    if (c < run) {
+      // A empties into B through the arch.
+      const v = _ease(c / run);
+      out.nA = nSide * (1 - v);
+      out.nB = N - nArchEnd - out.nA;
+      out.start = null;
+      return out;
+    }
+    // The tail: up off A's base, over, down onto B's top (the arch's rings going into B as it shortens).
+    const u = (c - run) / (1 - run);
+    const ue = u * u * (3 - 2 * u) * 0.35 + u * u * 0.65; // slow lift, quicker fall
+    const nArch = nArchEnd * (1 - ue);
+    out.nA = 0;
+    out.nB = N - nArch;
+    const topB = B.y + out.nB * C.pitch;
+    _start.set(A.x + (B.x - A.x) * ue, A.y + (topB - A.y) * ue + Math.sin(Math.PI * ue) * len * 0.6, A.z + (B.z - A.z) * ue);
+    const ang = Math.PI * Math.min(1, ue);
+    _startDir.copy(up).multiplyScalar(Math.cos(ang)).addScaledVector(flat, Math.sin(ang));
+    out.start = _start;
+    out.startDir = _startDir;
+    return out;
+  }
+
   // ---- placing the rings along the shape ----
   const _m = new THREE.Matrix4();
   const _q = new THREE.Quaternion();
@@ -181,7 +227,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   const _z = new THREE.Vector3(0, 0, 1);
   const _tan = new THREE.Vector3();
   const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
-  const _cfg = { nA: N, nB: 0, end: new THREE.Vector3(), endDir: new THREE.Vector3(), len: 1 };
+  const _cfg = { nA: N, nB: 0, end: new THREE.Vector3(), endDir: new THREE.Vector3(), len: 1, start: null, startDir: null };
   function setRing(i, pos, tangent) {
     _q.setFromUnitVectors(_z, tangent);
     _m.compose(pos, _q, _s);
@@ -198,13 +244,16 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     let i = 0;
     for (; i < iA; i++) setRing(i, _p.set(A.x, A.y + (i + 0.5) * C.pitch, A.z), up);
     if (nArch > 0) {
-      const topA = new THREE.Vector3(A.x, A.y + iA * C.pitch, A.z);
+      // The arch leaves A's top going up (completing: its tail, wherever it has got to, in its own direction).
+      const topA = cfg.start ? cfg.start.clone() : new THREE.Vector3(A.x, A.y + iA * C.pitch, A.z);
+      const startTan = cfg.start ? cfg.startDir : up;
       const endP = cfg.end.clone();
       const endTan = cfg.endDir; // the coil's direction arriving at the end
       if (cfg.landed) endP.y += iB * C.pitch;
-      const h = Math.max(D * 0.4, cfg.len * C.archHeight) * (1 + wob);
+      let h = Math.max(D * 0.4, cfg.len * C.archHeight) * (1 + wob);
+      if (cfg.start) h = Math.min(h, topA.distanceTo(endP) * 0.6); // a short arch (the tail near the end): no loop
       curve.v0.copy(topA);
-      curve.v1.copy(topA).addScaledVector(up, h);
+      curve.v1.copy(topA).addScaledVector(startTan, h);
       curve.v2.copy(endP).addScaledVector(endTan, -h);
       curve.v3.copy(endP);
       if (swayDir) {
@@ -260,7 +309,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     }
     return null;
   }
-  function startFlip(dirs, speed, prefer) {
+  function startFlip(dirs, speed, prefer, complete) {
     let L = null;
     for (const d of dirs) if ((L = landingFor(S.a, d, prefer))) break;
     if (!L) {
@@ -273,6 +322,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     S.mode = "flip";
     S.t = 0;
     S.speed = speed;
+    S.complete = complete || !S.flipped; // the first flip always completes
     S.flipped = true;
   }
   // A soft hit: the top goes part of the way over (toward where a flip would land), then falls back.
@@ -295,7 +345,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     const over = full ? (hard - C.fullFlipAt) / Math.max(0.01, 1 - C.fullFlipAt) : hard / C.fullFlipAt; // 0..1 within its range
     if (S.mode === "stack") {
       const way = S.flipped ? [dir] : _firsts;
-      if (full) startFlip(way, speed, C.stepByHit[0] + (C.stepByHit[1] - C.stepByHit[0]) * over);
+      if (full) startFlip(way, speed, C.stepByHit[0] + (C.stepByHit[1] - C.stepByHit[0]) * over, hard >= C.completeAt);
       else startTip(way, speed, C.tipReach[0] + (C.tipReach[1] - C.tipReach[0]) * over);
     } else if (S.mode === "arch" && !full) {
       // Too soft to walk it: the arch only bounces.
@@ -316,7 +366,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       S.mode = "gather";
       S.t = 1;
       S.speed = speed;
-      S.next = { dir: dir.clone(), speed, prefer: C.stepByHit[0] + (C.stepByHit[1] - C.stepByHit[0]) * over };
+      S.next = { dir: dir.clone(), speed, prefer: C.stepByHit[0] + (C.stepByHit[1] - C.stepByHit[0]) * over, complete: hard >= C.completeAt };
     }
   }
 
@@ -357,8 +407,8 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       o.r = r;
       _blockOut.push(o);
     };
-    put(0, S.a, S.mode === "stack" || S.mode === "tip" ? N : Math.max(0, _cfg.nA));
-    if (S.b && (S.mode === "arch" || S.mode === "gather" || (S.mode === "flip" && _cfg.landed))) put(1, S.b, Math.max(0, _cfg.nB));
+    if (S.mode !== "complete" || _cfg.nA >= 1) put(0, S.a, S.mode === "stack" || S.mode === "tip" ? N : Math.max(0, _cfg.nA));
+    if (S.b && (S.mode === "arch" || S.mode === "gather" || S.mode === "complete" || (S.mode === "flip" && _cfg.landed))) put(1, S.b, Math.max(0, _cfg.nB));
     return _blockOut;
   }
 
@@ -367,16 +417,32 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   function update(dt) {
     if (!(dt > 0)) return;
     if (S.cool > 0) S.cool -= dt;
-    const busy = S.mode === "flip" || S.mode === "gather" || S.mode === "tip" || S.wobT < 4;
+    const busy = S.mode === "flip" || S.mode === "complete" || S.mode === "gather" || S.mode === "tip" || S.wobT < 4;
     if (!busy && !S.dirty) return;
     S.dirty = false;
     const total = C.tipSec + C.settleSec;
     if (S.mode === "flip") {
       S.t = Math.min(1, S.t + (dt * S.speed) / total);
       if (S.t >= 1) {
-        S.mode = "arch";
+        if (S.complete) {
+          S.mode = "complete";
+          S.c = 0;
+        } else {
+          S.mode = "arch";
+          S.wobT = 0;
+          S.wobAmp = 1;
+        }
+      }
+    } else if (S.mode === "complete") {
+      S.c = Math.min(1, S.c + (dt * S.speed) / C.completeSec);
+      if (S.c >= 1) {
+        // One stack at the landing: it becomes stack A (its rings counted from the other end now).
+        S.a = S.b;
+        S.b = null;
+        S.swapped = !S.swapped;
+        S.mode = "stack";
         S.wobT = 0;
-        S.wobAmp = 1;
+        S.wobAmp = 0.5; // it settles with a shake
       }
     } else if (S.mode === "tip") {
       if (!S.tipBack) {
@@ -398,7 +464,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
         S.b = null;
         const nx = S.next;
         S.next = null;
-        if (nx) startFlip([nx.dir], nx.speed, nx.prefer);
+        if (nx) startFlip([nx.dir], nx.speed, nx.prefer, nx.complete);
       }
     }
     S.wobT += dt;
@@ -421,6 +487,12 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       }
       return;
     }
+    if (S.mode === "complete") {
+      completeShape(S.c, S.a, S.b, _cfg);
+      layout(S.a, _cfg, 0, null);
+      return;
+    }
+    _cfg.start = null;
     shapeAt(S.t, S.a, S.b, _cfg);
     const tipShare = C.tipSec / total;
     _cfg.landed = S.t >= tipShare;
