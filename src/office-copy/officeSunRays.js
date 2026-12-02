@@ -1,13 +1,18 @@
 /**
  * Sun rays through the window blinds, for the office intro's bright shots: soft shafts of light that come in through
  * the gaps between the slats and slant down into the room (toward the camera), ending where they meet the desk, a
- * prop or the floor. As the blinds close the gaps narrow, the shafts thin with them and are cut off when the slats
- * meet. Additive and faint, so the bright room looks as it did; hidden (not drawn) whenever its strength is 0.
+ * prop or the floor. As the blinds close the gaps narrow, the shafts (at the same angle: the sun's) thin with them and
+ * are cut off when the slats meet. Additive and faint, so the bright room looks as it did; hidden (not drawn) whenever
+ * its strength is 0.
  *
  * Each shaft is one quad on its axis (from its gap along the sun's direction), turned about that axis to face the
- * camera (in the vertex shader), soft across its width and faded in at the window and out toward its end.
+ * camera (in the vertex shader), soft across its width and faded in at the window and out, gradually, toward its end.
+ * What makes a shaft visible is the dust in the air it lights: a slowly drifting 3D dust field, sampled where the
+ * camera looks through the shaft, so as the camera moves it sees the shafts through more or less dust and they come
+ * and go along their length; and dust scatters sunlight mostly onward (forward scattering), so a shaft is brighter
+ * looking toward the sun and fainter seen from the side or from behind.
  *
- * createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn }) → { mesh, update(dt, strength, open, tilt), dispose() }
+ * createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn }) → { mesh, update(dt, strength, open), dispose() }
  *   windows: [{ minX, maxX, z }] the glass panels (z: the room side of the glass)
  *   gapYs: the heights of the gaps' centres between the slats (when open)
  *   hitTargets: the meshes a shaft can end on (desk, props, floor)
@@ -20,20 +25,26 @@ export const OFFICE_SUN_RAYS = {
   count: 80, // shafts
   heading: [-0.45, 1], // the shafts' way across the floor (x / z: into the room, slanting to the left)
   dipDeg: 14, // how steeply they go down (° below level) through the open slats, which lie level: along the slats
-  // (the slats, 2 deep with gaps of 0.9, let through nothing steeper than ~24°; was 39°, steeper than the slats)
-  followTilt: 1, // as the blinds close the shafts tilt down with the slats (× the slats' tilt)
+  // (the slats, 2 deep with gaps of 0.9, let through nothing steeper than ~24°; was 39°, steeper than the slats);
+  // the same as the blinds close (the sun's: they only thin and are cut; was: tilting down with the slats)
   fromY: [7, 24], // the gaps the shafts start at (heights; level shafts from higher pass over the shots)
   x: [-24, 30], // across the windows (only where there is glass)
   landShare: 0.45, // this share of the shafts are aimed to land on the desk (the rest start anywhere on the glass)
   tries: 12, // attempts for each shaft to find a landing whose way back reaches the glass at a gap
-  width: [0.8, 3.2], // a shaft's width (narrow ones more often)
+  width: [1.2, 4.2], // a shaft's width (narrow ones more often; was [0.8, 3.2]: wider, with a softer edge)
   maxLen: 46, // a shaft's longest (when nothing is in its way)
-  opacity: [0.045, 0.14], // each shaft's strength (faint: they add up where they cross; was [0.085, 0.26])
+  opacity: [0.075, 0.24], // each shaft's peak (where the dust is thickest; softer and dust-broken, so fainter overall; was [0.045, 0.14])
   color: [1.0, 0.93, 0.78], // warm sunlight
-  fadeIn: 0.06, // share of its length it fades in over at the window
-  fadeOut: 0.45, // share of its length (at the end) it fades out over
-  shimmer: 0.18, // the shafts' slow flicker (share of their strength) …
-  shimmerHz: 0.35, // … and how fast
+  fadeIn: 0.1, // share of its length it fades in over at the window (was 0.06)
+  fadeOut: 0.75, // share of its length (at the end) it fades out over, gradually (was 0.45: its far end showed)
+  soft: 1.8, // its profile across: the higher, the narrower its bright core (was 3: sharper)
+  dustScale: 0.3, // the dust's clumps (per unit: ~3 units across)
+  dustDrift: [0.12, 0.05, -0.08], // its slow drift (units / s)
+  dustMin: 0.2, // a shaft's strength where there is the least dust (share of its full)
+  dustContrast: 1.6, // how unevenly the dust is spread (higher: clearer gaps in it)
+  scatter: 0.35, // forward scattering (0: the same from every side; Henyey-Greenstein g)
+  scatterRef: 0.8, // … normalised to its strength at this cosine (the shots' usual: looking roughly toward the sun)
+  scatterMax: 1.5, // … at most this × that
   seed: 7, // the shafts' layout (the same every time)
 };
 
@@ -94,14 +105,14 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
         x: at.x, y: at.y, z: at.z, len,
         width: S.width[0] + (S.width[1] - S.width[0]) * k * k, // narrow ones more often
         opacity: S.opacity[0] + (S.opacity[1] - S.opacity[0]) * rand(),
-        phase: rand() * Math.PI * 2,
+        spare: rand(), // (keeps the layout as it was)
       });
     }
   }
 
   const n = shafts.length;
   const start = new Float32Array(n * 4 * 3);
-  const param = new Float32Array(n * 4 * 4); // len, width, opacity, phase
+  const param = new Float32Array(n * 4 * 4); // len, width, opacity, (spare)
   const uv = new Float32Array(n * 4 * 2);
   const position = new Float32Array(n * 4 * 3); // unused by the shader (bounds only)
   const index = new Uint32Array(n * 6);
@@ -109,7 +120,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
     for (let c = 0; c < 4; c++) {
       const v = i * 4 + c;
       start.set([s.x, s.y, s.z], v * 3);
-      param.set([s.len, s.width, s.opacity, s.phase], v * 4);
+      param.set([s.len, s.width, s.opacity, 0], v * 4);
       const across = c & 1;
       const along = c >> 1;
       uv.set([across, along], v * 2);
@@ -135,16 +146,23 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
       uColor: { value: new THREE.Color(...S.color) },
       uFadeIn: { value: S.fadeIn },
       uFadeOut: { value: S.fadeOut },
-      uShimmer: { value: S.shimmer },
-      uShimmerW: { value: 2 * Math.PI * S.shimmerHz },
+      uSoft: { value: S.soft },
+      uDustScale: { value: S.dustScale },
+      uDustDrift: { value: new THREE.Vector3(...S.dustDrift) },
+      uDustMin: { value: S.dustMin },
+      uDustContrast: { value: S.dustContrast },
+      uG: { value: S.scatter },
+      uScatterRef: { value: S.scatterRef },
+      uScatterMax: { value: S.scatterMax },
     },
     vertexShader: `
       attribute vec3 aStart;
       attribute vec4 aParam;
       uniform vec3 uDir;
-      uniform float uOpen, uTime, uShimmer, uShimmerW;
+      uniform float uOpen;
       varying vec2 vUv;
       varying float vA;
+      varying vec3 vW;
       void main() {
         vUv = uv;
         vec3 p = aStart + uDir * aParam.x * uv.y;
@@ -154,19 +172,47 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
         float sl = length(side);
         side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
         p += side * (uv.x - 0.5) * aParam.y * uOpen; // thinner as the gaps close
-        vA = aParam.z * (1.0 - uShimmer * (0.5 + 0.5 * sin(uTime * uShimmerW + aParam.w)));
+        vA = aParam.z;
+        vW = p;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: `
-      uniform vec3 uColor;
-      uniform float uStrength, uOpen, uFadeIn, uFadeOut;
+      uniform vec3 uColor, uDir, uDustDrift;
+      uniform float uStrength, uOpen, uFadeIn, uFadeOut, uSoft, uTime;
+      uniform float uDustScale, uDustMin, uDustContrast, uG, uScatterRef, uScatterMax;
       varying vec2 vUv;
       varying float vA;
+      varying vec3 vW;
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float noise(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+      float hg(float c) {
+        float g2 = uG * uG;
+        return (1.0 - g2) / pow(1.0 + g2 - 2.0 * uG * c, 1.5);
+      }
       void main() {
         float x = (vUv.x - 0.5) * 2.0;
-        float across = exp(-x * x * 3.0) * (1.0 - x * x); // soft to its edges
-        float along = smoothstep(0.0, uFadeIn, vUv.y) * (1.0 - smoothstep(1.0 - uFadeOut, 1.0, vUv.y));
-        float a = vA * across * along * uStrength * smoothstep(0.0, 0.35, uOpen);
+        float across = exp(-x * x * uSoft) * (1.0 - x * x); // soft to its edges
+        float e = 1.0 - smoothstep(1.0 - uFadeOut, 1.0, vUv.y);
+        float along = smoothstep(0.0, uFadeIn, vUv.y) * e * e; // a long, gradual fade to its far end
+        // the dust the camera looks through here (drifting), two octaves
+        vec3 q = vW * uDustScale - uDustDrift * uDustScale * uTime;
+        float dust = 0.65 * noise(q) + 0.35 * noise(q * 2.3 + 7.1);
+        dust = clamp((dust - 0.5) * uDustContrast + 0.5, 0.0, 1.0);
+        float d = mix(uDustMin, 1.0, dust);
+        // forward scattering: brighter looking toward the sun
+        float c = dot(uDir, normalize(cameraPosition - vW));
+        float ph = min(hg(c) / hg(uScatterRef), uScatterMax);
+        float a = vA * across * along * d * ph * uStrength * smoothstep(0.0, 0.35, uOpen);
         gl_FragColor = vec4(uColor * a, 1.0);
       }`,
     transparent: true,
@@ -184,9 +230,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
   mesh.receiveShadow = false;
   scene.add(mesh);
 
-  /** tilt: the slats' tilt (radians, down toward the room); the shafts follow it. */
-  function update(dt, strength, open, tilt = 0) {
-    setDip(S.dipDeg + ((tilt * 180) / Math.PI) * S.followTilt);
+  function update(dt, strength, open) {
     mat.uniforms.uTime.value += Math.max(0, dt);
     mat.uniforms.uStrength.value = strength;
     mat.uniforms.uOpen.value = Math.max(0, Math.min(1, open));

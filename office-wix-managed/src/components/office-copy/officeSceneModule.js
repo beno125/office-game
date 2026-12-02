@@ -11806,7 +11806,7 @@ let _officeSceneAnimationFrame = 0;
       function updateOfficeIntroSunRays(dt) {
         if (!_officeSunRays) return;
         const on = officeIntro.state === "playing" && officeIntro.t < officeIntro.shotStart("musaHand");
-        _officeSunRays.update(dt, on ? 1 : 0, sunRayGapOpen(), (1 - lightBlend) * WINDOW_TRIS_DARK_ROTATION_X);
+        _officeSunRays.update(dt, on ? 1 : 0, sunRayGapOpen());
       }
       function buildWindowTrisInstanced() {
         const n = windowTrisMeshes.length;
