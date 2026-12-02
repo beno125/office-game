@@ -13,7 +13,11 @@
  * curve). A flip moves the free end along an arc, then shares the rings between the stacks; the wobble is
  * a damped spring on the arch's height and side sway. The landing spot takes the surface's height there
  * (the dock, the desk); a spot blocked by something tall (the duck) brings it in closer, or the spring only
- * wobbles. It doesn't push the car back (a toy this light wouldn't).
+ * wobbles. Its stacks block the car (round colliders, in officeSceneModule.js); touching one is a hit.
+ *
+ * How hard the car hits decides the move: a soft hit only tips the top over part of the way and it falls
+ * back; a hard one flips it over, further the harder. The first flip always goes the same way (`firstDir`:
+ * onto the desk, not off its back edge); from then on it goes the way the car drives.
  *
  * Drawn as one InstancedMesh (one torus per ring, a rainbow colour per ring): one draw call, no lights,
  * nothing rebuilt; idle (no car near, no motion) it does nothing a frame.
@@ -42,9 +46,24 @@ export const OFFICE_SLINKY = {
   archHeight: 0.55,
   /** The wobble after landing: start (share of the arch's height), frequency (Hz), fade (1 / s). */
   wobble: { amount: 0.22, sway: 0.12, freq: 2.6, fade: 2.2 },
-  /** A hit: the car within this of a stack (beyond the ring's radius) at at least this speed (units / s). */
-  hitReach: 1.0,
+  /** A hit: the car touching a stack at at least this speed (units / s). */
   hitMinSpeed: 1.2,
+  /** The stacks' colliders: the ring's radius plus this. */
+  blockPad: 0.04,
+  /** Until the first full flip, it goes one of these ways (x / z, the first that has a landing): straight along the
+   * dock away from the duck onto the desk, else toward the desk's front; never off the desk's back edge (the dock stands at it). */
+  firstDirs: [
+    [-1, 0],
+    [0, 1],
+  ],
+  /** A hit at this share of the car's top speed or more flips it over; a softer one only tips it (and it falls back). */
+  fullFlipAt: 0.4,
+  /** A tip: how far over it gets (share of the flip's arc) from the softest hit to one just short of a flip. */
+  tipReach: [0.22, 0.72],
+  /** A flip: how far it lands (× the ring's diameter) from a just-hard-enough hit to one at top speed. */
+  stepByHit: [1.3, 2.0],
+  /** A walk: stacks closer than this (× diameter) along the car's way count as side by side; it walks from the one hit. */
+  sideHitShare: 0.5,
   /** Faster hits flip faster (up to this × at the car's top speed). */
   hitSpeedUp: 1.6,
   cooldownSec: 0.25,
@@ -103,7 +122,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   const S = {
     a: at(C.position[0], C.position[1]), // the stack the rings start on (its base)
     b: null, // the other stack's base (once landed)
-    mode: "stack", // "stack" | "flip" | "gather" | "arch"
+    mode: "stack", // "stack" | "tip" | "flip" | "gather" | "arch"
     t: 0, // the move's time (0..1 over tip + settle)
     speed: 1,
     wobT: 99, // since the last landing (the wobble)
@@ -112,6 +131,9 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     dirty: true,
     next: null, // after a gather: the flip to do
     swapped: false, // the stacks' roles swapped (a walk): rings counted from the other end
+    tipTo: 0, // a tip: the move time it reaches before falling back
+    tipBack: false,
+    flipped: false, // a full flip has happened (then it goes the car's way)
   };
 
   /** The shape at move time t (0..1: tip, then settle), from stack base A toward landing base L. */
@@ -206,7 +228,9 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
 
   // ---- moves ----
   // The highest surface under the whole ring, or null when part of it has nothing under it or it straddles an edge.
+  const _avoid = { x: 0, z: 0, r: 0 }; // the car (no landing on it)
   function footprintY(x, z, maxY) {
+    if (Math.hypot(x - _avoid.x, z - _avoid.z) < _avoid.r + C.radius) return null;
     const r = C.radius * C.footReach;
     const need = N * C.pitch + C.headroom;
     let lo = Infinity;
@@ -222,10 +246,10 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     }
     return hi - lo > C.footSpread ? null : hi;
   }
-  function landingFor(base, dir) {
+  function landingFor(base, dir, prefer) {
     const ks = [];
-    for (let k = C.step; k >= 1.1; k -= 0.15) ks.push(k);
-    for (let k = C.step + 0.15; k <= C.maxStep; k += 0.15) ks.push(k);
+    for (let k = prefer; k >= 1.1; k -= 0.15) ks.push(k);
+    for (let k = prefer + 0.15; k <= C.maxStep; k += 0.15) ks.push(k);
     for (const k of ks) {
       const x = base.x + dir.x * D * k;
       const z = base.z + dir.z * D * k;
@@ -236,8 +260,9 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     }
     return null;
   }
-  function startFlip(dir, speed) {
-    const L = landingFor(S.a, dir);
+  function startFlip(dirs, speed, prefer) {
+    let L = null;
+    for (const d of dirs) if ((L = landingFor(S.a, d, prefer))) break;
     if (!L) {
       S.wobT = 0;
       S.wobAmp = 0.5; // blocked: only a shake
@@ -248,15 +273,40 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     S.mode = "flip";
     S.t = 0;
     S.speed = speed;
+    S.flipped = true;
   }
-  function onHit(dir, carSpeed, maxSpeed) {
-    const speed = 1 + (C.hitSpeedUp - 1) * Math.min(1, carSpeed / Math.max(0.01, maxSpeed));
-    if (S.mode === "stack") startFlip(dir, speed);
-    else if (S.mode === "arch") {
-      // Walk: gather onto the stack further along the car's way, then flip on from there.
+  // A soft hit: the top goes part of the way over (toward where a flip would land), then falls back.
+  function startTip(dirs, speed, reach) {
+    let L = null;
+    for (const d of dirs) if ((L = landingFor(S.a, d, C.stepByHit[0]))) break;
+    const dir = dirs[0];
+    S.b = L || new THREE.Vector3(S.a.x + dir.x * D * C.step, S.a.y, S.a.z + dir.z * D * C.step);
+    S.mode = "tip";
+    S.t = 0;
+    S.tipTo = reach * (C.tipSec / (C.tipSec + C.settleSec));
+    S.tipBack = false;
+    S.speed = speed;
+  }
+  const _firsts = C.firstDirs.map((d) => new THREE.Vector3(d[0], 0, d[1]).normalize());
+  function onHit(dir, carSpeed, maxSpeed, which) {
+    const hard = Math.min(1, carSpeed / Math.max(0.01, maxSpeed)); // 0..1: the car's speed, of its top speed
+    const speed = 1 + (C.hitSpeedUp - 1) * hard;
+    const full = hard >= C.fullFlipAt;
+    const over = full ? (hard - C.fullFlipAt) / Math.max(0.01, 1 - C.fullFlipAt) : hard / C.fullFlipAt; // 0..1 within its range
+    if (S.mode === "stack") {
+      const way = S.flipped ? [dir] : _firsts;
+      if (full) startFlip(way, speed, C.stepByHit[0] + (C.stepByHit[1] - C.stepByHit[0]) * over);
+      else startTip(way, speed, C.tipReach[0] + (C.tipReach[1] - C.tipReach[0]) * over);
+    } else if (S.mode === "arch" && !full) {
+      // Too soft to walk it: the arch only bounces.
+      S.wobT = 0;
+      S.wobAmp = 0.4 + 0.6 * over;
+    } else if (S.mode === "arch") {
+      // Walk: gather onto the stack further along the car's way (hit from the side: the one it hit), then flip on from there.
       const da = S.a.x * dir.x + S.a.z * dir.z;
       const db = S.b.x * dir.x + S.b.z * dir.z;
-      if (db < da) {
+      const ontoB = Math.abs(db - da) < D * C.sideHitShare ? which === 1 : db > da;
+      if (ontoB) {
         // The rings are already shared; swap which stack is "A" so the gather runs onto the front one.
         const t = S.a;
         S.a = S.b;
@@ -266,42 +316,58 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       S.mode = "gather";
       S.t = 1;
       S.speed = speed;
-      S.next = { dir: dir.clone(), speed };
+      S.next = { dir: dir.clone(), speed, prefer: C.stepByHit[0] + (C.stepByHit[1] - C.stepByHit[0]) * over };
     }
   }
 
-  // ---- per frame ----
-  const _carPrev = new THREE.Vector3();
-  let _hasPrev = false;
+  // ---- hits (from the car's collision with a stack) ----
   const _dir = new THREE.Vector3();
+  /**
+   * The car touched stack `which` (0: a, 1: b; from blockers()), driving along (dx, dz) at carSpeed (units / s);
+   * car: its centre and radius (x, z, r), kept clear of the landing.
+   */
+  function hit(dx, dz, carSpeed, carMaxSpeed, which = 0, car = null) {
+    if (S.cool > 0 || carSpeed < C.hitMinSpeed || !(S.mode === "stack" || S.mode === "arch")) return;
+    if (car) {
+      _avoid.x = car.x;
+      _avoid.z = car.z;
+      _avoid.r = car.r;
+    } else _avoid.r = -Infinity;
+    _dir.set(dx, 0, dz);
+    if (_dir.lengthSq() < 1e-6) return;
+    onHit(_dir.normalize(), carSpeed, carMaxSpeed, which);
+    S.cool = C.cooldownSec;
+  }
+  /** The stacks' colliders now: centre, base y, top y, radius, which stack. */
+  const _blockers = [
+    { x: 0, z: 0, y: 0, top: 0, r: 0, which: 0 },
+    { x: 0, z: 0, y: 0, top: 0, r: 0, which: 1 },
+  ];
+  const _blockOut = [];
+  function blockers() {
+    _blockOut.length = 0;
+    const r = C.radius + C.tube + C.blockPad;
+    const minTop = 5 * C.pitch; // a stack with only a few rings still blocks like a low ring
+    const put = (k, B, n) => {
+      const o = _blockers[k];
+      o.x = B.x;
+      o.z = B.z;
+      o.y = B.y;
+      o.top = B.y + Math.max(minTop, n * C.pitch);
+      o.r = r;
+      _blockOut.push(o);
+    };
+    put(0, S.a, S.mode === "stack" || S.mode === "tip" ? N : Math.max(0, _cfg.nA));
+    if (S.b && (S.mode === "arch" || S.mode === "gather" || (S.mode === "flip" && _cfg.landed))) put(1, S.b, Math.max(0, _cfg.nB));
+    return _blockOut;
+  }
+
+  // ---- per frame ----
   const _sway = new THREE.Vector3();
-  function update(dt, car, carMaxSpeed) {
+  function update(dt) {
     if (!(dt > 0)) return;
     if (S.cool > 0) S.cool -= dt;
-    // The car: its speed from its own movement.
-    let carSpeed = 0;
-    if (car) {
-      if (_hasPrev) {
-        _dir.set(car.position.x - _carPrev.x, 0, car.position.z - _carPrev.z);
-        carSpeed = _dir.length() / dt;
-      }
-      _carPrev.copy(car.position);
-      _hasPrev = true;
-    }
-    // A hit (idle or resting arch): the car close enough, fast enough, at the spring's height.
-    if (car && S.cool <= 0 && (S.mode === "stack" || S.mode === "arch") && carSpeed > C.hitMinSpeed) {
-      const reach = C.radius + C.hitReach;
-      const near = (B) =>
-        B &&
-        Math.hypot(car.position.x - B.x, car.position.z - B.z) < reach &&
-        car.position.y - B.y < 1.6 &&
-        car.position.y - B.y > -0.8;
-      if (near(S.a) || (S.mode === "arch" && near(S.b))) {
-        onHit(_dir.normalize(), carSpeed, carMaxSpeed);
-        S.cool = C.cooldownSec;
-      }
-    }
-    const busy = S.mode === "flip" || S.mode === "gather" || S.wobT < 4;
+    const busy = S.mode === "flip" || S.mode === "gather" || S.mode === "tip" || S.wobT < 4;
     if (!busy && !S.dirty) return;
     S.dirty = false;
     const total = C.tipSec + C.settleSec;
@@ -312,6 +378,19 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
         S.wobT = 0;
         S.wobAmp = 1;
       }
+    } else if (S.mode === "tip") {
+      if (!S.tipBack) {
+        S.t = Math.min(S.tipTo, S.t + (dt * S.speed) / total);
+        if (S.t >= S.tipTo) S.tipBack = true;
+      } else {
+        S.t = Math.max(0, S.t - (dt * 1.4) / total); // falls back (a little quicker: gravity)
+        if (S.t <= 0) {
+          S.mode = "stack";
+          S.b = null;
+          S.wobT = 0;
+          S.wobAmp = 0.6; // it lands back with a shake
+        }
+      }
     } else if (S.mode === "gather") {
       S.t = Math.max(0, S.t - (dt * S.speed * 1.3) / total);
       if (S.t <= 0) {
@@ -319,7 +398,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
         S.b = null;
         const nx = S.next;
         S.next = null;
-        if (nx) startFlip(nx.dir, nx.speed);
+        if (nx) startFlip([nx.dir], nx.speed, nx.prefer);
       }
     }
     S.wobT += dt;
@@ -346,18 +425,18 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     const tipShare = C.tipSec / total;
     _cfg.landed = S.t >= tipShare;
     // The wobble (resting arch): its height bounces, its top sways sideways.
-    const wob = S.mode === "arch" ? fade * W.amount * osc : 0;
+    const wob = S.mode === "arch" ? fade * W.amount * osc : 0; // (a tip: no wobble while it moves)
     _sway.set(-(S.b.z - S.a.z), 0, S.b.x - S.a.x).normalize();
     _cfg.sway = S.mode === "arch" ? fade * W.sway * D * Math.sin(S.wobT * W.freq * Math.PI * 1.3 + 0.7) : 0;
     layout(S.a, _cfg, wob, _sway);
   }
 
-  update(1 / 60, null, 1); // first layout
+  update(1 / 60); // first layout
 
   function dispose() {
     mesh.removeFromParent();
     geo.dispose();
     mat.dispose();
   }
-  return { mesh, update, dispose, state: S };
+  return { mesh, update, hit, blockers, dispose, state: S };
 }
