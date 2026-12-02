@@ -39,6 +39,8 @@ export const OFFICE_SLINKY = {
   colors: ["#ec3048", "#f5762a", "#f8cf36", "#9fd33b", "#35c99a", "#5cd3d2", "#f0507a"],
   cycles: 2,
   roughness: 0.32,
+  /** Self-light in each ring's own colour (× its colour): bright plastic even on the dim desk, the colours unchanged. */
+  selfLit: 0.35,
   /** A flip: how far the end lands (stack to stack, × the ring's diameter), and its shape. */
   step: 1.55,
   archShare: 0.34, // the share of the rings in the arch once landed (the rest split between the stacks)
@@ -108,6 +110,16 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   // ---- the rings ----
   const geo = new THREE.TorusGeometry(C.radius, C.tube, C.segments[1], C.segments[0]); // in its XY plane, axis +z
   const mat = new THREE.MeshStandardMaterial({ roughness: C.roughness, metalness: 0 });
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+      #ifdef USE_COLOR
+        totalEmissiveRadiance += vColor.rgb * ${C.selfLit.toFixed(3)};
+      #endif`,
+    );
+  };
+  mat.customProgramCacheKey = () => "officeSlinkySelfLit";
   const mesh = new THREE.InstancedMesh(geo, mat, N);
   mesh.name = "officeSlinky";
   mesh.castShadow = true;
