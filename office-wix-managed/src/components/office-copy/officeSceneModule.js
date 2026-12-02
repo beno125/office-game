@@ -5960,7 +5960,13 @@ let _officeSceneAnimationFrame = 0;
           w._canonMesh.getWorldPosition(_wheelSyncWorldPos[wi]);
         }
       }
-      function anyWheelOverlapsPropXZ(he, bx, bz) {
+      /**
+       * A car driving onto a low prop at an angle reaches it corner first (its front overhang, past the wheels): its
+       * wheels count as over the prop this far before they are (× the car's half length), so it climbs instead of
+       * being stopped there as by a wall (was: only a wheel already over it; head-on that came in time, at an angle not).
+       */
+      const CAR_DRIVE_ONTO_REACH = 0.7;
+      function anyWheelOverlapsPropXZ(he, bx, bz, extra = 0) {
         const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
         for (let wi = 0; wi < 4; wi++) {
           const w = wheels[wi];
@@ -5969,8 +5975,8 @@ let _officeSceneAnimationFrame = 0;
           const wx = _wheelSyncWorldPos[wi].x;
           const wz = _wheelSyncWorldPos[wi].z;
           if (
-            Math.abs(wx - bx) < he.x + wr &&
-            Math.abs(wz - bz) < he.z + wr
+            Math.abs(wx - bx) < he.x + wr + extra &&
+            Math.abs(wz - bz) < he.z + wr + extra
           ) {
             return true;
           }
@@ -17577,7 +17583,7 @@ diffuseColor.a = 1.0;
                   stepHeight > 0 &&
                   stepHeight <= pb._driveableStep &&
                   (pb === macBodyBasePhysBody ||
-                    anyWheelOverlapsPropXZ(he, bx, bz));
+                    anyWheelOverlapsPropXZ(he, bx, bz, CAR_DRIVE_ONTO_REACH * halfL * storedCarScale));
 
                 if (isCyl) {
                   const distXZ = Math.sqrt(dx * dx + dz * dz);
