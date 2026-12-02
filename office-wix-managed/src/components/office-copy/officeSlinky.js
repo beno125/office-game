@@ -16,7 +16,7 @@
  * wobbles. Its stacks block the car (round colliders, in officeSceneModule.js); touching one is a hit.
  *
  * How hard the car hits decides the move: a soft hit only tips the top over part of the way and it falls
- * back; a hard one flips it over, further the harder. The first flip always goes the same way (`firstDirs`:
+ * back; a hard one flips it over, further the harder. The first flip always goes the same way (`firstDir`:
  * onto the desk, not off its back edge) and completes (all the rings run over, it stands as one stack again
  * there); from then on it goes the way the car drives, and a flip completes only if the hit was hard enough
  * (`completeAt`), else it stays an arch.
@@ -52,14 +52,12 @@ export const OFFICE_SLINKY = {
   hitMinSpeed: 0.6,
   /** The stacks' colliders: the ring's radius plus this. */
   blockPad: 0.04,
-  /** Until the first full flip, it goes one of these ways (x / z, the first that has a landing): diagonally off the
-   * dock's front toward the desk's front and the duck's side (the gumball machine's way); else along the dock away from
-   * the duck, else straight to the desk's front; never off the desk's back edge (the dock stands at it). */
-  firstDirs: [
-    [1, 1],
-    [-1, 0],
-    [0, 1],
-  ],
+  /** The first move goes this way (x / z): diagonally off the dock's front toward the desk's front and the duck's
+   * side (the gumball machine's way), whatever the car's direction. */
+  firstDir: [1, 1],
+  /** If the car stands on that landing: turned this much (degrees, in this order) away from it; if all those are
+   * on the car too, it lands on the first way anyway (its collider then pushes the car aside). */
+  firstTurns: [12, -12, 24, -24],
   /** A hit at this share of the car's top speed or more flips it over; a softer one only tips it (and it falls back). */
   fullFlipAt: 0.2,
   /** A tip: how far over it gets (share of the flip's arc) from the softest hit to one just short of a flip. */
@@ -341,6 +339,14 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
       way = d;
       break;
     }
+    if (!L && (!S.flipped || S.chain)) {
+      // The first move (both its flips): on its own way even with the car there.
+      const hl = _avoid.hl;
+      _avoid.hl = -1;
+      L = landingFor(S.a, dirs[0], prefer);
+      _avoid.hl = hl;
+      way = dirs[0];
+    }
     if (!L) {
       S.wobT = 0;
       S.wobAmp = 0.5; // blocked: only a shake
@@ -368,7 +374,8 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     S.tipBack = false;
     S.speed = speed;
   }
-  const _firsts = C.firstDirs.map((d) => new THREE.Vector3(d[0], 0, d[1]).normalize());
+  const _first = new THREE.Vector3(C.firstDir[0], 0, C.firstDir[1]).normalize();
+  const _firsts = [_first, ...C.firstTurns.map((deg) => _first.clone().applyAxisAngle(up, (deg * Math.PI) / 180))];
   function onHit(dir, carSpeed, maxSpeed, which) {
     const hard = Math.min(1, carSpeed / Math.max(0.01, maxSpeed)); // 0..1: the car's speed, of its top speed
     const speed = 1 + (C.hitSpeedUp - 1) * hard;
