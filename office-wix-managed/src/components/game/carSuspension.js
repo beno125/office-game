@@ -19,10 +19,10 @@ export const CAR_SUSPENSION = {
   freq: 1.9, // Hz: how fast the body swings
   damping: 0.32, // of critical (1: no swing back; lower: more bounce)
   pitchGain: 0.011, // rad per (car lengths / s²) along the car: dive / squat
-  rollGain: 0.0055, // rad per (car lengths / s²) across it: the lean out of a turn
+  rollGain: 0.0075, // rad per (car lengths / s²) across it: the lean out of a turn (was 0.0055)
   heaveGain: 0.006, // car lengths per (car lengths / s²) up: sinking on a landing, rising in the air
   maxPitch: 0.075, // rad (~4.3°)
-  maxRoll: 0.085, // rad (~4.9°)
+  maxRoll: 0.11, // rad (~6.3°; was 0.085, ~4.9°)
   maxHeave: 0.035, // car lengths (each way)
   smooth: 0.05, // s: the accelerations' smoothing (the frame-to-frame noise out)
   jumpAt: 1.5, // car lengths moved in a frame: a respawn / teleport (starts over, no jolt)
