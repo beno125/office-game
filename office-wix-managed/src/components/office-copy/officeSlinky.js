@@ -63,8 +63,8 @@ export const OFFICE_SLINKY = {
   wobble: { amount: 0.22, sway: 0.12, freq: 2.6, fade: 2.2 },
   /** A hit: the car touching a stack at at least this speed (units / s). */
   hitMinSpeed: 0.6,
-  /** The stacks' colliders: the ring's radius plus this. */
-  blockPad: 0.04,
+  /** The stacks' colliders: the rings' outer radius (ring + tube) plus this (0: exactly the drawn rings; was 0.04). */
+  blockPad: 0,
   /** The first move goes this way (x / z): diagonally off the dock's front toward the desk's front and the duck's
    * side (the gumball machine's way), whatever the car's direction. */
   firstDir: [1, 1],
@@ -288,6 +288,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blocke
   const _tan = new THREE.Vector3();
   const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
   const _archPts = new Float32Array(N * 3); // the arch's ring centres (last layout)
+  const _archTan = new Float32Array(N * 3); // each one's axis (the coil's direction there; the ring is square to it)
   let _archN = 0;
   const _cfg = { nA: N, nB: 0, end: new THREE.Vector3(), endDir: new THREE.Vector3(), len: 1, start: null, startDir: null };
   function setRing(i, pos, tangent) {
@@ -331,6 +332,9 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blocke
         _archPts[_archN * 3] = _p.x;
         _archPts[_archN * 3 + 1] = _p.y;
         _archPts[_archN * 3 + 2] = _p.z;
+        _archTan[_archN * 3] = _tan.x;
+        _archTan[_archN * 3 + 1] = _tan.y;
+        _archTan[_archN * 3 + 2] = _tan.z;
         _archN++;
       }
     }
@@ -543,8 +547,11 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blocke
     onHit(_dir.normalize(), carSpeed, carMaxSpeed, which);
     S.cool = C.cooldownSec;
   }
-  /** The arch's rings now (their centres, x y z each; count): the car stops at them and they take its hits. */
-  const _arch = { pts: _archPts, count: 0, r: C.radius };
+  /**
+   * The arch's rings now: their centres and axes (x y z each), count, and their outer radius (ring + tube): the car
+   * stops at them and they take its hits; their physics bodies are made from them.
+   */
+  const _arch = { pts: _archPts, tan: _archTan, count: 0, r: C.radius + C.tube, tube: C.tube };
   function archRings() {
     _arch.count = S.mode === "stack" ? 0 : _archN;
     return _arch;

@@ -8993,6 +8993,7 @@ let _officeSceneAnimationFrame = 0;
 
       const _tmpHE = new CANNON.Vec3();
       function getShapeHalfExtents(sh) {
+        if (sh._slinkyOnly) return null; // the gum machine's true shape, for the slinky only (the car meets its box)
         if (sh.halfExtents) return sh.halfExtents;
         if (sh.radiusTop !== undefined) {
           const r = Math.max(sh.radiusTop, sh.radiusBottom);
@@ -9049,18 +9050,33 @@ let _officeSceneAnimationFrame = 0;
        * dock, the desk, the duck; hidden physics meshes included; not the cables, it lies over them), found once.
        */
       let _officeSlinky = null;
-      /** An arch ring's collider (round, on the ground plane): about half its width (it stands across the arch's way). */
-      const OFFICE_SLINKY_ARCH_RING_R = 0.35;
       /**
        * Its physics bodies, so the other physical things (the bottle, the gumballs, the knocked props) can't go into it:
-       * a cylinder per stack and a ball per arch ring, moved with it every frame (static: it pushes them, they don't push
-       * it). Not against the car (the car has its own collision with it, above).
+       * a cylinder per stack and a disc per arch ring (square to the coil there, as drawn), moved with it every frame
+       * (static: it pushes them, they don't push it). All exactly the drawn rings' size: the outer radius (ring + tube);
+       * an arch disc as thick as the rings are apart along the arch (the arch's outline, no gaps between them). Not
+       * against the car (the car has its own collision with it, below; the same sizes).
        */
       const OFFICE_SLINKY_PHYS = {
-        segments: 12, // the stacks' cylinders
-        ringBall: 0.3, // an arch ring's ball (radius)
-        reshapeAt: 0.02, // a stack's cylinder is rebuilt once its height changed this much
+        segments: 32, // the stacks' cylinders (was 12: their flat sides ~3% inside the rings)
+        ringSegments: 16, // an arch ring's disc (was a ball of 0.3, half the ring's size)
+        reshapeAt: 0.02, // a stack's cylinder (an arch's discs) rebuilt once its height (their thickness) changed this much
+        carCircles: 0.12, // the car against an arch ring: its outline on the ground as circles about this far apart
       };
+      /** The slinky's shapes' own collision group (the gum machine's box ignores them, its true shape meets them). */
+      const PHYS_GROUP_SLINKY = 16384;
+      /** A cylinder of `n` sides whose sides are on average at radius r (cannon's are cornered at its radius). */
+      const slinkyCylR = (r, n) => (2 * r) / (1 + Math.cos(Math.PI / n));
+      /** Arch ring i's half thickness: half its spacing from the rings beside it along the arch (at least the tube). */
+      function slinkyArchHalf(arch, i) {
+        const p = arch.pts;
+        const gap = (j) => Math.hypot(p[j * 3] - p[j * 3 - 3], p[j * 3 + 1] - p[j * 3 - 2], p[j * 3 + 2] - p[j * 3 - 1]); // ring j-1 to j
+        let sum = 0;
+        let n = 0;
+        if (i > 0) (sum += gap(i)), n++;
+        if (i < arch.count - 1) (sum += gap(i + 1)), n++;
+        return n ? Math.max(arch.tube, sum / n / 2) : arch.tube;
+      }
       const _slinkyStackBodies = [];
       let _slinkyArchBody = null;
       const _SLINKY_AWAY_Y = -1000; // an unused body is parked here
@@ -9092,8 +9108,11 @@ let _officeSceneAnimationFrame = 0;
           b._slinkyH = 0;
           _slinkyStackBodies.push(b);
         }
-        _slinkyArchBody = mk();
-        for (let i = 0; i < OFFICE_SLINKY.rings; i++) _slinkyArchBody.addShape(new CANNON.Sphere(OFFICE_SLINKY_PHYS.ringBall), new CANNON.Vec3(0, _SLINKY_AWAY_Y, 0));
+        _slinkyArchBody = mk(); // its discs are made on the first sync (their thickness)
+      }
+      function slinkyShape(shape) {
+        shape.collisionFilterGroup = PHYS_GROUP_SLINKY;
+        return shape;
       }
       // A moved body of it wakes the sleeping things it now touches (the physics doesn't wake a sleeping body for a
       // static one moving into it: the gumballs it lands among stayed inside it).
@@ -9110,6 +9129,8 @@ let _officeSceneAnimationFrame = 0;
           b.wakeUp();
         }
       }
+      const _slinkyUp = new CANNON.Vec3(0, 1, 0);
+      const _slinkyAxis = new CANNON.Vec3();
       /** Puts its bodies where its stacks and arch rings are now (after its update). */
       function syncOfficeSlinkyBodies() {
         if (!_officeSlinky || !_slinkyArchBody) return;
@@ -9128,7 +9149,8 @@ let _officeSceneAnimationFrame = 0;
           let moved = false;
           if (Math.abs(h - b._slinkyH) > OFFICE_SLINKY_PHYS.reshapeAt || !b.shapes.length) {
             while (b.shapes.length) b.removeShape(b.shapes[0]);
-            b.addShape(new CANNON.Cylinder(o.r, o.r, h, OFFICE_SLINKY_PHYS.segments));
+            const cr = slinkyCylR(o.r, OFFICE_SLINKY_PHYS.segments);
+            b.addShape(slinkyShape(new CANNON.Cylinder(cr, cr, h, OFFICE_SLINKY_PHYS.segments)));
             b._slinkyH = h;
             moved = true;
           }
@@ -9139,20 +9161,45 @@ let _officeSceneAnimationFrame = 0;
           }
           if (moved) wakeAroundSlinkyBody(b);
         }
-        // The arch: the body sits at the first stack, its balls at the rings (unused ones parked away).
+        // The arch: the body sits at the first stack, its discs at the rings, each turned square to the coil there
+        // (unused ones parked away).
         const arch = _officeSlinky.archRings();
         const ab = _slinkyArchBody;
         const base = _officeSlinky.state.a;
         let changed = ab.position.x !== base.x || ab.position.y !== base.y || ab.position.z !== base.z;
         if (changed) ab.position.set(base.x, base.y, base.z);
+        if (!ab.shapes.length) {
+          for (let i = 0; i < OFFICE_SLINKY.rings; i++) ab.addShape(slinkyShape(new CANNON.Sphere(0.01)), new CANNON.Vec3(0, _SLINKY_AWAY_Y - base.y, 0)); // placeholders
+          changed = true;
+        }
+        const segs = OFFICE_SLINKY_PHYS.ringSegments;
+        const cr = slinkyCylR(arch.r, segs);
         for (let i = 0; i < ab.shapes.length; i++) {
           const off = ab.shapeOffsets[i];
           if (i < arch.count) {
+            // its disc remade once its thickness changed (as the rings spread or gather)
+            const half = slinkyArchHalf(arch, i);
+            if (!(ab.shapes[i]._half > 0) || Math.abs(half - ab.shapes[i]._half) > OFFICE_SLINKY_PHYS.reshapeAt) {
+              const disc = slinkyShape(new CANNON.Cylinder(cr, cr, half * 2, segs));
+              disc._half = half;
+              disc.body = ab;
+              disc.id = ab.shapes[i].id;
+              ab.shapes[i] = disc;
+              changed = true;
+            }
             const x = arch.pts[i * 3] - base.x;
             const y = arch.pts[i * 3 + 1] - base.y;
             const z = arch.pts[i * 3 + 2] - base.z;
-            if (off.x !== x || off.y !== y || off.z !== z) {
+            const tx = arch.tan[i * 3];
+            const ty = arch.tan[i * 3 + 1];
+            const tz = arch.tan[i * 3 + 2];
+            if (off.x !== x || off.y !== y || off.z !== z || ab.shapes[i]._tx !== tx || ab.shapes[i]._ty !== ty || ab.shapes[i]._tz !== tz) {
               off.set(x, y, z);
+              _slinkyAxis.set(tx, ty, tz);
+              ab.shapeOrientations[i].setFromVectors(_slinkyUp, _slinkyAxis); // the disc's axis (its y) along the coil
+              ab.shapes[i]._tx = tx;
+              ab.shapes[i]._ty = ty;
+              ab.shapes[i]._tz = tz;
               changed = true;
             }
           } else if (off.y !== _SLINKY_AWAY_Y - base.y) {
@@ -9204,6 +9251,80 @@ let _officeSceneAnimationFrame = 0;
         setBloomWeight(mat, L.bloomWeight);
         scene.add(ring);
       }
+      /** The gum machine's inner parts (inside its true shape): not obstacles of their own to the slinky. */
+      const SLINKY_SKIP_GUM_PARTS =
+        PHYS_GROUP_GUMS_TRIMESH | PHYS_GROUP_GUMS_INNER | PHYS_GROUP_GUMS_STOPPER | PHYS_GROUP_GUMS_BODY | PHYS_GROUP_GUMS_STAND | PHYS_GROUP_GUMS_RAMP;
+      /** The slinky's obstacle test: a column (an upright cylinder) sampled this densely (points around, layers up). */
+      const SLINKY_COLUMN_SAMPLES = { around: 24, inner: 8, layer: 0.08 };
+      const _colPos = new CANNON.Vec3();
+      const _colQ = new CANNON.Quaternion();
+      const _colQi = new CANNON.Quaternion();
+      const _colV = new CANNON.Vec3();
+      /** A convex shape's local point inside it (its faces' planes, against its centre). */
+      function convexHasPoint(poly, p) {
+        if (!poly._colCentre) {
+          poly._colCentre = new CANNON.Vec3();
+          for (const v of poly.vertices) poly._colCentre.vadd(v, poly._colCentre);
+          poly._colCentre.scale(1 / poly.vertices.length, poly._colCentre);
+        }
+        const c = poly._colCentre;
+        for (let i = 0; i < poly.faces.length; i++) {
+          const n = poly.faceNormals[i];
+          const v = poly.vertices[poly.faces[i][0]];
+          const sp = n.x * (p.x - v.x) + n.y * (p.y - v.y) + n.z * (p.z - v.z);
+          const sc = n.x * (c.x - v.x) + n.y * (c.y - v.y) + n.z * (c.z - v.z);
+          if (sp * sc < 0 || (sp !== 0 && sc === 0)) return false;
+        }
+        return true;
+      }
+      /**
+       * Body b's shapes meet the column at (x, z), radius r, heights y0..y1: a ball exactly; a box or a convex shape
+       * (a cylinder) by its corners in the column or the column's points (around it, inside, in layers) in it;
+       * anything else (a trimesh) by its bounds, as before.
+       */
+      function bodyMeetsColumn(b, x, z, y0, y1, r) {
+        const T = CANNON.Shape.types;
+        const S = SLINKY_COLUMN_SAMPLES;
+        for (let si = 0; si < b.shapes.length; si++) {
+          const sh = b.shapes[si];
+          b.quaternion.vmult(b.shapeOffsets[si], _colPos);
+          _colPos.vadd(b.position, _colPos);
+          b.quaternion.mult(b.shapeOrientations[si], _colQ);
+          if (sh.type === T.SPHERE) {
+            const dy = _colPos.y - Math.max(y0, Math.min(y1, _colPos.y));
+            const dxz = Math.max(0, Math.hypot(_colPos.x - x, _colPos.z - z) - r);
+            if (Math.hypot(dxz, dy) < sh.radius) return true;
+            continue;
+          }
+          const poly = sh.type === T.BOX ? sh.convexPolyhedronRepresentation : sh.type === T.CONVEXPOLYHEDRON || sh.type === T.CYLINDER ? sh : null;
+          if (!poly) return true; // its bounds (already overlapping the column)
+          for (const v of poly.vertices) {
+            _colQ.vmult(v, _colV);
+            _colV.vadd(_colPos, _colV);
+            if (_colV.y > y0 && _colV.y < y1 && Math.hypot(_colV.x - x, _colV.z - z) < r) return true;
+          }
+          _colQ.conjugate(_colQi);
+          const layers = Math.max(2, Math.ceil((y1 - y0) / S.layer) + 1);
+          for (let l = 0; l < layers; l++) {
+            const py = y0 + 1e-3 + ((y1 - y0 - 2e-3) * l) / (layers - 1);
+            for (let k = -1; k < S.around + S.inner; k++) {
+              let px = x;
+              let pz = z;
+              if (k >= 0) {
+                const outer = k < S.around;
+                const a = ((outer ? k : k - S.around) / (outer ? S.around : S.inner)) * Math.PI * 2;
+                const rr = outer ? r * 0.999 : r * 0.5;
+                px += Math.cos(a) * rr;
+                pz += Math.sin(a) * rr;
+              }
+              _colV.set(px - _colPos.x, py - _colPos.y, pz - _colPos.z);
+              _colQi.vmult(_colV, _colV);
+              if (convexHasPoint(poly, _colV)) return true;
+            }
+          }
+        }
+        return false;
+      }
       function setupOfficeSlinky(model) {
         removeOfficeSlinkyBodies();
         if (_officeSlinky) {
@@ -9239,18 +9360,20 @@ let _officeSceneAnimationFrame = 0;
           ray.far = Infinity;
           return hit ? hit.point.y - y : Infinity;
         };
-        // Another physical thing there: any physics body (its current bounds) but the car's and the gumballs (inside
-        // their machine), and not what the slinky stands on (top at most `support`).
+        // Another physical thing there: any physics body (its own shapes, not its bounds: a round bottle's box stopped
+        // the slinky short of it) but the car's and the gumballs (inside their machine), and not what the slinky
+        // stands on (top at most `support`). The gum machine: its true shape (not its box, nor its inner parts).
         const blockedAt = (x, z, y0, y1, r, support) => {
           if (!physicsWorld) return false;
           for (const b of physicsWorld.bodies) {
             if (b._officeSlinky || b.collisionFilterGroup === PHYS_GROUP_CAR || b.collisionFilterGroup === PHYS_GROUP_GUM_SPHERE) continue;
+            if (gumTrueShapeBody && (b === gumDispenserPhysBody || b.collisionFilterGroup & SLINKY_SKIP_GUM_PARTS)) continue;
             if (b.aabbNeedsUpdate) b.updateAABB();
             const lo = b.aabb.lowerBound;
             const hi = b.aabb.upperBound;
             if (hi.y <= support || hi.y <= y0 || lo.y >= y1) continue;
             if (x + r <= lo.x || x - r >= hi.x || z + r <= lo.z || z - r >= hi.z) continue;
-            return true;
+            if (bodyMeetsColumn(b, x, z, y0, y1, r)) return true;
           }
           return false;
         };
@@ -10174,6 +10297,7 @@ let _officeSceneAnimationFrame = 0;
         });
         const inv = new THREE.Quaternion(pb.quaternion.x, pb.quaternion.y, pb.quaternion.z, pb.quaternion.w).invert();
         const centre = new THREE.Vector3(pb.position.x, pb.position.y, pb.position.z);
+        const slinkyParts = [];
         for (const [name, kind] of Object.entries(GUM_TRUE_SHAPE)) {
           let mesh = null;
           gumDispenserGroup.traverse((n) => {
@@ -10183,13 +10307,31 @@ let _officeSceneAnimationFrame = 0;
           const b = new THREE.Box3().setFromObject(mesh);
           const size = b.getSize(new THREE.Vector3());
           const off = b.getCenter(new THREE.Vector3()).sub(centre).applyQuaternion(inv);
-          let shape;
-          if (kind === "sphere") shape = new CANNON.Sphere(Math.max(size.x, size.z) / 2);
-          else if (kind === "cylinder") shape = new CANNON.Cylinder(Math.max(size.x, size.z) / 2, Math.max(size.x, size.z) / 2, size.y, 16);
-          else shape = new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2));
-          body.addShape(shape, new CANNON.Vec3(off.x, off.y, off.z));
+          const make = () => {
+            if (kind === "sphere") return new CANNON.Sphere(Math.max(size.x, size.z) / 2);
+            if (kind === "cylinder") return new CANNON.Cylinder(Math.max(size.x, size.z) / 2, Math.max(size.x, size.z) / 2, size.y, 16);
+            return new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2));
+          };
+          body.addShape(make(), new CANNON.Vec3(off.x, off.y, off.z));
+          slinkyParts.push([make(), off]);
         }
         if (!body.shapes.length) return;
+        // The slinky meets this too, not the box (static, it can't meet the kinematic body above): the same shapes on
+        // the machine's own body, which only the slinky's shapes hit (the car, the gums and the bottle never; the car's
+        // own checks skip them, see getShapeHalfExtents), and the box no longer hits the slinky. Its mass and inertia
+        // stay the box's.
+        const inertia = pb.inertia.clone();
+        const invInertia = pb.invInertia.clone();
+        pb.shapes[0].collisionFilterMask = ~PHYS_GROUP_SLINKY;
+        for (const [shape, off] of slinkyParts) {
+          shape.collisionFilterGroup = PHYS_GROUP_GUM_SHAPE;
+          shape.collisionFilterMask = PHYS_GROUP_SLINKY;
+          shape._slinkyOnly = true;
+          pb.addShape(shape, new CANNON.Vec3(off.x, off.y, off.z));
+        }
+        pb.inertia.copy(inertia);
+        pb.invInertia.copy(invInertia);
+        pb.updateInertiaWorld(true);
         body.position.copy(pb.position);
         body.quaternion.copy(pb.quaternion);
         physicsWorld.addBody(body);
@@ -17633,9 +17775,9 @@ diffuseColor.a = 1.0;
             if (!anyOverlap) break;
           }
           if (_officeSlinky) {
-            // The slinky: its stacks are round colliders and its arch's rings small ones (the snow globe's push-out,
-            // against the car's whole footprint, wheels included); the car's whole height counts (wheels' bottom to
-            // body's top). Touching one hits it, in the car's driving direction, as hard as the car was going.
+            // The slinky: its stacks are round colliders and its arch's rings their outlines on the ground (the snow
+            // globe's push-out, against the car's whole footprint, wheels included); the car's whole height counts
+            // (wheels' bottom to body's top). Touching one hits it, in the car's driving direction, as hard as the car was going.
             const _carBottom = car.position.y - carBottomOffsetY;
             const _carTop = _carBottom + carBodyHalfY * storedCarScale * 2;
             const _drive = Math.sign(_speedBeforeBlocks) || 1;
@@ -17651,11 +17793,31 @@ diffuseColor.a = 1.0;
               if (_carBottom >= st.top - 0.05 || _carTop <= st.y) continue;
               if (resolveCarSnowGlobe(st.x, st.z, st.r)) _slinkyHit(st.which);
             }
+            // An arch ring is a disc square to the coil (as thick as the rings are apart): on the ground, a strip across
+            // the coil's way (an upright ring) to a full circle (a flat one), as circles along it.
             const arch = _officeSlinky.archRings();
             for (let i = 0; i < arch.count; i++) {
+              const _aHalf = slinkyArchHalf(arch, i);
+              const ax = arch.pts[i * 3];
               const ay = arch.pts[i * 3 + 1];
-              if (ay - arch.r >= _carTop || ay + arch.r <= _carBottom) continue;
-              if (resolveCarSnowGlobe(arch.pts[i * 3], arch.pts[i * 3 + 2], OFFICE_SLINKY_ARCH_RING_R)) _slinkyHit(-1);
+              const az = arch.pts[i * 3 + 2];
+              const tx = arch.tan[i * 3];
+              const ty = Math.abs(arch.tan[i * 3 + 1]);
+              const tz = arch.tan[i * 3 + 2];
+              const th = Math.hypot(tx, tz);
+              const ry = arch.r * th + _aHalf * ty; // its half height
+              if (ay - ry >= _carTop || ay + ry <= _carBottom) continue;
+              const along = Math.min(arch.r, arch.r * ty + _aHalf * th); // its half size along the coil's way, on the ground
+              const reach = th > 1e-3 ? arch.r - along : 0; // its circles' centres this far either side, across
+              const cxs = th > 1e-3 ? -tz / th : 0;
+              const czs = th > 1e-3 ? tx / th : 0;
+              const n = Math.max(1, Math.ceil((2 * reach) / OFFICE_SLINKY_PHYS.carCircles) + 1);
+              let hitRing = false;
+              for (let k = 0; k < n; k++) {
+                const o = n === 1 ? 0 : -reach + (2 * reach * k) / (n - 1);
+                if (resolveCarSnowGlobe(ax + cxs * o, az + czs * o, along)) hitRing = true;
+              }
+              if (hitRing) _slinkyHit(-1);
             }
           }
           if (Math.abs(carState.speed) > 0.04) {
