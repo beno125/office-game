@@ -28,7 +28,7 @@ import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWei
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
-import { createOfficeSlinky } from "./officeSlinky.js";
+import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -8840,7 +8840,123 @@ let _officeSceneAnimationFrame = 0;
       let _officeSlinky = null;
       /** An arch ring's collider (round, on the ground plane): about half its width (it stands across the arch's way). */
       const OFFICE_SLINKY_ARCH_RING_R = 0.35;
+      /**
+       * Its physics bodies, so the other physical things (the bottle, the gumballs, the knocked props) can't go into it:
+       * a cylinder per stack and a ball per arch ring, moved with it every frame (static: it pushes them, they don't push
+       * it). Not against the car (the car has its own collision with it, above).
+       */
+      const OFFICE_SLINKY_PHYS = {
+        segments: 12, // the stacks' cylinders
+        ringBall: 0.3, // an arch ring's ball (radius)
+        reshapeAt: 0.02, // a stack's cylinder is rebuilt once its height changed this much
+      };
+      const _slinkyStackBodies = [];
+      let _slinkyArchBody = null;
+      const _SLINKY_AWAY_Y = -1000; // an unused body is parked here
+      function removeOfficeSlinkyBodies() {
+        if (!physicsWorld) return;
+        for (const b of _slinkyStackBodies) physicsWorld.removeBody(b);
+        if (_slinkyArchBody) physicsWorld.removeBody(_slinkyArchBody);
+        _slinkyStackBodies.length = 0;
+        _slinkyArchBody = null;
+      }
+      function createOfficeSlinkyBodies() {
+        removeOfficeSlinkyBodies();
+        if (!physicsWorld || !_officeSlinky) return;
+        const mk = () => {
+          const b = new CANNON.Body({
+            mass: 0,
+            type: CANNON.Body.STATIC,
+            material: propMaterial,
+            collisionFilterGroup: PHYS_GROUP_DEFAULT,
+            collisionFilterMask: ~PHYS_GROUP_CAR,
+          });
+          b._officeSlinky = true; // its own checks skip it
+          b.position.set(0, _SLINKY_AWAY_Y, 0);
+          physicsWorld.addBody(b);
+          return b;
+        };
+        for (let k = 0; k < 2; k++) {
+          const b = mk();
+          b._slinkyH = 0;
+          _slinkyStackBodies.push(b);
+        }
+        _slinkyArchBody = mk();
+        for (let i = 0; i < OFFICE_SLINKY.rings; i++) _slinkyArchBody.addShape(new CANNON.Sphere(OFFICE_SLINKY_PHYS.ringBall), new CANNON.Vec3(0, _SLINKY_AWAY_Y, 0));
+      }
+      // A moved body of it wakes the sleeping things it now touches (the physics doesn't wake a sleeping body for a
+      // static one moving into it: the gumballs it lands among stayed inside it).
+      function wakeAroundSlinkyBody(sb) {
+        sb.updateAABB();
+        const lo = sb.aabb.lowerBound;
+        const hi = sb.aabb.upperBound;
+        for (const b of physicsWorld.bodies) {
+          if (b.type !== CANNON.Body.DYNAMIC || b.sleepState !== CANNON.Body.SLEEPING) continue;
+          if (b.aabbNeedsUpdate) b.updateAABB();
+          const l = b.aabb.lowerBound;
+          const h = b.aabb.upperBound;
+          if (h.x < lo.x || l.x > hi.x || h.y < lo.y || l.y > hi.y || h.z < lo.z || l.z > hi.z) continue;
+          b.wakeUp();
+        }
+      }
+      /** Puts its bodies where its stacks and arch rings are now (after its update). */
+      function syncOfficeSlinkyBodies() {
+        if (!_officeSlinky || !_slinkyArchBody) return;
+        const st = _officeSlinky.blockers();
+        for (let k = 0; k < 2; k++) {
+          const b = _slinkyStackBodies[k];
+          const o = st[k];
+          if (!o) {
+            if (b.position.y !== _SLINKY_AWAY_Y) {
+              b.position.set(0, _SLINKY_AWAY_Y, 0);
+              b.aabbNeedsUpdate = true;
+            }
+            continue;
+          }
+          const h = Math.max(0.05, o.top - o.y);
+          let moved = false;
+          if (Math.abs(h - b._slinkyH) > OFFICE_SLINKY_PHYS.reshapeAt || !b.shapes.length) {
+            while (b.shapes.length) b.removeShape(b.shapes[0]);
+            b.addShape(new CANNON.Cylinder(o.r, o.r, h, OFFICE_SLINKY_PHYS.segments));
+            b._slinkyH = h;
+            moved = true;
+          }
+          if (b.position.x !== o.x || b.position.y !== o.y + h / 2 || b.position.z !== o.z) {
+            b.position.set(o.x, o.y + h / 2, o.z);
+            b.aabbNeedsUpdate = true;
+            moved = true;
+          }
+          if (moved) wakeAroundSlinkyBody(b);
+        }
+        // The arch: the body sits at the first stack, its balls at the rings (unused ones parked away).
+        const arch = _officeSlinky.archRings();
+        const ab = _slinkyArchBody;
+        const base = _officeSlinky.state.a;
+        let changed = ab.position.x !== base.x || ab.position.y !== base.y || ab.position.z !== base.z;
+        if (changed) ab.position.set(base.x, base.y, base.z);
+        for (let i = 0; i < ab.shapes.length; i++) {
+          const off = ab.shapeOffsets[i];
+          if (i < arch.count) {
+            const x = arch.pts[i * 3] - base.x;
+            const y = arch.pts[i * 3 + 1] - base.y;
+            const z = arch.pts[i * 3 + 2] - base.z;
+            if (off.x !== x || off.y !== y || off.z !== z) {
+              off.set(x, y, z);
+              changed = true;
+            }
+          } else if (off.y !== _SLINKY_AWAY_Y - base.y) {
+            off.set(0, _SLINKY_AWAY_Y - base.y, 0);
+            changed = true;
+          }
+        }
+        if (changed) {
+          ab.updateBoundingRadius();
+          ab.aabbNeedsUpdate = true;
+          if (arch.count) wakeAroundSlinkyBody(ab);
+        }
+      }
       function setupOfficeSlinky(model) {
+        removeOfficeSlinkyBodies();
         if (_officeSlinky) {
           _officeSlinky.dispose();
           _officeSlinky = null;
@@ -8879,7 +8995,7 @@ let _officeSceneAnimationFrame = 0;
         const blockedAt = (x, z, y0, y1, r, support) => {
           if (!physicsWorld) return false;
           for (const b of physicsWorld.bodies) {
-            if (b.collisionFilterGroup === PHYS_GROUP_CAR || b.collisionFilterGroup === PHYS_GROUP_GUM_SPHERE) continue;
+            if (b._officeSlinky || b.collisionFilterGroup === PHYS_GROUP_CAR || b.collisionFilterGroup === PHYS_GROUP_GUM_SPHERE) continue;
             if (b.aabbNeedsUpdate) b.updateAABB();
             const lo = b.aabb.lowerBound;
             const hi = b.aabb.upperBound;
@@ -8890,6 +9006,8 @@ let _officeSceneAnimationFrame = 0;
           return false;
         };
         _officeSlinky = createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blockedAt });
+        createOfficeSlinkyBodies();
+        syncOfficeSlinkyBodies();
       }
 
       function setupAllPropPhysics(model) {
@@ -18271,7 +18389,10 @@ diffuseColor.a = 1.0;
           updateMusaAnimation(Math.min(rawDt, 0.1)); // musa's wave and hip wiggle
           updateSnowGlobeFlakes(Math.min(rawDt, 0.1)); // the snow globe's snowfall after a hit
           _officeSparks.update(Math.min(rawDt, 0.1)); // car-hit sparks
-          if (_officeSlinky) _officeSlinky.update(Math.min(rawDt, 0.1) * simTimeScale); // the coil spring toy
+          if (_officeSlinky) {
+            _officeSlinky.update(Math.min(rawDt, 0.1) * simTimeScale); // the coil spring toy
+            syncOfficeSlinkyBodies();
+          }
           let physicsStepDt = dt;
           const gumsTankBusy =
             gumsReadyToDrop ||
