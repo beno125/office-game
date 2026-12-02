@@ -8838,8 +8838,8 @@ let _officeSceneAnimationFrame = 0;
        * dock, the desk, the duck; hidden physics meshes included; not the cables, it lies over them), found once.
        */
       let _officeSlinky = null;
-      /** A stack blocks the car whose bottom is above its top (driving over the dock beside it) only down to this below its base. */
-      const OFFICE_SLINKY_BLOCK_BELOW = 1.5;
+      /** An arch ring's collider (round, on the ground plane): about half its width (it stands across the arch's way). */
+      const OFFICE_SLINKY_ARCH_RING_R = 0.35;
       function setupOfficeSlinky(model) {
         if (_officeSlinky) {
           _officeSlinky.dispose();
@@ -17113,20 +17113,29 @@ diffuseColor.a = 1.0;
             if (!anyOverlap) break;
           }
           if (_officeSlinky) {
-            // The slinky's stacks: round colliders (the snow globe's footprint push-out); touching one hits it,
-            // in the car's driving direction, as hard as the car was going.
+            // The slinky: its stacks are round colliders and its arch's rings small ones (the snow globe's push-out,
+            // against the car's whole footprint, wheels included); the car's whole height counts (wheels' bottom to
+            // body's top). Touching one hits it, in the car's driving direction, as hard as the car was going.
             const _carBottom = car.position.y - carBottomOffsetY;
-            for (const st of _officeSlinky.blockers()) {
-              if (_carBottom >= st.top - 0.05 || _carBottom < st.y - OFFICE_SLINKY_BLOCK_BELOW) continue;
-              if (!resolveCarSnowGlobe(st.x, st.z, st.r)) continue;
-              const drive = Math.sign(_speedBeforeBlocks) || 1;
-              _officeSlinky.hit(Math.sin(carState.angle) * drive, Math.cos(carState.angle) * drive, Math.abs(_speedBeforeBlocks), carState.maxSpeed, st.which, {
+            const _carTop = _carBottom + carBodyHalfY * storedCarScale * 2;
+            const _drive = Math.sign(_speedBeforeBlocks) || 1;
+            const _slinkyHit = (which) =>
+              _officeSlinky.hit(Math.sin(carState.angle) * _drive, Math.cos(carState.angle) * _drive, Math.abs(_speedBeforeBlocks), carState.maxSpeed, which, {
                 x: car.position.x,
                 z: car.position.z,
                 angle: carState.angle,
                 hl: halfL * storedCarScale,
                 hw: halfW * storedCarScale,
               });
+            for (const st of _officeSlinky.blockers()) {
+              if (_carBottom >= st.top - 0.05 || _carTop <= st.y) continue;
+              if (resolveCarSnowGlobe(st.x, st.z, st.r)) _slinkyHit(st.which);
+            }
+            const arch = _officeSlinky.archRings();
+            for (let i = 0; i < arch.count; i++) {
+              const ay = arch.pts[i * 3 + 1];
+              if (ay - arch.r >= _carTop || ay + arch.r <= _carBottom) continue;
+              if (resolveCarSnowGlobe(arch.pts[i * 3], arch.pts[i * 3 + 2], OFFICE_SLINKY_ARCH_RING_R)) _slinkyHit(-1);
             }
           }
           if (Math.abs(carState.speed) > 0.04) {

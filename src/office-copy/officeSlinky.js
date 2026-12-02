@@ -231,6 +231,8 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   const _z = new THREE.Vector3(0, 0, 1);
   const _tan = new THREE.Vector3();
   const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
+  const _archPts = new Float32Array(N * 3); // the arch's ring centres (last layout)
+  let _archN = 0;
   const _cfg = { nA: N, nB: 0, end: new THREE.Vector3(), endDir: new THREE.Vector3(), len: 1, start: null, startDir: null };
   function setRing(i, pos, tangent) {
     _q.setFromUnitVectors(_z, tangent);
@@ -240,6 +242,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   }
   /** A: the first stack's base; B: the second's (landed) or null; cfg: ring counts and the free end. */
   function layout(A, cfg, wob, swayDir) {
+    _archN = 0;
     const nA = Math.max(0, cfg.nA);
     const nB = Math.max(0, cfg.nB);
     const iA = Math.round(nA);
@@ -269,6 +272,10 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
         curve.getPointAt(u, _p);
         curve.getTangentAt(u, _tan);
         setRing(i, _p, _tan);
+        _archPts[_archN * 3] = _p.x;
+        _archPts[_archN * 3 + 1] = _p.y;
+        _archPts[_archN * 3 + 2] = _p.z;
+        _archN++;
       }
     }
     if (cfg.landed) {
@@ -388,11 +395,15 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   // ---- hits (from the car's collision with a stack) ----
   const _dir = new THREE.Vector3();
   /**
-   * The car touched stack `which` (0: a, 1: b; from blockers()), driving along (dx, dz) at carSpeed (units / s);
+   * The car touched stack `which` (0: a, 1: b; from blockers(); -1: the arch), driving along (dx, dz) at carSpeed (units / s);
    * car: its footprint (centre x / z, heading angle, half length hl, half width hw), kept clear of the landing.
    */
   function hit(dx, dz, carSpeed, carMaxSpeed, which = 0, car = null) {
     if (S.cool > 0 || carSpeed < C.hitMinSpeed || !(S.mode === "stack" || S.mode === "arch")) return;
+    if (which < 0) {
+      // The arch hit: counts as a hit on the stack nearer the car.
+      which = car && S.b && Math.hypot(car.x - S.b.x, car.z - S.b.z) < Math.hypot(car.x - S.a.x, car.z - S.a.z) ? 1 : 0;
+    }
     if (car) {
       _avoid.x = car.x;
       _avoid.z = car.z;
@@ -405,6 +416,12 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     if (_dir.lengthSq() < 1e-6) return;
     onHit(_dir.normalize(), carSpeed, carMaxSpeed, which);
     S.cool = C.cooldownSec;
+  }
+  /** The arch's rings now (their centres, x y z each; count): the car stops at them and they take its hits. */
+  const _arch = { pts: _archPts, count: 0, r: C.radius };
+  function archRings() {
+    _arch.count = S.mode === "stack" ? 0 : _archN;
+    return _arch;
   }
   /** The stacks' colliders now: centre, base y, top y, radius, which stack. */
   const _blockers = [
@@ -528,5 +545,5 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     geo.dispose();
     mat.dispose();
   }
-  return { mesh, update, hit, blockers, dispose, state: S };
+  return { mesh, update, hit, blockers, archRings, dispose, state: S };
 }
