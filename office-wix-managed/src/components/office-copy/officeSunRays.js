@@ -36,7 +36,7 @@ export const OFFICE_SUN_RAYS = {
   minLen: 9, // … and its shortest: one stopped sooner (by a prop), or on something not level, is laid out again
   groundSoft: 0.9, // it fades out this high above what it ends on (no hard line where it meets the desk)
   opacity: [0.075, 0.24], // each shaft's peak (where the dust is thickest; softer and dust-broken, so fainter overall; was [0.045, 0.14])
-  color: [1.0, 0.93, 0.78], // warm sunlight
+  color: [1.0, 0.98, 0.91], // bright sunlight: white with a touch of warmth (was [1.0, 0.93, 0.78], more golden)
   fadeIn: 0.1, // share of its length it fades in over at the window (was 0.06)
   fadeOut: 0.75, // share of its length (at the end) it fades out over, gradually (was 0.45: its far end showed)
   soft: 1.8, // its profile across: the higher, the narrower its bright core (was 3: sharper)
