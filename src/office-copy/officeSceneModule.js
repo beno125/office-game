@@ -763,6 +763,89 @@ let _officeSceneAnimationFrame = 0;
         );
       }
 
+      /**
+       * The ramp jump's slow motion as a film shot (more than the kitchen's): letterbox bars slide in, and the
+       * jumpCinemaPass grade (vignette, colour, grain, fringes) comes up with the slow motion; the landing punches
+       * (zoom blur, fringes). `k` follows how slowed the world is (the slow motion's own curve), eased in real time.
+       */
+      const OFFICE_JUMP_CINEMA = {
+        fullAt: 0.3, // the world's time scale at which it's all in (the slow motion's edge is 0.26)
+        inSec: 0.25, // real s to come in …
+        outSec: 0.6, // … and to go
+        bars: 0.12, // letterbox bars, each a share of the view's height (~2.35:1 between them)
+        vignette: 0.62, // edge darkening (the kitchen's is 0.45)
+        desat: 0.32, // colour taken out
+        contrast: 0.16, // more contrast
+        grade: 0.8, // cool shadows / warm highlights
+        grain: 0.05, // film grain
+        fringe: 0.012, // colour fringes at the edges
+        punchSec: 0.45, // the landing's punch, real s
+        punchZoom: 0.06, // its radial zoom blur
+        punchFringe: 0.03, // its fringes
+      };
+      const _jumpCinema = { k: 0, punch: 0, punchT: Infinity, bars: null, barsK: -1, time: 0 };
+      function updateOfficeJumpCinema(realDt, timeScale) {
+        const C = OFFICE_JUMP_CINEMA;
+        const J = _jumpCinema;
+        const want = Math.min(1, Math.max(0, (1 - timeScale) / (1 - C.fullAt)));
+        const sec = want > J.k ? C.inSec : C.outSec;
+        J.k += (want - J.k) * (1 - Math.exp(-realDt / (sec / 3)));
+        if (Math.abs(J.k - want) < 1e-3) J.k = want;
+        if (J.punchT < C.punchSec) J.punchT += realDt;
+        const u = Math.min(1, J.punchT / C.punchSec);
+        J.punch = J.punchT < C.punchSec ? (1 - u) * (1 - u) : 0;
+        J.time += realDt;
+        const U = jumpCinemaPass.uniforms;
+        U.uK.value = J.k;
+        U.uPunch.value = J.punch;
+        U.uTime.value = J.time;
+        U.uVignette.value = C.vignette;
+        U.uDesat.value = C.desat;
+        U.uContrast.value = C.contrast;
+        U.uGrade.value = C.grade;
+        U.uGrain.value = C.grain;
+        U.uFringe.value = C.fringe;
+        U.uPunchFringe.value = C.punchFringe;
+        U.uPunchZoom.value = C.punchZoom;
+        jumpCinemaPass.enabled = J.k > 0.003 || J.punch > 0.003;
+        // the letterbox bars (over the canvas, like the intro's)
+        const barsK = J.k * J.k * (3 - 2 * J.k);
+        if (Math.abs(barsK - J.barsK) < 1e-3) return;
+        const mount = getOfficeSceneMount();
+        if (!J.bars && barsK > 0.001 && mount) {
+          J.bars = [true, false].map((top) => {
+            const el = document.createElement("div");
+            Object.assign(el.style, {
+              position: "absolute",
+              left: "0",
+              right: "0",
+              [top ? "top" : "bottom"]: "0",
+              height: `${C.bars * 100}%`,
+              background: "#000",
+              zIndex: "4",
+              pointerEvents: "none",
+              transform: `translateY(${top ? -100 : 100}%)`,
+              willChange: "transform",
+            });
+            mount.appendChild(el);
+            return el;
+          });
+        }
+        if (!J.bars) return;
+        J.bars[0].style.transform = `translateY(${-100 * (1 - barsK)}%)`;
+        J.bars[1].style.transform = `translateY(${100 * (1 - barsK)}%)`;
+        J.barsK = barsK;
+        if (barsK <= 0.001) {
+          for (const el of J.bars) el.remove();
+          J.bars = null;
+          J.barsK = -1;
+        }
+      }
+      /** The landing after a slowed jump: the punch. */
+      function punchOfficeJumpCinema() {
+        _jumpCinema.punchT = 0;
+      }
+
       function getRampJumpSlowMoScale() {
         if (!_rampJumpDidSlowMo || !isCarCameraOrbitDefault()) return 1;
         const matrixHang = _rampJumpMatrixActive && carState.velY !== 0;
@@ -1624,6 +1707,65 @@ let _officeSceneAnimationFrame = 0;
       finalComposer.addPass(smaaPass);
       finalComposer.addPass(sharpenPass);
       finalComposer.addPass(outputPass);
+      /**
+       * The ramp jump's slow motion, filmed (OFFICE_JUMP_CINEMA): a strong vignette, a film grade (less colour, more
+       * contrast, cool shadows / warm highlights), grain, colour fringes toward the edges; and on the landing a punch
+       * (a quick radial zoom blur and wider fringes). Last, on the final image; on only while it shows.
+       */
+      const jumpCinemaPass = new ShaderPass({
+        uniforms: {
+          tDiffuse: { value: null },
+          uK: { value: 0 }, // the slow motion's share (0..1)
+          uPunch: { value: 0 }, // the landing's (0..1, fading)
+          uTime: { value: 0 },
+          uVignette: { value: 0 },
+          uDesat: { value: 0 },
+          uContrast: { value: 0 },
+          uGrade: { value: 0 },
+          uGrain: { value: 0 },
+          uFringe: { value: 0 },
+          uPunchFringe: { value: 0 },
+          uPunchZoom: { value: 0 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float uK, uPunch, uTime, uVignette, uDesat, uContrast, uGrade, uGrain, uFringe, uPunchFringe, uPunchZoom;
+          varying vec2 vUv;
+          float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+          void main() {
+            vec2 c = vUv - 0.5;
+            float r = length(c * vec2(1.0, 0.8));
+            // the landing's radial zoom blur (toward the centre)
+            vec3 col = vec3(0.0);
+            float zoom = uPunchZoom * uPunch;
+            float fr = (uFringe * uK + uPunchFringe * uPunch) * r;
+            for (int i = 0; i < 6; i++) {
+              float s = 1.0 - zoom * float(i) / 5.0;
+              vec2 uv = 0.5 + c * s;
+              vec2 off = c * fr;
+              col += vec3(texture2D(tDiffuse, uv + off).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - off).b);
+            }
+            col /= 6.0;
+            // the grade
+            float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = mix(col, vec3(l), uDesat * uK);
+            col = mix(col, (col - 0.5) * (1.0 + uContrast) + 0.5, uK);
+            vec3 tint = mix(vec3(0.92, 1.0, 1.08), vec3(1.08, 1.0, 0.9), smoothstep(0.15, 0.75, l));
+            col *= mix(vec3(1.0), tint, uGrade * uK);
+            // the vignette and the grain
+            col *= 1.0 - uVignette * uK * smoothstep(0.28, 0.85, r);
+            col += (hash(vUv * 900.0 + fract(uTime) * 61.0) - 0.5) * uGrain * uK;
+            gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+          }`,
+      });
+      jumpCinemaPass.enabled = false;
+      finalComposer.addPass(jumpCinemaPass);
       // Selective bloom by threshold (shared with the kitchen): the light bar, the
       // monitors' LEDs and the screens' edges glow; nothing else crosses it.
       const officeBloom = addThresholdBloom({ THREE, composer: finalComposer, afterPass: renderScenePass });
@@ -18434,6 +18576,7 @@ diffuseColor.a = 1.0;
           const rawDt = clock.getDelta();
           let simTimeScale = getRampJumpSlowMoScale();
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
+          updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
           const nowSec = performance.now() / 1000;
           let gumTankAllStaticThisFrame = false;
           const carDt = 1 / 60;
@@ -19260,6 +19403,7 @@ diffuseColor.a = 1.0;
             landingRecoveryUntil = nowSec + LANDING_RECOVERY_DURATION;
             carUpLerp.set(0, 1, 0);
             _carLandShakePending = true;
+            if (_rampJumpDidSlowMo) punchOfficeJumpCinema(); // a slowed jump lands with a punch
             const hadJumpCamFx =
               _rampJumpDidSlowMo ||
               _rampJumpMatrixActive ||
