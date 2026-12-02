@@ -33,6 +33,8 @@ export const OFFICE_SUN_RAYS = {
   tries: 12, // attempts for each shaft to find a landing whose way back reaches the glass at a gap
   width: [1.2, 4.2], // a shaft's width (narrow ones more often; was [0.8, 3.2]: wider, with a softer edge)
   maxLen: 46, // a shaft's longest (when nothing is in its way)
+  minLen: 9, // … and its shortest: one stopped sooner (by a prop), or on something not level, is laid out again
+  groundSoft: 0.9, // it fades out this high above what it ends on (no hard line where it meets the desk)
   opacity: [0.075, 0.24], // each shaft's peak (where the dust is thickest; softer and dust-broken, so fainter overall; was [0.045, 0.14])
   color: [1.0, 0.93, 0.78], // warm sunlight
   fadeIn: 0.1, // share of its length it fades in over at the window (was 0.06)
@@ -92,17 +94,31 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
       const hi = Math.min(w.maxX, S.x[1]);
       return { x: lo + (hi - lo) * rand(), y: gaps[Math.floor(rand() * gaps.length)], z: w.z };
     };
+    const nrm = new THREE.Vector3();
     for (let i = 0; i < S.count; i++) {
-      const at = (landOn && rand() < S.landShare && fromDesk()) || anywhere();
-      from.set(at.x, at.y, at.z);
-      ray.set(from, dir);
-      ray.far = S.maxLen;
-      const hit = hitTargets.length ? ray.intersectObjects(hitTargets, false)[0] : null;
-      const len = hit ? hit.distance : S.maxLen;
-      if (len < 1) continue;
+      // Only shafts that go well into the room and end on something level (the desk, the floor) or nowhere: one
+      // that a prop stops right away (musa, the plant) was a short blob, cut off at the prop.
+      let at = null;
+      let len = 0;
+      let endY = -1e4;
+      for (let t = 0; t < S.tries && !at; t++) {
+        const a = (landOn && rand() < S.landShare && fromDesk()) || anywhere();
+        from.set(a.x, a.y, a.z);
+        ray.set(from, dir);
+        ray.far = S.maxLen;
+        const hit = hitTargets.length ? ray.intersectObjects(hitTargets, false)[0] : null;
+        if (hit) {
+          const up = hit.face ? nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).y : 1;
+          if (hit.distance < S.minLen || up < 0.7) continue;
+        }
+        at = a;
+        len = hit ? hit.distance : S.maxLen;
+        endY = hit ? hit.point.y : -1e4;
+      }
+      if (!at) continue;
       const k = rand();
       shafts.push({
-        x: at.x, y: at.y, z: at.z, len,
+        x: at.x, y: at.y, z: at.z, len, endY,
         width: S.width[0] + (S.width[1] - S.width[0]) * k * k, // narrow ones more often
         opacity: S.opacity[0] + (S.opacity[1] - S.opacity[0]) * rand(),
         spare: rand(), // (keeps the layout as it was)
@@ -112,7 +128,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
 
   const n = shafts.length;
   const start = new Float32Array(n * 4 * 3);
-  const param = new Float32Array(n * 4 * 4); // len, width, opacity, (spare)
+  const param = new Float32Array(n * 4 * 4); // len, width, opacity, the height of what it ends on
   const uv = new Float32Array(n * 4 * 2);
   const position = new Float32Array(n * 4 * 3); // unused by the shader (bounds only)
   const index = new Uint32Array(n * 6);
@@ -120,7 +136,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
     for (let c = 0; c < 4; c++) {
       const v = i * 4 + c;
       start.set([s.x, s.y, s.z], v * 3);
-      param.set([s.len, s.width, s.opacity, 0], v * 4);
+      param.set([s.len, s.width, s.opacity, s.endY], v * 4);
       const across = c & 1;
       const along = c >> 1;
       uv.set([across, along], v * 2);
@@ -147,6 +163,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
       uFadeIn: { value: S.fadeIn },
       uFadeOut: { value: S.fadeOut },
       uSoft: { value: S.soft },
+      uGroundSoft: { value: S.groundSoft },
       uDustScale: { value: S.dustScale },
       uDustDrift: { value: new THREE.Vector3(...S.dustDrift) },
       uDustMin: { value: S.dustMin },
@@ -163,8 +180,10 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
       varying vec2 vUv;
       varying float vA;
       varying vec3 vW;
+      varying float vEndY;
       void main() {
         vUv = uv;
+        vEndY = aParam.w;
         vec3 p = aStart + uDir * aParam.x * uv.y;
         // turned about its axis to face the camera
         vec3 toCam = cameraPosition - p;
@@ -183,6 +202,8 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
       varying vec2 vUv;
       varying float vA;
       varying vec3 vW;
+      varying float vEndY;
+      uniform float uGroundSoft;
       float hash(vec3 p) {
         p = fract(p * 0.3183099 + 0.1);
         p *= 17.0;
@@ -204,6 +225,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
         float across = exp(-x * x * uSoft) * (1.0 - x * x); // soft to its edges
         float e = 1.0 - smoothstep(1.0 - uFadeOut, 1.0, vUv.y);
         float along = smoothstep(0.0, uFadeIn, vUv.y) * e * e; // a long, gradual fade to its far end
+        along *= smoothstep(vEndY, vEndY + uGroundSoft, vW.y); // and out just above what it ends on
         // the dust the camera looks through here (drifting), two octaves
         vec3 q = vW * uDustScale - uDustDrift * uDustScale * uTime;
         float dust = 0.65 * noise(q) + 0.35 * noise(q * 2.3 + 7.1);
