@@ -52,9 +52,11 @@ export const OFFICE_SLINKY = {
   hitMinSpeed: 1.2,
   /** The stacks' colliders: the ring's radius plus this. */
   blockPad: 0.04,
-  /** Until the first full flip, it goes one of these ways (x / z, the first that has a landing): straight along the
-   * dock away from the duck onto the desk, else toward the desk's front; never off the desk's back edge (the dock stands at it). */
+  /** Until the first full flip, it goes one of these ways (x / z, the first that has a landing): diagonally off the
+   * dock's front toward the desk's front and the duck's side (the gumball machine's way); else along the dock away from
+   * the duck, else straight to the desk's front; never off the desk's back edge (the dock stands at it). */
   firstDirs: [
+    [1, 1],
     [-1, 0],
     [0, 1],
   ],
@@ -85,6 +87,8 @@ export const OFFICE_SLINKY = {
   headroom: 0.15,
   /** When no landing fits within step × diameter, reach up to this × diameter (e.g. off the dock's edge onto the table). */
   maxStep: 2.3,
+  /** A landing keeps this clear of the car's footprint. */
+  carGap: 0.1,
 };
 
 const _ease = (t) => t * t * (3 - 2 * t);
@@ -277,9 +281,19 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
 
   // ---- moves ----
   // The highest surface under the whole ring, or null when part of it has nothing under it or it straddles an edge.
-  const _avoid = { x: 0, z: 0, r: 0 }; // the car (no landing on it)
+  const _avoid = { x: 0, z: 0, sa: 0, ca: 1, hl: -1, hw: -1 }; // the car's footprint (no landing on it)
+  function onCar(x, z) {
+    if (_avoid.hl < 0) return false;
+    const dx = x - _avoid.x;
+    const dz = z - _avoid.z;
+    const f = dx * _avoid.sa + dz * _avoid.ca; // along the car
+    const sd = dx * _avoid.ca - dz * _avoid.sa; // across it
+    const ef = f - Math.max(-_avoid.hl, Math.min(_avoid.hl, f));
+    const es = sd - Math.max(-_avoid.hw, Math.min(_avoid.hw, sd));
+    return Math.hypot(ef, es) < C.radius + C.carGap;
+  }
   function footprintY(x, z, maxY) {
-    if (Math.hypot(x - _avoid.x, z - _avoid.z) < _avoid.r + C.radius) return null;
+    if (onCar(x, z)) return null;
     const r = C.radius * C.footReach;
     const need = N * C.pitch + C.headroom;
     let lo = Infinity;
@@ -298,7 +312,8 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   function landingFor(base, dir, prefer) {
     const ks = [];
     for (let k = prefer; k >= 1.1; k -= 0.15) ks.push(k);
-    for (let k = prefer + 0.15; k <= C.maxStep; k += 0.15) ks.push(k);
+    for (let k = prefer + 0.15; k < C.maxStep; k += 0.15) ks.push(k);
+    ks.push(C.maxStep);
     for (const k of ks) {
       const x = base.x + dir.x * D * k;
       const z = base.z + dir.z * D * k;
@@ -374,15 +389,18 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   const _dir = new THREE.Vector3();
   /**
    * The car touched stack `which` (0: a, 1: b; from blockers()), driving along (dx, dz) at carSpeed (units / s);
-   * car: its centre and radius (x, z, r), kept clear of the landing.
+   * car: its footprint (centre x / z, heading angle, half length hl, half width hw), kept clear of the landing.
    */
   function hit(dx, dz, carSpeed, carMaxSpeed, which = 0, car = null) {
     if (S.cool > 0 || carSpeed < C.hitMinSpeed || !(S.mode === "stack" || S.mode === "arch")) return;
     if (car) {
       _avoid.x = car.x;
       _avoid.z = car.z;
-      _avoid.r = car.r;
-    } else _avoid.r = -Infinity;
+      _avoid.sa = Math.sin(car.angle);
+      _avoid.ca = Math.cos(car.angle);
+      _avoid.hl = car.hl;
+      _avoid.hw = car.hw;
+    } else _avoid.hl = -1;
     _dir.set(dx, 0, dz);
     if (_dir.lengthSq() < 1e-6) return;
     onHit(_dir.normalize(), carSpeed, carMaxSpeed, which);

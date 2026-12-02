@@ -8835,7 +8835,7 @@ let _officeSceneAnimationFrame = 0;
       /**
        * The rainbow coil spring toy on the dock beside the duck (officeSlinky.js): stands as a stack, flips into
        * an arch when the car hits it, walks on when hit again. Surfaces under it: the meshes round it (the
-       * dock, the desk, the duck; hidden physics meshes included), found once.
+       * dock, the desk, the duck; hidden physics meshes included; not the cables, it lies over them), found once.
        */
       let _officeSlinky = null;
       /** A stack blocks the car whose bottom is above its top (driving over the dock beside it) only down to this below its base. */
@@ -8850,7 +8850,7 @@ let _officeSceneAnimationFrame = 0;
         const box = new THREE.Box3();
         const surfaces = [];
         model.traverse((o) => {
-          if (!o.isMesh || !o.geometry) return;
+          if (!o.isMesh || !o.geometry || /cable/i.test(o.name)) return; // it can lie over a cable
           box.setFromObject(o);
           if (!box.isEmpty() && box.intersectsBox(around) && box.max.y - box.min.y < 30) surfaces.push(o);
         });
@@ -17123,7 +17123,9 @@ diffuseColor.a = 1.0;
               _officeSlinky.hit(Math.sin(carState.angle) * drive, Math.cos(carState.angle) * drive, Math.abs(_speedBeforeBlocks), carState.maxSpeed, st.which, {
                 x: car.position.x,
                 z: car.position.z,
-                r: Math.max(halfW, halfL) * storedCarScale,
+                angle: carState.angle,
+                hl: halfL * storedCarScale,
+                hw: halfW * storedCarScale,
               });
             }
           }
