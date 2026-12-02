@@ -7,7 +7,7 @@
  * Each shaft is one quad on its axis (from its gap along the sun's direction), turned about that axis to face the
  * camera (in the vertex shader), soft across its width and faded in at the window and out toward its end.
  *
- * createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn }) → { mesh, update(dt, strength, open), dispose() }
+ * createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn }) → { mesh, update(dt, strength, open, tilt), dispose() }
  *   windows: [{ minX, maxX, z }] the glass panels (z: the room side of the glass)
  *   gapYs: the heights of the gaps' centres between the slats (when open)
  *   hitTargets: the meshes a shaft can end on (desk, props, floor)
@@ -17,15 +17,18 @@
 
 /** Tuning (world units of the office: the desk top is at ~6.3, the window glass at z ~-14.3). */
 export const OFFICE_SUN_RAYS = {
-  count: 64, // shafts
-  dir: [-0.45, -0.9, 1], // the sun's direction (into the room: +z, down over the screens onto the desk, slanting to the left)
-  fromY: [9, 42], // the gaps the shafts start at (heights)
+  count: 80, // shafts
+  heading: [-0.45, 1], // the shafts' way across the floor (x / z: into the room, slanting to the left)
+  dipDeg: 14, // how steeply they go down (° below level) through the open slats, which lie level: along the slats
+  // (the slats, 2 deep with gaps of 0.9, let through nothing steeper than ~24°; was 39°, steeper than the slats)
+  followTilt: 1, // as the blinds close the shafts tilt down with the slats (× the slats' tilt)
+  fromY: [7, 24], // the gaps the shafts start at (heights; level shafts from higher pass over the shots)
   x: [-24, 30], // across the windows (only where there is glass)
-  landShare: 0.75, // this share of the shafts are aimed to land on the desk (the rest start anywhere on the glass)
+  landShare: 0.45, // this share of the shafts are aimed to land on the desk (the rest start anywhere on the glass)
   tries: 12, // attempts for each shaft to find a landing whose way back reaches the glass at a gap
   width: [0.8, 3.2], // a shaft's width (narrow ones more often)
   maxLen: 46, // a shaft's longest (when nothing is in its way)
-  opacity: [0.085, 0.26], // each shaft's strength (faint: they add up where they cross; seen mostly against darker parts)
+  opacity: [0.045, 0.14], // each shaft's strength (faint: they add up where they cross; was [0.085, 0.26])
   color: [1.0, 0.93, 0.78], // warm sunlight
   fadeIn: 0.06, // share of its length it fades in over at the window
   fadeOut: 0.45, // share of its length (at the end) it fades out over
@@ -36,7 +39,13 @@ export const OFFICE_SUN_RAYS = {
 
 export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets = [], landOn = null, settings = OFFICE_SUN_RAYS }) {
   const S = settings;
-  const dir = new THREE.Vector3(...S.dir).normalize();
+  const dir = new THREE.Vector3();
+  const setDip = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const h = Math.hypot(S.heading[0], S.heading[1]) || 1;
+    dir.set((S.heading[0] / h) * Math.cos(a), -Math.sin(a), (S.heading[1] / h) * Math.cos(a));
+  };
+  setDip(S.dipDeg); // the layout (and where each shaft ends) is worked out with the blinds open
   let seed = S.seed;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -175,7 +184,9 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
   mesh.receiveShadow = false;
   scene.add(mesh);
 
-  function update(dt, strength, open) {
+  /** tilt: the slats' tilt (radians, down toward the room); the shafts follow it. */
+  function update(dt, strength, open, tilt = 0) {
+    setDip(S.dipDeg + ((tilt * 180) / Math.PI) * S.followTilt);
     mat.uniforms.uTime.value += Math.max(0, dt);
     mat.uniforms.uStrength.value = strength;
     mat.uniforms.uOpen.value = Math.max(0, Math.min(1, open));
