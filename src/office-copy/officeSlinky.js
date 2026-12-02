@@ -49,7 +49,7 @@ export const OFFICE_SLINKY = {
   /** The wobble after landing: start (share of the arch's height), frequency (Hz), fade (1 / s). */
   wobble: { amount: 0.22, sway: 0.12, freq: 2.6, fade: 2.2 },
   /** A hit: the car touching a stack at at least this speed (units / s). */
-  hitMinSpeed: 1.2,
+  hitMinSpeed: 0.6,
   /** The stacks' colliders: the ring's radius plus this. */
   blockPad: 0.04,
   /** Until the first full flip, it goes one of these ways (x / z, the first that has a landing): diagonally off the
@@ -61,13 +61,15 @@ export const OFFICE_SLINKY = {
     [0, 1],
   ],
   /** A hit at this share of the car's top speed or more flips it over; a softer one only tips it (and it falls back). */
-  fullFlipAt: 0.4,
+  fullFlipAt: 0.2,
   /** A tip: how far over it gets (share of the flip's arc) from the softest hit to one just short of a flip. */
   tipReach: [0.22, 0.72],
   /** A flip: how far it lands (× the ring's diameter) from a just-hard-enough hit to one at top speed. */
   stepByHit: [1.3, 2.0],
   /** From the second flip: a hit this hard (share of top speed) or more completes it; softer ones leave an arch. (The first always completes.) */
-  completeAt: 0.7,
+  completeAt: 0.45,
+  /** The first move: this many flips in a row (each completing), the same way, so it gets further onto the desk. */
+  firstFlips: 2,
   /** Completing: the rest of the rings run over through the arch, then its tail lifts and goes over (seconds; the run's share). */
   completeSec: 0.75,
   completeRunShare: 0.4,
@@ -146,6 +148,7 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
     tipBack: false,
     flipped: false, // a full flip has happened (then it goes the car's way)
     complete: false, // this flip goes on to complete (one stack at the landing)
+    chain: 0, // the first move: { left, dir, speed, prefer } for the flips still to go, else 0
     c: 0, // completing: 0..1
   };
 
@@ -333,18 +336,24 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
   }
   function startFlip(dirs, speed, prefer, complete) {
     let L = null;
-    for (const d of dirs) if ((L = landingFor(S.a, d, prefer))) break;
+    let way = null;
+    for (const d of dirs) if ((L = landingFor(S.a, d, prefer))) {
+      way = d;
+      break;
+    }
     if (!L) {
       S.wobT = 0;
       S.wobAmp = 0.5; // blocked: only a shake
       S.mode = "stack";
+      S.chain = 0;
       return;
     }
+    if (!S.flipped) S.chain = { left: C.firstFlips - 1, dir: way, speed, prefer }; // the first move: more flips the same way
     S.b = L;
     S.mode = "flip";
     S.t = 0;
     S.speed = speed;
-    S.complete = complete || !S.flipped; // the first flip always completes
+    S.complete = complete || !S.flipped || !!S.chain; // the first move's flips always complete
     S.flipped = true;
   }
   // A soft hit: the top goes part of the way over (toward where a flip would land), then falls back.
@@ -478,6 +487,12 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt }) {
         S.mode = "stack";
         S.wobT = 0;
         S.wobAmp = 0.5; // it settles with a shake
+        const ch = S.chain;
+        if (ch && ch.left > 0) {
+          ch.left--;
+          startFlip([ch.dir], ch.speed, ch.prefer, true); // on over, the same way
+        }
+        if (S.chain && S.chain.left <= 0 && S.mode !== "flip") S.chain = 0;
       }
     } else if (S.mode === "tip") {
       if (!S.tipBack) {
