@@ -27,6 +27,7 @@ import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
+import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
 
@@ -3708,7 +3709,9 @@ let _officeSceneAnimationFrame = 0;
 
       const MAX_STEER_DEG = 28;
       const MAX_STEER_RAD = (MAX_STEER_DEG * Math.PI) / 180;
-      const CAR_SCALE_MULTIPLIER = 1.24;
+      const CAR_SCALE_MULTIPLIER = 1.3; // the car's size on the desk (was 1.24)
+      /** The car's size against the 1.24 the fixed car-sized values (the hit sparks) were tuned for. */
+      const CAR_SIZE_SHARE = CAR_SCALE_MULTIPLIER / 1.24;
       const carState = {
         speed: 0,
         angle: 0,
@@ -14693,7 +14696,7 @@ diffuseColor.a = 1.0;
        * at 1× they were a few faint dots). Their flash light is in the scene from the start (the light count
        * never changes).
        */
-      const OFFICE_CAR_SPARKS = { size: 1.17, speed: 1, headSize: 2.6, height: 0.35, cooldown: 0.15 };
+      const OFFICE_CAR_SPARKS = { size: 1.17 * CAR_SIZE_SHARE, speed: 1, headSize: 2.6, height: 0.35 * CAR_SIZE_SHARE, cooldown: 0.15 };
       const _officeSparkSettings = scaleImpactSparks(OFFICE_CAR_SPARKS.size, OFFICE_CAR_SPARKS.speed);
       _officeSparkSettings.size *= OFFICE_CAR_SPARKS.headSize;
       const _officeSparks = createImpactSparks({
@@ -14745,6 +14748,44 @@ diffuseColor.a = 1.0;
         const v = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
         const t = Math.min(1, Math.max(0, (v - OFFICE_TIRE_SQUEAL.speedFrom) / (OFFICE_TIRE_SQUEAL.speedFull - OFFICE_TIRE_SQUEAL.speedFrom)));
         return (Math.abs(carState.steerAngle) / MAX_STEER_RAD) * t * t * (3 - 2 * t);
+      }
+      /**
+       * Tyre marks: while the tyres squeal, each wheel lays a black strip on what it drives on (the desk, the dock),
+       * gone after a few seconds (game/skidMarks.js). A mark is the tyre's width (OFFICE_SKID.widthShare of the
+       * wheel's own width, measured once the car is in); not on the ramp or in the air.
+       */
+      const OFFICE_SKID = {
+        widthShare: 0.8, // of a tyre's width (its tread, not its rounded sides)
+        touch: 0.12, // a wheel's bottom within this of the surface under it counts as on it
+      };
+      let _officeSkid = null;
+      const _skidWheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, on: false }));
+      function updateOfficeSkidMarks(dt, turn) {
+        if (!car) return;
+        if (!_officeSkid) {
+          const w = wheelRL || wheelFL;
+          if (!w) return;
+          const ws = new THREE.Box3().setFromObject(w).getSize(new THREE.Vector3());
+          const tyre = Math.min(ws.x, ws.y, ws.z); // a wheel's width: its smallest side
+          _officeSkid = createSkidMarks({ THREE, scene, settings: { ...SKID_MARKS, width: tyre * OFFICE_SKID.widthShare, step: tyre * 0.35, breakAt: tyre * 4 } });
+        }
+        const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
+        const grounded = carState.velY === 0 && !carFalling && !_carAnyWheelOnRamp;
+        for (let wi = 0; wi < 4; wi++) {
+          const o = _skidWheels[wi];
+          const w = wheels[wi];
+          if (!w || !grounded) {
+            o.on = false;
+            continue;
+          }
+          const p = _wheelSyncWorldPos[wi];
+          const wr = (w._physRadius || WHEEL_RADIUS) * storedCarScale;
+          o.x = p.x;
+          o.z = p.z;
+          o.y = _carWheelSurfY[wi];
+          o.on = p.y - wr - o.y < OFFICE_SKID.touch;
+        }
+        _officeSkid.update(dt, _skidWheels, turn);
       }
       const _officeSparkLast = {};
       /** A hit on `what` at (x, z), off its surface (nx, nz, toward the car), at `hitSpeed` (units/s, before the stop). */
@@ -18459,7 +18500,9 @@ diffuseColor.a = 1.0;
             carState.speed < -0.04 || (keys.reverse && !keys.forward && carState.speed <= 0.3), // reversing: low revs only
             simTimeScale, // the ramp jump's slow motion slows the engine too
           );
-          _officeEngine.updateSqueal(officeIntro.state === "done" ? officeCarTurnAmount() : 0); // tyre squeals on sharp turns
+          const _turnNow = officeIntro.state === "done" ? officeCarTurnAmount() : 0;
+          _officeEngine.updateSqueal(_turnNow); // tyre squeals on sharp turns
+          updateOfficeSkidMarks(Math.min(rawDt, 0.1) * simTimeScale, _turnNow); // … and their black marks on the desk
           _officeEngine.updateRoll(officeBottleRollAmount()); // the bottle rolling on the desk
           if (_carLandShakePending && camera === carCamera) {
             triggerCarCam1LandingShake(
