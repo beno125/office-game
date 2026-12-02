@@ -34,13 +34,24 @@ export const OFFICE_SLINKY = {
   tube: 0.017, // a ring's tube radius
   pitch: 0.03, // rings pressed together in a stack (one above the next)
   /** Ring segments (around the ring, around the tube). */
-  segments: [40, 6],
+  segments: [40, 8], // (was [40, 6]: a rounder tube for the grooves' shading)
   /** Its colours along the coil (cycled smoothly, `cycles` times end to end). */
   colors: ["#ec3048", "#f5762a", "#f8cf36", "#9fd33b", "#35c99a", "#5cd3d2", "#f0507a"],
   cycles: 2,
   roughness: 0.32,
   /** Self-light in each ring's own colour (× its colour): bright plastic even on the dim desk, the colours unchanged. */
   selfLit: 0.35,
+  /**
+   * Depth on the stack (it looked flat standing: rings pressed together, evenly lit): each ring darker where it
+   * touches the next (the tube's top and bottom), so the gaps between the rings read as grooves; and darker
+   * toward its outline (where the surface turns away from the view), so the coil's shape stands out; and its
+   * inner side (facing the coil's middle) in shadow, so the inside of the stack looks deep.
+   */
+  groove: 0.6, // darkening where a ring meets the next (0: none)
+  groovePow: 1.6, // how narrow the grooves are (higher: narrower)
+  outline: 0.5, // darkening toward the outline (0: none)
+  outlinePow: 2.2, // how close to the edge it starts (higher: only the very edge)
+  inner: 0.8, // darkening on each ring's inner side (facing the coil's middle): the inside in shadow (0: none)
   /** A flip: how far the end lands (stack to stack, × the ring's diameter), and its shape. */
   step: 1.55,
   archShare: 0.34, // the share of the rings in the arch once landed (the rest split between the stacks)
@@ -122,15 +133,35 @@ export function createOfficeSlinky({ THREE, scene, surfaceY, clearanceAt, blocke
   const geo = new THREE.TorusGeometry(C.radius, C.tube, C.segments[1], C.segments[0]); // in its XY plane, axis +z
   const mat = new THREE.MeshStandardMaterial({ roughness: C.roughness, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace(
-      "#include <emissivemap_fragment>",
-      `#include <emissivemap_fragment>
+    // the ring's own normal (before the instance's turn): its z is along the ring's axis, toward the next ring
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vRingN;\nvarying vec2 vRingP;")
+      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvRingN = normal;\nvRingP = position.xy;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vRingN;\nvarying vec2 vRingP;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
       #ifdef USE_COLOR
         totalEmissiveRadiance += vColor.rgb * ${C.selfLit.toFixed(3)};
       #endif`,
-    );
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+        float ringZ = abs(normalize(vRingN).z);
+        float grooveShade = 1.0 - ${C.groove.toFixed(3)} * pow(ringZ, ${C.groovePow.toFixed(3)});
+        float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
+        float outlineShade = 1.0 - ${C.outline.toFixed(3)} * pow(1.0 - facing, ${C.outlinePow.toFixed(3)});
+        vec3 rn = normalize(vRingN);
+        float outward = dot(rn.xy, normalize(vRingP)); // 1 facing out of the coil, -1 facing its middle
+        float innerShade = 1.0 - ${C.inner.toFixed(3)} * smoothstep(0.1, -0.8, outward);
+        outgoingLight *= grooveShade * outlineShade * innerShade;
+      }
+      #include <opaque_fragment>`,
+      );
   };
-  mat.customProgramCacheKey = () => "officeSlinkySelfLit";
+  mat.customProgramCacheKey = () => "officeSlinkySelfLitDepth";
   const mesh = new THREE.InstancedMesh(geo, mat, N);
   mesh.name = "officeSlinky";
   mesh.castShadow = true;
