@@ -7586,6 +7586,11 @@ let _officeSceneAnimationFrame = 0;
         A.uniforms.uMusaTwist.value = h * H.twist;
       }
 
+      /** The room's walls for the physics, on the floor's four edges, outside it (nothing on the floor changes). */
+      const OFFICE_FLOOR_WALLS = {
+        height: 60, // up from the floor (well over the desk)
+        thickness: 4, // (a fast prop can't go through)
+      };
       function setupFloorPhysics(model) {
         let floorMesh = null;
         model.traverse((node) => {
@@ -7612,6 +7617,32 @@ let _officeSceneAnimationFrame = 0;
           new CANNON.Box(new CANNON.Vec3(size.x / 2, hy, size.z / 2))
         );
         physicsWorld.addBody(floorPhysBody);
+        // Walls around the floor's edges (the window wall behind the desk had none: a knocked prop falling there,
+        // the gumball machine, went past the floor's edge, under it, and stuck there shaking, its gums clicking).
+        const W = OFFICE_FLOOR_WALLS;
+        const wallBody = new CANNON.Body({
+          type: CANNON.Body.STATIC,
+          material: floorPhysMaterial,
+          collisionFilterGroup: 1,
+          collisionFilterMask: -1,
+        });
+        const wy = floorTop + W.height / 2;
+        const hx = size.x / 2;
+        const hz = size.z / 2;
+        const t = W.thickness / 2;
+        // the back one at the window glass (a little in from the floor's edge), so nothing goes into the window
+        let backZ = bb.min.z;
+        model.traverse((node) => {
+          if (!node.isMesh || node.name !== "windowGlass") return;
+          node.updateMatrixWorld(true);
+          const gb = new THREE.Box3().setFromObject(node);
+          if (gb.max.z < center.z && gb.max.z > backZ) backZ = gb.max.z;
+        });
+        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(hx + W.thickness, W.height / 2, t)), new CANNON.Vec3(center.x, wy, backZ - t));
+        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(hx + W.thickness, W.height / 2, t)), new CANNON.Vec3(center.x, wy, bb.max.z + t));
+        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(t, W.height / 2, hz)), new CANNON.Vec3(bb.min.x - t, wy, center.z));
+        wallBody.addShape(new CANNON.Box(new CANNON.Vec3(t, W.height / 2, hz)), new CANNON.Vec3(bb.max.x + t, wy, center.z));
+        physicsWorld.addBody(wallBody);
       }
 
       /**
