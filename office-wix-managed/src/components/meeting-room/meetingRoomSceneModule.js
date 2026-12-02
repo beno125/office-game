@@ -32,6 +32,7 @@ import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinemati
 import { createCameraDrag } from "../game/cameraDrag.js";
 import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
+import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
 
 /**
  * Dev-only perf tooling (both false in production builds):
@@ -12421,6 +12422,41 @@ const meetingRoomCameraDrag = createCameraDrag({
   },
 });
 
+/**
+ * Tyre marks (as in the office, game/skidMarks.js): while a car's tyres squeal, each wheel lays a black strip on
+ * the table (or a surface on it), gone after a few seconds; every car its own set (made once its wheels are in, a
+ * mark the tyre's width), only while it drives (not in a hit, a fall or on the floor). Run with that car loaded.
+ */
+const MEETING_SKID = { max: 900 }; // segments per car
+const _mrSkidWheel = new THREE.Vector3();
+function updateLoadedCarSkidMarks(dt, turn) {
+  const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
+  if (!car.userData.skid) {
+    const w = wheelRL || wheelFL;
+    if (!w) return;
+    const tyre = tyreWidthOf(THREE, car, w);
+    if (!(tyre > 0)) return;
+    car.userData.skid = createSkidMarks({ THREE, scene, settings: { ...SKID_MARKS, max: MEETING_SKID.max, width: tyre, step: tyre * 0.44, breakAt: tyre * 5 } });
+    car.userData.skidWheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, on: false }));
+  }
+  const out = car.userData.skidWheels;
+  const driving = carPhysState === CAR_PHYS.DRIVING;
+  const r = WHEEL_RADIUS * storedCarScale;
+  for (let wi = 0; wi < 4; wi++) {
+    const o = out[wi];
+    const w = wheels[wi];
+    o.on = !!w && driving;
+    if (!o.on) continue;
+    w.getWorldPosition(_mrSkidWheel);
+    o.x = _mrSkidWheel.x;
+    o.z = _mrSkidWheel.z;
+    let y = tableSurfaceY;
+    for (const box of MEETING_DRIVE_SURFACES) y = Math.max(y, boxWheelSurfaceY(box, o.x, o.z, r));
+    o.y = y;
+  }
+  car.userData.skid.update(dt, out, turn);
+}
+
 /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
 const _meetingRoomEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
 /** One car's sounds this frame (run with that car loaded, withCar). */
@@ -12429,7 +12465,9 @@ function updateLoadedCarSound(sound, dt) {
   const speedShare = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
   sound.update(dt, speedShare, keys.forward || keys.reverse, playing, engineReversing(carState.speed, keys), 1);
   const driving = carPhysState === CAR_PHYS.DRIVING; // not in a hit, a fall or on the floor
-  sound.updateSqueal(playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, !driving) : 0);
+  const turn = playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, !driving) : 0;
+  sound.updateSqueal(turn);
+  updateLoadedCarSkidMarks(dt, turn); // … and their marks
 }
 /** The player's car's sounds, and the rival cars' (the same sounds, quieter: RIVAL_CAR_SOUND). */
 function updateMeetingRoomCarSound(dt) {

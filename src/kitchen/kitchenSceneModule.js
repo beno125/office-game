@@ -43,6 +43,7 @@ import { createCupStacks } from "./kitchenCupStacks.js";
 import { createKitchenNapkins } from "./kitchenNapkins.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
+import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
 import {
   CAR_MASS,
   CAR_BUMP_SLIDE_DECAY,
@@ -503,6 +504,36 @@ export function isKitchenSceneReady() {
 
 
 
+      /**
+       * Tyre marks (as in the office, game/skidMarks.js): while a car's tyres squeal, each wheel lays a black strip
+       * on the counter or the ramp, gone after a few seconds; the player's car and the rivals', each its own set
+       * (made once its wheels are in, a mark the tyre's width), none in the air.
+       */
+      const KITCHEN_SKID = { max: 900 }; // segments per car
+      const _kitchenSkidWheel = new THREE.Vector3();
+      function kitchenCarSkidMarks(root, wheels, dt, turn, grounded) {
+        if (!root.userData.skid) {
+          const w = wheels[2] || wheels[0];
+          if (!w) return;
+          const tyre = tyreWidthOf(THREE, root, w);
+          if (!(tyre > 0)) return;
+          root.userData.skid = createSkidMarks({ THREE, scene, settings: { ...SKID_MARKS, max: KITCHEN_SKID.max, width: tyre, step: tyre * 0.44, breakAt: tyre * 5 } });
+          root.userData.skidWheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, on: false }));
+        }
+        const out = root.userData.skidWheels;
+        for (let wi = 0; wi < 4; wi++) {
+          const o = out[wi];
+          const w = wheels[wi];
+          o.on = !!w && grounded;
+          if (!o.on) continue;
+          w.getWorldPosition(_kitchenSkidWheel);
+          o.x = _kitchenSkidWheel.x;
+          o.z = _kitchenSkidWheel.z;
+          o.y = kitchenGroundY(o.x, o.z); // the counter or the ramp under it
+        }
+        root.userData.skid.update(dt, out, turn);
+      }
+
       /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
       const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
       function updateKitchenCarSound(rawDt) {
@@ -517,7 +548,10 @@ export function isKitchenSceneReady() {
           _kitchenTimeScale, // the ramp jump's slow motion slows the engine too
         );
         const inAir = carFalling || carState.velY !== 0;
-        _kitchenEngine.updateSqueal(playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, inAir) : 0);
+        const turn = playing ? tireSquealTurn(carState.steerAngle / MAX_STEER_RAD, speedShare, inAir) : 0;
+        _kitchenEngine.updateSqueal(turn);
+        const simDt = Math.min(rawDt, 0.1) * _kitchenTimeScale;
+        kitchenCarSkidMarks(car, [wheelFL, wheelFR, wheelRL, wheelRR], simDt, turn, !inAir); // … and their marks
         // the rival cars: the same sounds, quieter (RIVAL_CAR_SOUND)
         for (const rc of _raceCars) {
           if (rc.isPlayer) continue;
@@ -529,7 +563,9 @@ export function isKitchenSceneReady() {
           const input = rc.soundInput || _raceNoInput;
           const share = Math.abs(st.speed) / Math.max(0.01, st.maxSpeed);
           rc.sound.update(Math.min(rawDt, 0.1), share, input.forward || input.reverse, playing, engineReversing(st.speed, input), _kitchenTimeScale);
-          rc.sound.updateSqueal(playing ? tireSquealTurn(st.steerAngle / MAX_STEER_RAD, share, st.velY !== 0) : 0);
+          const rcTurn = playing ? tireSquealTurn(st.steerAngle / MAX_STEER_RAD, share, st.velY !== 0) : 0;
+          rc.sound.updateSqueal(rcTurn);
+          kitchenCarSkidMarks(rc.root, rc.wheels, simDt, rcTurn, st.velY === 0);
         }
       }
 

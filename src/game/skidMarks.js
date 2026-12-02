@@ -36,6 +36,33 @@ export function scaleSkidMarks(size, base = SKID_MARKS) {
   return { ...base, width: base.width * size, step: base.step * size, breakAt: base.breakAt * size, lift: base.lift * size, tread: base.tread / size };
 }
 
+const _tw = { inv: null, m: null, box: null, part: null };
+/**
+ * A tyre's width (world units): `wheel`'s extent across `carRoot` (its local x), from the wheel meshes' own
+ * bounds, so whatever way the car faces; times `share` (the tread, not the rounded sides).
+ */
+export function tyreWidthOf(THREE, carRoot, wheel, share = 0.8) {
+  if (!_tw.inv) {
+    _tw.inv = new THREE.Matrix4();
+    _tw.m = new THREE.Matrix4();
+    _tw.box = new THREE.Box3();
+    _tw.part = new THREE.Box3();
+  }
+  carRoot.updateMatrixWorld(true);
+  _tw.inv.copy(carRoot.matrixWorld).invert();
+  _tw.box.makeEmpty();
+  wheel.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    _tw.m.multiplyMatrices(_tw.inv, o.matrixWorld);
+    _tw.box.union(_tw.part.copy(o.geometry.boundingBox).applyMatrix4(_tw.m));
+  });
+  if (_tw.box.isEmpty()) return 0;
+  const sx = new THREE.Vector3();
+  carRoot.getWorldScale(sx);
+  return (_tw.box.max.x - _tw.box.min.x) * sx.x * share;
+}
+
 export function createSkidMarks({ THREE, scene, settings = SKID_MARKS, wheelCount = 4 }) {
   const S = settings;
   const M = S.max;
