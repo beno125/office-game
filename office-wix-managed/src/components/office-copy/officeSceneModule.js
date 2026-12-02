@@ -3277,6 +3277,8 @@ let _officeSceneAnimationFrame = 0;
       const OFFICE_BRIGHT_WARMTH = { color: 0xffd9a8, amount: 0.3 }; // amount was 0.12, then 0.2
       /** On top of it, a very light touch of a warm yellow (sunlight's), mixed in the same way (was: none). */
       const OFFICE_BRIGHT_YELLOW = { color: 0xfff0b0, amount: 0.14 };
+      /** Bright mode's lights, all of them (and the shadow lights' bright side), at this share of their set intensity. */
+      const OFFICE_BRIGHT_LIGHT_LEVEL = 0.93; // was 1
       {
         const warm = new THREE.Color(OFFICE_BRIGHT_WARMTH.color);
         const yellow = new THREE.Color(OFFICE_BRIGHT_YELLOW.color);
@@ -3285,6 +3287,7 @@ let _officeSceneAnimationFrame = 0;
         for (const v of Object.values(brightMode)) {
           if (!v || typeof v !== "object") continue;
           for (const k of ["color", "sky", "ground"]) if (typeof v[k] === "number") v[k] = tint(v[k]);
+          if (typeof v.intensity === "number") v.intensity *= OFFICE_BRIGHT_LIGHT_LEVEL;
         }
       }
       /**
@@ -3402,7 +3405,7 @@ let _officeSceneAnimationFrame = 0;
         wallShadowLight.color.lerpColors(_cDark, _cBright, b);
         carShadowLight.intensity = wallShadowLight.intensity = _blendBright(
           GAMING_DARK.shadowLights.intensity,
-          SHADOW_LIGHT_BRIGHT_INTENSITY,
+          SHADOW_LIGHT_BRIGHT_INTENSITY * OFFICE_BRIGHT_LIGHT_LEVEL,
         );
         const accentK = darkBlueStr * _gamingAccentLevel;
         for (let i = 0; i < _gamingAccentLights.length; i++) {
