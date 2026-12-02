@@ -3275,10 +3275,13 @@ let _officeSceneAnimationFrame = 0;
        * warm amber. Intensities, the background and dark mode are unchanged.
        */
       const OFFICE_BRIGHT_WARMTH = { color: 0xffd9a8, amount: 0.3 }; // amount was 0.12, then 0.2
+      /** On top of it, a very light touch of a warm yellow (sunlight's), mixed in the same way (was: none). */
+      const OFFICE_BRIGHT_YELLOW = { color: 0xfff0b0, amount: 0.14 };
       {
         const warm = new THREE.Color(OFFICE_BRIGHT_WARMTH.color);
+        const yellow = new THREE.Color(OFFICE_BRIGHT_YELLOW.color);
         const c = new THREE.Color();
-        const tint = (hex) => c.setHex(hex).lerp(warm, OFFICE_BRIGHT_WARMTH.amount).getHex();
+        const tint = (hex) => c.setHex(hex).lerp(warm, OFFICE_BRIGHT_WARMTH.amount).lerp(yellow, OFFICE_BRIGHT_YELLOW.amount).getHex();
         for (const v of Object.values(brightMode)) {
           if (!v || typeof v !== "object") continue;
           for (const k of ["color", "sky", "ground"]) if (typeof v[k] === "number") v[k] = tint(v[k]);
