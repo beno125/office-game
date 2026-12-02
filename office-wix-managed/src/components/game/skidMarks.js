@@ -21,7 +21,9 @@ export const SKID_MARKS = {
   lift: 0.008, // above the ground (plus a polygon offset)
   on: CAR_ENGINE_SOUND.squealOn, // turn amount that starts the marks (the squeal's start) …
   off: CAR_ENGINE_SOUND.squealOff, // … and below which they stop
-  opacity: [0.62, 0.9], // the marks' darkness at `on` and at a full turn
+  opacity: [0.08, 0.55], // the marks' darkness as the squeal starts / ends and at the turn's peak (was [0.62, 0.9])
+  peak: 0.85, // turn amount at which a mark is its darkest (from `off` up to this it darkens gradually)
+  rise: 0.4, // s: a new squeal's marks darken in over this (faint at its start)
   life: 4.5, // s: gone after this …
   fadeFrom: 2.2, // … fading out from this age
   tread: 9, // tread stripes per unit along the strip
@@ -105,8 +107,9 @@ export function createSkidMarks({ THREE, scene, settings = SKID_MARKS, wheelCoun
   let now = 0;
   let next = 0; // the next segment to (re)use
   let active = false;
+  let activeFor = 0; // s since the marks started
   // Each wheel's strip: its last point, its last edge's two vertices, how far along.
-  const trails = Array.from({ length: wheelCount }, () => ({ has: false, x: 0, y: 0, z: 0, lx: 0, lz: 0, rx: 0, rz: 0, ly: 0, v: 0 }));
+  const trails = Array.from({ length: wheelCount }, () => ({ has: false, x: 0, y: 0, z: 0, lx: 0, lz: 0, rx: 0, rz: 0, ly: 0, v: 0, d: 0 }));
   let lo = Infinity; // the segments written this frame (to upload just those)
   let hi = -1;
 
@@ -134,7 +137,9 @@ export function createSkidMarks({ THREE, scene, settings = SKID_MARKS, wheelCoun
     uv[q + 4] = 0; uv[q + 5] = v1; uv[q + 6] = 1; uv[q + 7] = v1;
     const b = i * 4;
     born[b] = born[b + 1] = born[b + 2] = born[b + 3] = now;
-    dark[b] = dark[b + 1] = dark[b + 2] = dark[b + 3] = d;
+    dark[b] = dark[b + 1] = t.d; // the start edge keeps the strip's last darkness: a smooth change along it
+    dark[b + 2] = dark[b + 3] = d;
+    t.d = d;
     t.lx = x + sx; t.lz = z + sz; t.rx = x - sx; t.rz = z - sz; t.ly = yy;
     t.x = x; t.y = y; t.z = z; t.v = v1;
     if (i < lo) lo = i;
@@ -145,13 +150,18 @@ export function createSkidMarks({ THREE, scene, settings = SKID_MARKS, wheelCoun
     t.x = w.x; t.y = w.y; t.z = w.z;
     t.lx = t.rx = w.x; t.lz = t.rz = w.z; t.ly = w.y + S.lift; // a point: the first segment widens from it
     t.v = 0;
+    t.d = 0; // a strip starts from nothing
   }
 
   function update(dt, wheels, turn) {
     now += Math.max(0, dt);
     mat.uniforms.uNow.value = now;
     active = active ? turn >= S.off : turn >= S.on;
-    const k = Math.min(1, Math.max(0, (turn - S.off) / Math.max(0.01, 1 - S.off)));
+    activeFor = active ? activeFor + Math.max(0, dt) : 0;
+    // Darkest at the turn's peak; fainter toward the squeal's start (rising in) and its end (the turn easing off).
+    const x = Math.min(1, Math.max(0, (turn - S.off) / Math.max(0.01, S.peak - S.off)));
+    const rise = Math.min(1, activeFor / Math.max(0.01, S.rise));
+    const k = x * x * (3 - 2 * x) * rise * rise * (3 - 2 * rise);
     const d = S.opacity[0] + (S.opacity[1] - S.opacity[0]) * k;
     lo = Infinity;
     hi = -1;
