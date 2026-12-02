@@ -3258,15 +3258,15 @@ let _officeSceneAnimationFrame = 0;
       const _mainLightDownPoints = [];
       const brightMode = {
         background: 0xe8e4de,
-        ambient: { color: 0xfff4e8, intensity: 0.55 },
-        hemisphere: { sky: 0xd8d0c0, ground: 0xf5e0c0, intensity: 0.35 },
+        ambient: { color: 0xfff4e8, intensity: 0.3 }, // was 0.55: the flat fill washed it out (white parts burnt, little shape)
+        hemisphere: { sky: 0xd8d0c0, ground: 0xf5e0c0, intensity: 0.23 }, // was 0.35
         dirPink: { color: 0xffe8d0, intensity: 0.22 },
         dirBlue: { color: 0xccddee, intensity: 0.2 },
         dirFillPink: { color: 0xfff0e0, intensity: 0.15 },
         dirFillBlue: { color: 0xdde8f0, intensity: 0.12 },
         pointPink: { color: 0xffe8d0, intensity: 0.08 },
         pointBlue: { color: 0xccddee, intensity: 0.06 },
-        warmKey: { color: 0xfff0dd, intensity: 0.6 },
+        warmKey: { color: 0xfff0dd, intensity: 0.69 }, // was 0.6: a little more of the shaping light in its place
         warmFill: { color: 0xffe8cc, intensity: 0.35 },
       };
       /**
