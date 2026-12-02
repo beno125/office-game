@@ -3287,6 +3287,15 @@ let _officeSceneAnimationFrame = 0;
           for (const k of ["color", "sky", "ground"]) if (typeof v[k] === "number") v[k] = tint(v[k]);
         }
       }
+      /**
+       * The desk's legs (Cube.001; "Cube001" here) in bright mode: metal painted white, matte (like the desk's white
+       * parts, "tablewhite" 0xe7e7e7, a little less glossy). Its own material is full metal (metalness 1) with no
+       * environment to reflect, so it rendered nearly black: that is kept in dark mode; bright mode blends to the paint.
+       * The same paint on the legs' cross bars (tabkeRightLeg.005, tabkeRightLeg.009: were the desk's "tablewhite").
+       */
+      const DESK_LEGS_BRIGHT = { color: 0xe7e7e7, metalness: 0.15, roughness: 0.62 };
+      const DESK_LEGS_NAMES = ["Cube001", "tabkeRightLeg005", "tabkeRightLeg009"];
+      const _deskLegPaint = []; // { mat, dark: { color, metalness, roughness } }
       let lightBlend = 0;
       let lightBlendTarget = 0;
       let _portalSceneDarkness = 0;
@@ -3299,6 +3308,12 @@ let _officeSceneAnimationFrame = 0;
       const _cBright = new THREE.Color();
       function applyLightBlend(b) {
         const _blendBright = (darkV, brightV) => darkV + (brightV - darkV) * b;
+        for (const P of _deskLegPaint) {
+          _cBright.setHex(DESK_LEGS_BRIGHT.color);
+          P.mat.color.lerpColors(P.dark.color, _cBright, b);
+          P.mat.metalness = _blendBright(P.dark.metalness, DESK_LEGS_BRIGHT.metalness);
+          P.mat.roughness = _blendBright(P.dark.roughness, DESK_LEGS_BRIGHT.roughness);
+        }
         _cDark.setHex(darkMode.background);
         _cBright.setHex(brightMode.background);
         scene.background.lerpColors(_cDark, _cBright, b);
@@ -16578,6 +16593,15 @@ diffuseColor.a = 1.0;
           } catch (e) {
             console.warn("Sun rays setup failed:", e);
           }
+          // The desk's legs: their own materials (copies: not shared), blended per mode in applyLightBlend.
+          for (const name of DESK_LEGS_NAMES) {
+            const legs = model.getObjectByName(name);
+            if (!legs || !legs.isMesh || !legs.material || Array.isArray(legs.material)) continue;
+            legs.material = legs.material.clone();
+            const m = legs.material;
+            _deskLegPaint.push({ mat: m, dark: { color: m.color.clone(), metalness: m.metalness, roughness: m.roughness } });
+          }
+          applyLightBlend(lightBlend);
           duplicateRoomRoofPlane(model);
           duplicateRoomLight(model);
           setupFlameEffects(model);
