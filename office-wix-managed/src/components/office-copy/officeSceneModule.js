@@ -31,6 +31,7 @@ import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
+import { createOfficeSunRays } from "./officeSunRays.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -2482,6 +2483,7 @@ let _officeSceneAnimationFrame = 0;
       /** Advances the intro; returns this frame's camera pose (null once it's done or before the rig exists). */
       function updateOfficeIntro(rawDt) {
         const realDt = Math.min(rawDt, OFFICE_INTRO_MAX_STEP);
+        updateOfficeIntroSunRays(realDt);
         if (officeIntro.state === "done") {
           officeIntro.updateLetterbox(realDt);
           return null;
@@ -11739,6 +11741,73 @@ let _officeSceneAnimationFrame = 0;
       let windowTrisInstanced = null;
       const _windowTrisGroupMatrices = [];
       const _windowTrisM = new THREE.Matrix4();
+      // ---- Sun rays through the blinds (the intro's bright shots; officeSunRays.js) ----
+      let _officeSunRays = null;
+      let _sunRaySlat = null; // the slats' spacing, depth and thickness (world), for how open the gaps are
+      function setupOfficeSunRays(model) {
+        if (_officeSunRays) _officeSunRays.dispose();
+        _officeSunRays = null;
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3();
+        // The glass panels on the wall behind the desk (thin in z, facing the room).
+        const windows = [];
+        model.traverse((o) => {
+          if (!o.isMesh || o.name !== "windowGlass") return;
+          box.setFromObject(o);
+          if (box.max.z - box.min.z < 0.5 && box.max.z < -5) windows.push({ minX: box.min.x, maxX: box.max.x, z: box.max.z + 0.08 });
+        });
+        // The gaps: halfway between the centre window's slats (as laid out: open).
+        const ys = [];
+        let depth = 0;
+        let thick = 0;
+        for (let i = 0; i < windowTrisMeshes.length && i < WINDOW_TRIS_DUPLICATE_COUNT; i++) {
+          const m = windowTrisMeshes[i];
+          box.setFromObject(m);
+          ys.push((box.min.y + box.max.y) / 2);
+          if (i === 0) {
+            if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+            const g = m.geometry.boundingBox;
+            const sc = m.getWorldScale(new THREE.Vector3());
+            depth = (g.max.z - g.min.z) * Math.abs(sc.z);
+            thick = (g.max.y - g.min.y) * Math.abs(sc.y);
+          }
+        }
+        ys.sort((a, b) => b - a);
+        const gapYs = [];
+        for (let i = 0; i + 1 < ys.length; i++) gapYs.push((ys[i] + ys[i + 1]) / 2);
+        const spacing = ys.length > 1 ? (ys[0] - ys[ys.length - 1]) / (ys.length - 1) : 0;
+        if (!windows.length || !gapYs.length || !(spacing > 0)) return;
+        _sunRaySlat = { spacing, depth, thick };
+        // What a shaft ends on: the room's visible surfaces (not the window itself, nor hidden physics shapes).
+        const hitTargets = [];
+        model.traverse((o) => {
+          if (!o.isMesh || !o.visible || /window|physic/i.test(o.name)) return;
+          for (let p = o.parent; p; p = p.parent) if (!p.visible) return;
+          hitTargets.push(o);
+        });
+        // Most shafts land on the desk's top (where the shots look).
+        let landOn = null;
+        if (tablePlateMesh) {
+          box.setFromObject(tablePlateMesh);
+          landOn = { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, y: box.max.y };
+        }
+        _officeSunRays = createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn });
+      }
+      /** How open the gaps between the slats are (0..1): the slats tilt (with lightBlend) until they overlap. */
+      function sunRayGapOpen() {
+        const S = _sunRaySlat;
+        if (!S) return 0;
+        const rot = (1 - lightBlend) * WINDOW_TRIS_DARK_ROTATION_X;
+        const full = S.spacing - S.thick;
+        const gap = S.spacing - S.depth * Math.sin(rot) - S.thick * Math.cos(rot);
+        return full > 0 ? Math.max(0, Math.min(1, gap / full)) : 0;
+      }
+      /** On in the intro's bright shots (the opening and the blinds, until they close); off otherwise. */
+      function updateOfficeIntroSunRays(dt) {
+        if (!_officeSunRays) return;
+        const on = officeIntro.state === "playing" && officeIntro.t < officeIntro.shotStart("musaHand");
+        _officeSunRays.update(dt, on ? 1 : 0, sunRayGapOpen());
+      }
       function buildWindowTrisInstanced() {
         const n = windowTrisMeshes.length;
         if (windowTrisInstanced || !n) return;
@@ -16501,6 +16570,11 @@ diffuseColor.a = 1.0;
           setupReflectionPlane(model);
 
           duplicateWindowTris(model);
+          try {
+            setupOfficeSunRays(model);
+          } catch (e) {
+            console.warn("Sun rays setup failed:", e);
+          }
           duplicateRoomRoofPlane(model);
           duplicateRoomLight(model);
           setupFlameEffects(model);
