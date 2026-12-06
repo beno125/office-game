@@ -4062,7 +4062,7 @@ let _officeSceneAnimationFrame = 0;
        * the scene's time scale, like the ramp jump's, so the car, the hand, their effects and the engine all slow,
        * and the slow motion's own look (letterbox, grade: updateOfficeJumpCinema) comes with it.
        */
-      const HAND_WALK_SLOW_MO = { scale: 0.28, from: 0.1, to: 0.7, ramp: 0.14 };
+      const HAND_WALK_SLOW_MO = { scale: 0.24, from: 0.04, to: 0.92, ramp: 0.12 }; // (was ×0.28 from 0.1 to 0.7: too short)
       function getHandWalkSlowMoScale() {
         if (_handWalkZPhase !== 1) return 1;
         const S = HAND_WALK_SLOW_MO;
@@ -12964,9 +12964,9 @@ let _officeSceneAnimationFrame = 0;
       const _handWalkCamState = { active: false, hand: null, car: null, walkDir: 1, tableY: 0 };
       function applyHandWalkCamera(dt) {
         const st = _handWalkCamState;
-        st.active = _handWalkZPhase !== 0 && !carFalling;
+        st.active = _handWalkZPhase !== 0; // also once the car has fallen off: the shot stays on the hand going back
         st.hand = getHandWalkFxWorldPosition(_handWalkCamHand) ? _handWalkCamHand : null;
-        st.car = car ? car.position : null;
+        st.car = car && !carFalling && _handWalkZPhase === 1 ? car.position : null; // the car framed only while pushed
         st.walkDir = _handWalkZPhase === 2 ? -1 : 1;
         st.tableY = tableSurfaceY;
         handWalkCamera.apply(camera, dt, st);
@@ -13232,7 +13232,15 @@ let _officeSceneAnimationFrame = 0;
           _handWalkBigFxWind,
           _handWalkBigFxWindSign,
         );
-        handWalkExtraFx.update(dt, _handWalkBigFxFade, pivotPos, tableSurfaceY, camera);
+        handWalkExtraFx.update(
+          dt,
+          _handWalkBigFxFade,
+          pivotPos,
+          tableSurfaceY,
+          camera,
+          car && !carFalling ? car.position : null, // the smoke rush flows round it
+          car ? ((halfW + halfL) / 2) * storedCarScale : 1, // its size round (between its width and length)
+        );
         const showPivot =
           (_handWalkSmallFxFade > 0.02 || _handWalkBigFxFade > 0.02) && pivotPos;
         updateHandWalkFxPivotGizmo(pivotPos, showPivot);

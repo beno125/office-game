@@ -4,13 +4,16 @@
  *   - green lightning between the table and the hand: bolts shooting out of the table up into it, and from it
  *     down into the table, each a short flickering zig-zag with a branch or two and a flash where it meets
  *     the table;
+ *   - a rush of smoke thrown ahead of the hand as it charges, flowing round the car (splitting either side of
+ *     it, curling up over it) like the blast round a car in an action shot;
  *   - their light on what is round the hand: a green light that flashes with each bolt, and a softer one over
  *     the smoke trail.
  *
  * Everything follows `fade` (0..1, the walk's own effect: 0 at rest). The lights are in the scene from the
  * start (the light count never changes, no shader recompiles).
  *
- * createOfficeHandWalkFx({ THREE, scene, lightLayers }) → { update(dt, fade, handPos, tableY, camera), dispose() }
+ * createOfficeHandWalkFx({ THREE, scene, lightLayers }) →
+ *   { update(dt, fade, handPos, tableY, camera, carPos, carRadius), dispose() }
  */
 
 /** Tuning (world units of the office scene; the hand is ~1 across). */
@@ -28,6 +31,27 @@ export const OFFICE_HAND_WALK_FX = {
     jitter: 0.32, // and this far round it
     opacity: 0.5, // (was 0.42)
     brightness: 2.1, // its colour × this (a glow of its own; was 1.6)
+  },
+  /** The rush of smoke ahead of the charging hand, flowing round the car. */
+  rush: {
+    max: 700,
+    perSec: 420, // emitted a second (at full fade, while the hand charges)
+    minSpeed: 2.5, // units / s: the hand charging from this speed
+    ahead: 0.55, // born this far ahead of the hand …
+    spread: 0.45, // … this far either side of its path
+    height: [0.08, 0.7], // … this high over the table
+    speed: [1.6, 2.4], // × the hand's speed, thrown forward (past the car, which goes as fast as the hand)
+    side: 0.9, // units / s sideways at most (random)
+    up: [0.05, 0.55], // units / s up
+    drag: 0.9, // 1 / s: it slows as it spreads
+    swirl: 1.6, // units / s²: its billowing (a slow turbulence)
+    around: 3, // a little push out from the car (units / s² at its edge) …
+    aroundReach: 1.9, // … from this far (× the car's radius); there its flow into the car turns along it
+    overCar: 2.2, // units / s² up as it meets the car (curling over it)
+    life: [0.9, 1.7], // s
+    size: [0.45, 2.9], // world units: as it starts / at its end (each ± 30%)
+    opacity: 0.55,
+    brightness: 2.3,
   },
   bolts: {
     max: 12, // at once (was 9)
@@ -181,6 +205,150 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     sLife[i] = rand(SM.life[0], SM.life[1]);
     sScale[i] = rand(0.7, 1.3);
     sSeed[i] = Math.random();
+  }
+
+  // --- The rush of smoke ahead of the charging hand (the same puffs, its own pool and motion). ---
+  const RU = S.rush;
+  const rN = RU.max;
+  const rPos = new Float32Array(rN * 3);
+  const rSize = new Float32Array(rN);
+  const rAlpha = new Float32Array(rN);
+  const rVel = new Float32Array(rN * 3);
+  const rAge = new Float32Array(rN).fill(1e9);
+  const rLife = new Float32Array(rN).fill(1);
+  const rScale = new Float32Array(rN);
+  const rSeed = new Float32Array(rN);
+  let rNext = 0;
+  const rushGeo = new THREE.BufferGeometry();
+  const aRPos = new THREE.BufferAttribute(rPos, 3).setUsage(THREE.DynamicDrawUsage);
+  const aRSize = new THREE.BufferAttribute(rSize, 1).setUsage(THREE.DynamicDrawUsage);
+  const aRAlpha = new THREE.BufferAttribute(rAlpha, 1).setUsage(THREE.DynamicDrawUsage);
+  const aRSeed = new THREE.BufferAttribute(rSeed, 1).setUsage(THREE.DynamicDrawUsage);
+  rushGeo.setAttribute("position", aRPos);
+  rushGeo.setAttribute("size", aRSize);
+  rushGeo.setAttribute("alpha", aRAlpha);
+  rushGeo.setAttribute("seed", aRSeed);
+  const rushMat = smokeMat.clone();
+  rushMat.uniforms.uColor.value = green.clone().multiplyScalar(RU.brightness);
+  rushMat.uniforms.uViewH = viewH; // shared with the trail's
+  const rushSmoke = new THREE.Points(rushGeo, rushMat);
+  rushSmoke.name = "handWalkSmokeRush";
+  rushSmoke.frustumCulled = false;
+  rushSmoke.renderOrder = 4;
+  rushSmoke.visible = false;
+  rushSmoke.onBeforeRender = smoke.onBeforeRender;
+  scene.add(rushSmoke);
+  const lastRushHand = new THREE.Vector3();
+  let haveRushHand = false;
+  let rushTime = 0;
+
+  function emitRush(hand, dx, dz, handSpeed, tableY) {
+    const i = rNext;
+    rNext = (rNext + 1) % rN;
+    const sx = -dz; // across the path
+    const sz = dx;
+    const across = (Math.random() * 2 - 1) * RU.spread;
+    rPos[i * 3] = hand.x + dx * RU.ahead + sx * across;
+    rPos[i * 3 + 1] = tableY + rand(RU.height[0], RU.height[1]);
+    rPos[i * 3 + 2] = hand.z + dz * RU.ahead + sz * across;
+    const v = handSpeed * rand(RU.speed[0], RU.speed[1]);
+    const side = (Math.random() * 2 - 1) * RU.side;
+    rVel[i * 3] = dx * v + sx * side;
+    rVel[i * 3 + 1] = rand(RU.up[0], RU.up[1]);
+    rVel[i * 3 + 2] = dz * v + sz * side;
+    rAge[i] = 0;
+    rLife[i] = rand(RU.life[0], RU.life[1]);
+    rScale[i] = rand(0.7, 1.3);
+    rSeed[i] = Math.random();
+  }
+  function updateRush(dt, on, f, hand, tableY, carPos, carR) {
+    rushTime += dt;
+    if (on && dt > 0) {
+      if (haveRushHand) {
+        const hx = (hand.x - lastRushHand.x) / dt;
+        const hz = (hand.z - lastRushHand.z) / dt;
+        const hs = Math.hypot(hx, hz);
+        if (hs > RU.minSpeed && hs < 200) {
+          const n = Math.floor(RU.perSec * dt * f * Math.min(1, hs / (RU.minSpeed * 3)) + Math.random());
+          for (let k = 0; k < n; k++) emitRush(hand, hx / hs, hz / hs, hs, tableY);
+        }
+      }
+      lastRushHand.copy(hand);
+      haveRushHand = true;
+    } else {
+      haveRushHand = false;
+    }
+    const R = carPos ? Math.max(0.2, carR || 1) : 0;
+    const reach = R * RU.aroundReach;
+    const drag = Math.exp(-dt * RU.drag);
+    let live = 0;
+    for (let i = 0; i < rN; i++) {
+      if (rAge[i] >= rLife[i]) {
+        rAlpha[i] = 0;
+        continue;
+      }
+      rAge[i] += dt;
+      const t = rAge[i] / rLife[i];
+      if (t >= 1) {
+        rAlpha[i] = 0;
+        continue;
+      }
+      live++;
+      const j = i * 3;
+      // billowing: a slow swirl of its own
+      const ph = rSeed[i] * 6.283 + rushTime * 2.1;
+      rVel[j] += Math.sin(ph) * RU.swirl * dt;
+      rVel[j + 2] += Math.cos(ph * 1.3) * RU.swirl * dt;
+      // round the car (a flow round it): its motion into the car turned along it, either side (same speed),
+      // a little push out, and up over it; harder the nearer
+      if (R > 0) {
+        const ox = rPos[j] - carPos.x;
+        const oz = rPos[j + 2] - carPos.z;
+        const r = Math.hypot(ox, oz);
+        if (r < reach && r > 1e-4) {
+          const k = 1 - r / reach;
+          const nx = ox / r;
+          const nz = oz / r;
+          const vn = rVel[j] * nx + rVel[j + 2] * nz; // < 0: heading into the car
+          if (vn < 0) {
+            // the tangent on its own side of the car (by how it already moves round it; else by its seed)
+            let tx = -nz;
+            let tz = nx;
+            const vt = rVel[j] * tx + rVel[j + 2] * tz;
+            if (vt < 0 || (vt === 0 && rSeed[i] < 0.5)) {
+              tx = -tx;
+              tz = -tz;
+            }
+            const turn = Math.min(1, k * 2.2);
+            rVel[j] += (-nx * vn + tx * -vn) * turn;
+            rVel[j + 2] += (-nz * vn + tz * -vn) * turn;
+          }
+          const push = RU.around * k * k;
+          rVel[j] += nx * push * dt;
+          rVel[j + 2] += nz * push * dt;
+          rVel[j + 1] += RU.overCar * k * dt;
+          if (r < R * 0.8) {
+            // never through it
+            rPos[j] = carPos.x + (ox / r) * R * 0.8;
+            rPos[j + 2] = carPos.z + (oz / r) * R * 0.8;
+          }
+        }
+      }
+      rVel[j] *= drag;
+      rVel[j + 1] *= drag;
+      rVel[j + 2] *= drag;
+      rPos[j] += rVel[j] * dt;
+      rPos[j + 1] += rVel[j + 1] * dt;
+      rPos[j + 2] += rVel[j + 2] * dt;
+      if (rPos[j + 1] < tableY + 0.06) {
+        rPos[j + 1] = tableY + 0.06;
+        if (rVel[j + 1] < 0) rVel[j + 1] *= -0.3;
+      }
+      rSize[i] = (RU.size[0] + (RU.size[1] - RU.size[0]) * Math.sqrt(t)) * rScale[i];
+      rAlpha[i] = RU.opacity * Math.min(1, t / 0.06) * (1 - Math.pow(t, 1.6));
+    }
+    rushSmoke.visible = live > 0;
+    if (live > 0) aRPos.needsUpdate = aRSize.needsUpdate = aRAlpha.needsUpdate = aRSeed.needsUpdate = true;
   }
 
   // --- The lightning: camera-facing ribbons (a bolt and its branches), rebuilt each frame. ---
@@ -456,10 +624,11 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     fA[slot] = 0;
   }
 
-  function update(dt, fade, handPos, tableY, camera) {
+  function update(dt, fade, handPos, tableY, camera, carPos = null, carRadius = 1) {
     dt = Math.min(Math.max(dt || 0, 0), 0.1);
     const f = Math.max(0, Math.min(1, fade || 0));
     const on = f > 0.01 && handPos && camera;
+    updateRush(dt, on, f, handPos, tableY, carPos, carRadius);
 
     // Smoke: emitted along the hand's path (and a little on the spot), aged and faded.
     let live = 0;
@@ -583,7 +752,9 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   }
 
   function dispose() {
-    for (const o of [smoke, boltMesh, flashes, flashLight, trailLight]) o.removeFromParent();
+    for (const o of [smoke, rushSmoke, boltMesh, flashes, flashLight, trailLight]) o.removeFromParent();
+    rushGeo.dispose();
+    rushMat.dispose();
     smokeGeo.dispose();
     smokeMat.dispose();
     boltGeo.dispose();

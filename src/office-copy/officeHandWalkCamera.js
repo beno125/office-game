@@ -1,7 +1,8 @@
 /**
  * The hand's walk, filmed: while the hand chases the car (its walk out and back), the camera moves in close to
  * a low side shot of it, the hand and the car in frame together (the car pushed along in front of it), tracking
- * them as they go; when the walk ends it eases back to the game's own camera.
+ * them as they go; then the hand alone as it walks back to its place (not the car falling off the table);
+ * when the walk ends it holds a moment and eases back to the game's own camera.
  *
  * The shot looks across the walk (side on), from the side away from the game's camera (was: its side), framing the hand and the
  * car between them (further out when they are far apart), a little ahead of the hand.
@@ -15,7 +16,7 @@
 export const OFFICE_HAND_WALK_CAMERA = {
   easeIn: 0.55, // s: from the game's camera into the shot
   easeOut: 0.8, // s: back to the game's camera after the walk
-  hold: 0.25, // s: the shot held after the walk ends, before easing back
+  hold: 0.7, // s: the shot held after the walk ends (the hand back in its place), before easing back (was 0.25)
   distance: [5.6, 10], // from the framed point: nearest / furthest
   spanScale: 0.75, // + this × the hand-to-car distance (both in frame)
   height: 1.9, // the camera over the table (low: side on)
