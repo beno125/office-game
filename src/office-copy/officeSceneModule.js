@@ -2,6 +2,7 @@
       import * as CANNON from "cannon-es";
       import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      import { createOfficeFreeCamera } from "./officeFreeCamera.js";
       import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
       import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
       import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -1904,6 +1905,16 @@ let _officeSceneAnimationFrame = 0;
       }
       let controls = createOrbitControls(camera);
 
+      // Free camera for screenshots ("3" on / off, officeFreeCamera.js): the car stops while it's on.
+      const officeFreeCam = createOfficeFreeCamera({
+        THREE,
+        element: renderer.domElement,
+        isAvailable: () => _officeSceneRendering,
+        onActivate: () => {
+          for (const k in keys) keys[k] = false;
+        },
+      });
+
       // Drag the camera with the mouse (shared, cameraDrag.js): an offset round the car,
       // springing back on release; not during the intro or the ramp jump's camera.
       const _officeDragTarget = new THREE.Vector3();
@@ -1912,7 +1923,7 @@ let _officeSceneAnimationFrame = 0;
         element: renderer.domElement,
         scene: "office",
         isEnabled: () =>
-          _officeSceneRendering && officeIntro.state === "done" && !isCarCameraJumpEffectActive() && getRampJumpSlowMoScale() >= 1,
+          _officeSceneRendering && !officeFreeCam.active && officeIntro.state === "done" && !isCarCameraJumpEffectActive() && getRampJumpSlowMoScale() >= 1,
         collisionObjects: () => (_officeWorldRoot ? [_officeWorldRoot] : []),
         ignore: (obj) => {
           for (let x = obj; x; x = x.parent) if (x === car) return true;
@@ -4336,6 +4347,7 @@ let _officeSceneAnimationFrame = 0;
         ].includes(code);
       }
       function onKeyDown(e) {
+        if (officeFreeCam.active) return; // the keys fly the free camera
         if (isControlKey(e.code)) e.preventDefault();
         if (e.code === "KeyW" || e.code === "ArrowUp") keys.forward = true;
         if (e.code === "KeyS" || e.code === "ArrowDown") keys.reverse = true;
@@ -20371,6 +20383,7 @@ diffuseColor.a = 1.0;
           updateOfficeSceneReady();
           const introPose = updateOfficeIntro(rawDt);
           if (introPose) officeIntro.applyCamera(introPose);
+          officeFreeCam.apply(camera, rawDt); // "3": the free camera, this frame's render only
           updateDeskRestore(camera);
           updateDeskSurfaceFill(camera);
           updateDarkFills(camera);
@@ -20395,10 +20408,12 @@ diffuseColor.a = 1.0;
           finalComposer.render();
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           if (sceneBloomEnabled) setCarLightsEmissiveForMainPass(false);
+          officeFreeCam.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
         } catch (e) {
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
+          officeFreeCam.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
           console.error("Animate error:", e);
