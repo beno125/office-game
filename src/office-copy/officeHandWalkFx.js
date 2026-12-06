@@ -6,6 +6,7 @@
  *     the table;
  *   - a rush of smoke thrown ahead of the hand as it charges, flowing round the car (splitting either side of
  *     it, curling up over it) like the blast round a car in an action shot;
+ *   - glowing green embers in the smoke, rising and swirling;
  *   - their light on what is round the hand: a green light that flashes with each bolt, and a softer one over
  *     the smoke trail.
  *
@@ -24,18 +25,18 @@ export const OFFICE_HAND_WALK_FX = {
     perUnit: 17, // emitted per unit the hand travels … (was 11)
     perSec: 32, // … plus this many a second (also while it turns round; was 22)
     life: [1.7, 3], // s (was 1.3–2.2)
-    size: [0.55, 2.4], // world units: as it starts / at its end (each ± 30%; was 0.45–1.7)
+    size: [0.5, 2], // world units: as it starts / at its end (each ± 30%; was 0.55–2.4: too thick)
     rise: 0.32, // units / s up
     drift: 0.25, // units / s sideways at most (random)
     lift: [0.15, 0.7], // born this high over the hand's pivot
     jitter: 0.32, // and this far round it
-    opacity: 0.5, // (was 0.42)
+    opacity: 0.32, // (was 0.5: too thick)
     brightness: 2.1, // its colour × this (a glow of its own; was 1.6)
   },
   /** The rush of smoke ahead of the charging hand, flowing round the car. */
   rush: {
     max: 700,
-    perSec: 420, // emitted a second (at full fade, while the hand charges)
+    perSec: 300, // emitted a second (at full fade, while the hand charges; was 420: too thick)
     minSpeed: 2.5, // units / s: the hand charging from this speed
     ahead: 0.55, // born this far ahead of the hand …
     spread: 0.45, // … this far either side of its path
@@ -49,9 +50,26 @@ export const OFFICE_HAND_WALK_FX = {
     aroundReach: 1.9, // … from this far (× the car's radius); there its flow into the car turns along it
     overCar: 2.2, // units / s² up as it meets the car (curling over it)
     life: [0.9, 1.7], // s
-    size: [0.45, 2.9], // world units: as it starts / at its end (each ± 30%)
-    opacity: 0.55,
+    size: [0.4, 2.3], // world units: as it starts / at its end (each ± 30%; was 0.45–2.9)
+    opacity: 0.34, // (was 0.55: too thick)
     brightness: 2.3,
+  },
+  /** Glowing green embers in the smoke: out of the hand, rising and swirling, some thrown ahead with its charge. */
+  embers: {
+    max: 520,
+    perSec: 150, // emitted a second (at full fade) …
+    perUnit: 7, // … plus this many per unit the hand travels
+    life: [0.7, 1.8], // s
+    size: [0.045, 0.13], // world units (each ember; at least ~1.5 px)
+    burst: [0.5, 2.6], // units / s out from the hand (any way, mostly round it)
+    thrown: 0.45, // share thrown on with the hand's charge …
+    carry: [0.6, 1.5], // … at this × its speed
+    rise: [0.4, 1.8], // units / s up
+    lift: 0.9, // units / s²: they float on up (the heat)
+    swirl: 3.2, // units / s²: their turbulence
+    drag: 1.3, // 1 / s
+    brightness: 17, // HDR (over the bloom threshold of 12: they glow)
+    flicker: 0.45, // their brightness flickers by this much
   },
   bolts: {
     max: 12, // at once (was 9)
@@ -351,6 +369,141 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     if (live > 0) aRPos.needsUpdate = aRSize.needsUpdate = aRAlpha.needsUpdate = aRSeed.needsUpdate = true;
   }
 
+  // --- The embers: tiny hot points, additive (their colour only). ---
+  const EM = S.embers;
+  const eN = EM.max;
+  const ePos = new Float32Array(eN * 3);
+  const eSize = new Float32Array(eN);
+  const eAlpha = new Float32Array(eN);
+  const eVel = new Float32Array(eN * 3);
+  const eAge = new Float32Array(eN).fill(1e9);
+  const eLife = new Float32Array(eN).fill(1);
+  const eSeed = new Float32Array(eN);
+  let eNext = 0;
+  const emberGeo = new THREE.BufferGeometry();
+  const aEPos = new THREE.BufferAttribute(ePos, 3).setUsage(THREE.DynamicDrawUsage);
+  const aESize = new THREE.BufferAttribute(eSize, 1).setUsage(THREE.DynamicDrawUsage);
+  const aEAlpha = new THREE.BufferAttribute(eAlpha, 1).setUsage(THREE.DynamicDrawUsage);
+  emberGeo.setAttribute("position", aEPos);
+  emberGeo.setAttribute("size", aESize);
+  emberGeo.setAttribute("alpha", aEAlpha);
+  const emberMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: green.clone().lerp(new THREE.Color(1, 1, 1), 0.25).multiplyScalar(EM.brightness) },
+      uViewH: viewH, // shared with the smoke's
+    },
+    vertexShader: `
+      attribute float size;
+      attribute float alpha;
+      uniform float uViewH;
+      varying float vA;
+      void main() {
+        vA = alpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float px = size * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+        gl_PointSize = alpha <= 0.0 ? 0.0 : max(1.5, px);
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying float vA;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float a = 1.0 - d;
+        a = a * a; // a hot core, fading out
+        gl_FragColor = vec4(uColor * a * clamp(vA, 0.0, 1.0), 0.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    ...ADD_COLOUR_ONLY(THREE),
+    toneMapped: true,
+  });
+  const embers = new THREE.Points(emberGeo, emberMat);
+  embers.name = "handWalkEmbers";
+  embers.frustumCulled = false;
+  embers.renderOrder = 5;
+  embers.visible = false;
+  embers.onBeforeRender = smoke.onBeforeRender;
+  scene.add(embers);
+  const lastEmberHand = new THREE.Vector3();
+  let haveEmberHand = false;
+  let emberTime = 0;
+
+  function emitEmber(hand, vx, vz) {
+    const i = eNext;
+    eNext = (eNext + 1) % eN;
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * 0.4;
+    ePos[i * 3] = hand.x + Math.cos(a) * r;
+    ePos[i * 3 + 1] = hand.y + rand(0.05, 0.9);
+    ePos[i * 3 + 2] = hand.z + Math.sin(a) * r;
+    const b = rand(EM.burst[0], EM.burst[1]);
+    const carry = Math.random() < EM.thrown ? rand(EM.carry[0], EM.carry[1]) : 0;
+    eVel[i * 3] = Math.cos(a) * b + vx * carry;
+    eVel[i * 3 + 1] = rand(EM.rise[0], EM.rise[1]);
+    eVel[i * 3 + 2] = Math.sin(a) * b + vz * carry;
+    eAge[i] = 0;
+    eLife[i] = rand(EM.life[0], EM.life[1]);
+    eSize[i] = rand(EM.size[0], EM.size[1]);
+    eSeed[i] = Math.random();
+  }
+  function updateEmbers(dt, on, f, hand, tableY) {
+    emberTime += dt;
+    if (on && dt > 0) {
+      let vx = 0;
+      let vz = 0;
+      let moved = 0;
+      if (haveEmberHand) {
+        moved = Math.hypot(hand.x - lastEmberHand.x, hand.z - lastEmberHand.z);
+        if (moved < 3) {
+          vx = (hand.x - lastEmberHand.x) / dt;
+          vz = (hand.z - lastEmberHand.z) / dt;
+        } else moved = 0;
+      }
+      const n = Math.floor((EM.perSec * dt + EM.perUnit * moved) * f + Math.random());
+      for (let k = 0; k < n; k++) emitEmber(hand, vx, vz);
+      lastEmberHand.copy(hand);
+      haveEmberHand = true;
+    } else {
+      haveEmberHand = false;
+    }
+    const drag = Math.exp(-dt * EM.drag);
+    let live = 0;
+    for (let i = 0; i < eN; i++) {
+      if (eAge[i] >= eLife[i]) {
+        eAlpha[i] = 0;
+        continue;
+      }
+      eAge[i] += dt;
+      const t = eAge[i] / eLife[i];
+      if (t >= 1) {
+        eAlpha[i] = 0;
+        continue;
+      }
+      live++;
+      const j = i * 3;
+      const ph = eSeed[i] * 6.283 + emberTime * 3.3;
+      eVel[j] += Math.sin(ph * 1.7) * EM.swirl * dt;
+      eVel[j + 1] += EM.lift * dt;
+      eVel[j + 2] += Math.cos(ph * 1.1) * EM.swirl * dt;
+      eVel[j] *= drag;
+      eVel[j + 1] *= drag;
+      eVel[j + 2] *= drag;
+      ePos[j] += eVel[j] * dt;
+      ePos[j + 1] += eVel[j + 1] * dt;
+      ePos[j + 2] += eVel[j + 2] * dt;
+      if (ePos[j + 1] < tableY + 0.03) {
+        ePos[j + 1] = tableY + 0.03;
+        if (eVel[j + 1] < 0) eVel[j + 1] *= -0.4;
+      }
+      const flick = 1 - EM.flicker * (0.5 + 0.5 * Math.sin(emberTime * 31 + eSeed[i] * 40));
+      eAlpha[i] = Math.min(1, t / 0.05) * (1 - t * t) * flick;
+    }
+    embers.visible = live > 0;
+    if (live > 0) aEPos.needsUpdate = aESize.needsUpdate = aEAlpha.needsUpdate = true;
+  }
+
   // --- The lightning: camera-facing ribbons (a bolt and its branches), rebuilt each frame. ---
   const B = S.bolts;
   const PTS = B.segments + 1;
@@ -629,6 +782,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     const f = Math.max(0, Math.min(1, fade || 0));
     const on = f > 0.01 && handPos && camera;
     updateRush(dt, on, f, handPos, tableY, carPos, carRadius);
+    updateEmbers(dt, on, f, handPos, tableY);
 
     // Smoke: emitted along the hand's path (and a little on the spot), aged and faded.
     let live = 0;
@@ -752,7 +906,9 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   }
 
   function dispose() {
-    for (const o of [smoke, rushSmoke, boltMesh, flashes, flashLight, trailLight]) o.removeFromParent();
+    for (const o of [smoke, rushSmoke, embers, boltMesh, flashes, flashLight, trailLight]) o.removeFromParent();
+    emberGeo.dispose();
+    emberMat.dispose();
     rushGeo.dispose();
     rushMat.dispose();
     smokeGeo.dispose();
