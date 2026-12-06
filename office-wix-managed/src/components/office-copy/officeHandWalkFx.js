@@ -30,8 +30,8 @@ export const OFFICE_HAND_WALK_FX = {
     drift: 0.25, // units / s sideways at most (random)
     lift: [0.15, 0.7], // born this high over the hand's pivot
     jitter: 0.32, // and this far round it
-    opacity: 0.32, // (was 0.5: too thick)
-    brightness: 2.1, // its colour × this (a glow of its own; was 1.6)
+    opacity: 0.26, // (was 0.5: too thick; then 0.32)
+    brightness: 1.5, // its colour × this (a glow of its own; was 2.1: burnt out)
   },
   /** The rush of smoke ahead of the charging hand, flowing round the car. */
   rush: {
@@ -51,8 +51,8 @@ export const OFFICE_HAND_WALK_FX = {
     overCar: 2.2, // units / s² up as it meets the car (curling over it)
     life: [0.9, 1.7], // s
     size: [0.4, 2.3], // world units: as it starts / at its end (each ± 30%; was 0.45–2.9)
-    opacity: 0.34, // (was 0.55: too thick)
-    brightness: 2.3,
+    opacity: 0.28, // (was 0.55: too thick; then 0.34)
+    brightness: 1.6, // (was 2.3: burnt out)
   },
   /** Glowing green embers in the smoke: out of the hand, rising and swirling, some thrown ahead with its charge. */
   embers: {
@@ -115,9 +115,9 @@ export const OFFICE_HAND_WALK_FX = {
     light: 0.4, // × a bolt's share of the light
   },
   light: {
-    flash: 110, // the bolts' light at its brightest (all of them together, capped at 2.2×; was 70, capped at 1.5×)
-    cap: 2.2,
-    trail: 26, // the light over the smoke trail (was 16)
+    flash: 70, // the bolts' light at its brightest (all of them together, capped at 1.6×; was 110, capped at 2.2×: burnt out)
+    cap: 1.6,
+    trail: 15, // the light over the smoke trail (was 26: burnt out)
     distance: 14,
     decay: 1.45,
     lift: 0.6, // over the hand / the trail
