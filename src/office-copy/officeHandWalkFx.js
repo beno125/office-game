@@ -1,0 +1,560 @@
+/**
+ * Additions to the hand's walk in the office (the hand chasing the car with its green flame):
+ *   - a trail of green smoke left behind it, drifting up and spreading as it fades;
+ *   - green lightning between the table and the hand: bolts shooting out of the table up into it, and from it
+ *     down into the table, each a short flickering zig-zag with a branch or two and a flash where it meets
+ *     the table;
+ *   - their light on what is round the hand: a green light that flashes with each bolt, and a softer one over
+ *     the smoke trail.
+ *
+ * Everything follows `fade` (0..1, the walk's own effect: 0 at rest). The lights are in the scene from the
+ * start (the light count never changes, no shader recompiles).
+ *
+ * createOfficeHandWalkFx({ THREE, scene, lightLayers }) → { update(dt, fade, handPos, tableY, camera), dispose() }
+ */
+
+/** Tuning (world units of the office scene; the hand is ~1 across). */
+export const OFFICE_HAND_WALK_FX = {
+  color: 0x59ff5f, // the walk's own green (its flame's light)
+  smoke: {
+    max: 420, // particles in the pool
+    perUnit: 11, // emitted per unit the hand travels …
+    perSec: 22, // … plus this many a second (also while it turns round)
+    life: [1.3, 2.2], // s
+    size: [0.45, 1.7], // world units: as it starts / at its end (each ± 30%)
+    rise: 0.32, // units / s up
+    drift: 0.25, // units / s sideways at most (random)
+    lift: [0.15, 0.7], // born this high over the hand's pivot
+    jitter: 0.32, // and this far round it
+    opacity: 0.42,
+    brightness: 1.6, // its colour × this (a faint glow of its own)
+  },
+  bolts: {
+    max: 9, // at once
+    every: [0.04, 0.14], // s between two new bolts (at full fade)
+    life: [0.12, 0.26], // s
+    grow: 0.05, // s to shoot from its start to its end
+    rejag: 0.045, // s between two new zig-zags of a bolt (its flicker)
+    reach: [0.9, 2.6], // its table end: this far from the hand (across the table)
+    top: [0.25, 1.2], // its hand end: this high over the pivot …
+    topSpread: 0.45, // … and this far round it
+    segments: 12,
+    jag: 0.15, // the zig-zag's size (× its length)
+    arc: 0.32, // its middle bowed up this much (× its length): an arc over the table, not along it
+    branches: 2, // at most
+    width: 0.32, // the ribbon's width (its soft glow; the hot core is a third of it)
+    core: 15, // the core's HDR brightness (over the bloom threshold of 12: it glows)
+    glow: 5, // the glow round it (green)
+    flashSize: 0.9, // the flash where it meets the table (world units)
+  },
+  light: {
+    flash: 70, // the bolts' light at its brightest (all of them together, capped at 1.5×)
+    trail: 16, // the light over the smoke trail
+    distance: 14,
+    decay: 1.45,
+    lift: 0.6, // over the hand / the trail
+  },
+};
+
+/** Additive on the colour only: the HDR image's alpha (the bloom weight, thresholdBloom.js) stays as it is. */
+function ADD_COLOUR_ONLY(THREE) {
+  return {
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+  };
+}
+
+export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], settings = OFFICE_HAND_WALK_FX }) {
+  const S = settings;
+  const green = new THREE.Color(S.color);
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  // --- The smoke trail: world-space soft sprites. ---
+  const SM = S.smoke;
+  const sN = SM.max;
+  const sPos = new Float32Array(sN * 3);
+  const sSize = new Float32Array(sN);
+  const sAlpha = new Float32Array(sN);
+  const sVel = new Float32Array(sN * 3);
+  const sAge = new Float32Array(sN).fill(1e9);
+  const sLife = new Float32Array(sN).fill(1);
+  const sScale = new Float32Array(sN);
+  const sSeed = new Float32Array(sN);
+  let sNext = 0;
+  const smokeGeo = new THREE.BufferGeometry();
+  const aSPos = new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage);
+  const aSSize = new THREE.BufferAttribute(sSize, 1).setUsage(THREE.DynamicDrawUsage);
+  const aSAlpha = new THREE.BufferAttribute(sAlpha, 1).setUsage(THREE.DynamicDrawUsage);
+  smokeGeo.setAttribute("position", aSPos);
+  smokeGeo.setAttribute("size", aSSize);
+  smokeGeo.setAttribute("alpha", aSAlpha);
+  smokeGeo.setAttribute("seed", new THREE.BufferAttribute(sSeed, 1));
+  const viewH = { value: 800 };
+  const smokeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: green.clone().multiplyScalar(SM.brightness) },
+      uViewH: viewH,
+    },
+    vertexShader: `
+      attribute float size;
+      attribute float alpha;
+      attribute float seed;
+      uniform float uViewH;
+      varying float vA;
+      varying float vSeed;
+      void main() {
+        vA = alpha;
+        vSeed = seed;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = alpha <= 0.0 ? 0.0 : size * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying float vA;
+      varying float vSeed;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c) * 2.0;
+        if (d > 1.0) discard;
+        // a soft puff, a little lumpy (not a perfect disc)
+        float a = (1.0 - smoothstep(0.15, 1.0, d));
+        float ang = atan(c.y, c.x);
+        a *= 0.78 + 0.22 * sin(ang * 3.0 + vSeed * 6.283) * d;
+        gl_FragColor = vec4(uColor * (0.75 + 0.5 * (1.0 - d)), a * vA);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    // normal blending on the colour, the HDR image's alpha (bloom weight) left as it is
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    toneMapped: true,
+  });
+  const smoke = new THREE.Points(smokeGeo, smokeMat);
+  smoke.name = "handWalkSmokeTrail";
+  smoke.frustumCulled = false;
+  smoke.renderOrder = 4;
+  smoke.visible = false;
+  smoke.onBeforeRender = (renderer) => {
+    viewH.value = renderer.getDrawingBufferSize(_v2).y;
+  };
+  const _v2 = new THREE.Vector2();
+  scene.add(smoke);
+
+  function emitSmoke(x, y, z) {
+    const i = sNext;
+    sNext = (sNext + 1) % sN;
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * SM.jitter;
+    sPos[i * 3] = x + Math.cos(a) * r;
+    sPos[i * 3 + 1] = y + rand(SM.lift[0], SM.lift[1]);
+    sPos[i * 3 + 2] = z + Math.sin(a) * r;
+    const da = Math.random() * Math.PI * 2;
+    const dv = Math.random() * SM.drift;
+    sVel[i * 3] = Math.cos(da) * dv;
+    sVel[i * 3 + 1] = SM.rise * rand(0.6, 1.3);
+    sVel[i * 3 + 2] = Math.sin(da) * dv;
+    sAge[i] = 0;
+    sLife[i] = rand(SM.life[0], SM.life[1]);
+    sScale[i] = rand(0.7, 1.3);
+    sSeed[i] = Math.random();
+  }
+
+  // --- The lightning: camera-facing ribbons (a bolt and its branches), rebuilt each frame. ---
+  const B = S.bolts;
+  const PTS = B.segments + 1;
+  const LINES = 1 + B.branches; // the bolt and its branches
+  const vMax = B.max * LINES * PTS * 2;
+  const bPos = new Float32Array(vMax * 3);
+  const bUv = new Float32Array(vMax * 2);
+  const bA = new Float32Array(vMax);
+  const bIndex = [];
+  for (let s = 0; s < B.max * LINES; s++) {
+    const v0 = s * PTS * 2;
+    for (let k = 0; k < PTS - 1; k++) {
+      const a = v0 + k * 2;
+      bIndex.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+    }
+  }
+  const boltGeo = new THREE.BufferGeometry();
+  const aBPos = new THREE.BufferAttribute(bPos, 3).setUsage(THREE.DynamicDrawUsage);
+  const aBA = new THREE.BufferAttribute(bA, 1).setUsage(THREE.DynamicDrawUsage);
+  boltGeo.setAttribute("position", aBPos);
+  boltGeo.setAttribute("uv", new THREE.BufferAttribute(bUv, 2).setUsage(THREE.DynamicDrawUsage));
+  boltGeo.setAttribute("alpha", aBA);
+  boltGeo.setIndex(bIndex);
+  const boltMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uCore: { value: new THREE.Color(0.5, 1, 0.55).multiplyScalar(B.core) },
+      uGlow: { value: green.clone().multiplyScalar(B.glow) },
+    },
+    vertexShader: `
+      attribute float alpha;
+      varying float vA;
+      varying vec2 vUv;
+      void main() {
+        vA = alpha;
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uCore;
+      uniform vec3 uGlow;
+      varying float vA;
+      varying vec2 vUv;
+      void main() {
+        if (vA <= 0.001) discard;
+        float x = clamp(abs(vUv.x - 0.5) * 2.0, 0.0, 1.0); // 0 on the bolt's line, 1 at the ribbon's edge
+        float core = 1.0 - smoothstep(0.12, 0.34, x);
+        float glow = pow(1.0 - x, 2.2);
+        gl_FragColor = vec4((uCore * core + uGlow * glow) * vA, 0.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    ...ADD_COLOUR_ONLY(THREE),
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const boltMesh = new THREE.Mesh(boltGeo, boltMat);
+  boltMesh.name = "handWalkLightning";
+  boltMesh.frustumCulled = false;
+  boltMesh.renderOrder = 5;
+  boltMesh.visible = false;
+  scene.add(boltMesh);
+
+  // The flashes where the bolts meet the table.
+  const fPos = new Float32Array(B.max * 3);
+  const fA = new Float32Array(B.max);
+  const flashGeo = new THREE.BufferGeometry();
+  const aFPos = new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage);
+  const aFA = new THREE.BufferAttribute(fA, 1).setUsage(THREE.DynamicDrawUsage);
+  flashGeo.setAttribute("position", aFPos);
+  flashGeo.setAttribute("alpha", aFA);
+  const flashMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(0.6, 1, 0.65).multiplyScalar(B.glow * 1.6) },
+      uSize: { value: B.flashSize },
+      uViewH: viewH,
+    },
+    vertexShader: `
+      attribute float alpha;
+      uniform float uSize;
+      uniform float uViewH;
+      varying float vA;
+      void main() {
+        vA = alpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = alpha <= 0.0 ? 0.0 : uSize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying float vA;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        float a = pow(max(0.0, 1.0 - d), 2.5);
+        gl_FragColor = vec4(uColor * a * vA, 0.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    ...ADD_COLOUR_ONLY(THREE),
+    toneMapped: false,
+  });
+  const flashes = new THREE.Points(flashGeo, flashMat);
+  flashes.name = "handWalkLightningFlashes";
+  flashes.frustumCulled = false;
+  flashes.renderOrder = 5;
+  flashes.visible = false;
+  flashes.onBeforeRender = smoke.onBeforeRender;
+  scene.add(flashes);
+
+  const bolts = Array.from({ length: B.max }, () => ({
+    alive: false,
+    age: 0,
+    life: 1,
+    up: true, // out of the table (true) or into it (false): which end it shoots from
+    jagT: 0,
+    a: new THREE.Vector3(), // its table end, in the hand's frame (relative to the pivot, y absolute)
+    b: new THREE.Vector3(), // its hand end, relative to the pivot
+    lines: Array.from({ length: LINES }, () => Array.from({ length: PTS }, () => new THREE.Vector3())),
+    branchFrom: new Int8Array(B.branches),
+    branchCount: 0,
+  }));
+  let boltWait = 0;
+
+  // --- Their light. ---
+  const L = S.light;
+  const flashLight = new THREE.PointLight(S.color, 0, L.distance, L.decay);
+  const trailLight = new THREE.PointLight(S.color, 0, L.distance, L.decay);
+  for (const l of [flashLight, trailLight]) {
+    for (const layer of lightLayers) l.layers.enable(layer);
+    l.castShadow = false;
+    scene.add(l);
+  }
+
+  const _a = new THREE.Vector3();
+  const _b = new THREE.Vector3();
+  const _d = new THREE.Vector3();
+  const _side = new THREE.Vector3();
+  const _toCam = new THREE.Vector3();
+  const _perp1 = new THREE.Vector3();
+  const _perp2 = new THREE.Vector3();
+  const _lightAt = new THREE.Vector3();
+  const _trailAt = new THREE.Vector3();
+  const lastHand = new THREE.Vector3();
+  let haveLast = false;
+
+  let floorY = -Infinity; // the table: no bolt point under it (it would be hidden in it)
+  function jagLine(pts, from, to, jag, arc = 0) {
+    _d.subVectors(to, from);
+    const len = _d.length() || 1;
+    _perp1.set(-_d.z, 0, _d.x);
+    if (_perp1.lengthSq() < 1e-6) _perp1.set(1, 0, 0);
+    _perp1.normalize();
+    _perp2.crossVectors(_d, _perp1).normalize();
+    const n = pts.length - 1;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n;
+      const env = Math.sin(t * Math.PI); // ends pinned
+      const amp = jag * len * env;
+      pts[k].copy(from).addScaledVector(_d, t)
+        .addScaledVector(_perp1, (Math.random() * 2 - 1) * amp)
+        .addScaledVector(_perp2, (Math.random() * 2 - 1) * amp);
+      pts[k].y += arc * len * env;
+      if (pts[k].y < floorY + 0.02) pts[k].y = floorY + 0.02;
+    }
+  }
+  function rejag(bt) {
+    // in world space round the current pivot: from and to come from the caller
+    jagLine(bt.lines[0], _a, _b, B.jag, B.arc);
+    bt.branchCount = Math.floor(Math.random() * (B.branches + 1));
+    for (let j = 0; j < bt.branchCount; j++) {
+      const k = 2 + Math.floor(Math.random() * (PTS - 5));
+      bt.branchFrom[j] = k;
+      const start = bt.lines[0][k];
+      _d.subVectors(_b, _a);
+      const len = _d.length();
+      _side.set(Math.random() * 2 - 1, Math.random() * 1.2 - 0.6, Math.random() * 2 - 1).normalize().multiplyScalar(len * rand(0.18, 0.35));
+      _toCam.copy(start).addScaledVector(_d, rand(0.05, 0.2)).add(_side); // the branch's end (reused vector)
+      jagLine(bt.lines[1 + j], start, _toCam, B.jag * 1.2);
+    }
+  }
+  function spawnBolt(hand, tableY) {
+    const bt = bolts.find((x) => !x.alive);
+    if (!bt) return;
+    floorY = tableY;
+    bt.alive = true;
+    bt.age = 0;
+    bt.life = rand(B.life[0], B.life[1]);
+    bt.up = Math.random() < 0.5;
+    bt.jagT = 0;
+    const ang = Math.random() * Math.PI * 2;
+    const r = rand(B.reach[0], B.reach[1]);
+    bt.a.set(Math.cos(ang) * r, tableY, Math.sin(ang) * r);
+    const ta = Math.random() * Math.PI * 2;
+    const tr = Math.sqrt(Math.random()) * B.topSpread;
+    bt.b.set(Math.cos(ta) * tr, rand(B.top[0], B.top[1]), Math.sin(ta) * tr);
+    endsOf(bt, hand);
+    rejag(bt);
+  }
+  function endsOf(bt, hand) {
+    _a.set(hand.x + bt.a.x, bt.a.y, hand.z + bt.a.z);
+    _b.set(hand.x + bt.b.x, hand.y + bt.b.y, hand.z + bt.b.z);
+  }
+  /** The bolt's ribbons into the buffers from vertex v; returns its brightness now (0..1). */
+  function writeBolt(bt, slot, hand, camera, fade) {
+    const t = bt.age / bt.life;
+    const flicker = 0.65 + 0.35 * Math.random();
+    const bright = Math.min(1, (1 - t) * 1.6) * flicker * fade;
+    const grow = Math.min(1, bt.age / Math.max(1e-3, B.grow)); // how far it has shot along
+    // Follow the hand: shift the whole zig-zag by its move since the last shape (the table end stays put
+    // relative to the hand, so it slides along the table with it, like a contact being dragged).
+    for (let l = 0; l < LINES; l++) {
+      const v0 = (slot * LINES + l) * PTS * 2;
+      const pts = bt.lines[l];
+      const visibleLine = l === 0 || l <= bt.branchCount;
+      for (let k = 0; k < PTS; k++) {
+        const v = v0 + k * 2;
+        let along = k / (PTS - 1);
+        if (l > 0) along = (bt.branchFrom[l - 1] + k * 0.4) / (PTS - 1); // a branch shows when its root has
+        const fromStart = bt.up ? along : 1 - along; // 0 at the end it shoots from
+        const shown = visibleLine && fromStart <= grow + 1e-3 ? 1 : 0;
+        const p = pts[k];
+        const k0 = Math.max(0, k - 1);
+        const k1 = Math.min(PTS - 1, k + 1);
+        _d.subVectors(pts[k1], pts[k0]);
+        _toCam.subVectors(camera.position, p);
+        _side.crossVectors(_d, _toCam);
+        if (_side.lengthSq() < 1e-12) _side.set(B.width, 0, 0);
+        _side.normalize().multiplyScalar(B.width * (l === 0 ? 0.5 : 0.32));
+        bPos[v * 3] = p.x + _side.x;
+        bPos[v * 3 + 1] = p.y + _side.y;
+        bPos[v * 3 + 2] = p.z + _side.z;
+        bPos[v * 3 + 3] = p.x - _side.x;
+        bPos[v * 3 + 4] = p.y - _side.y;
+        bPos[v * 3 + 5] = p.z - _side.z;
+        bUv[v * 2] = 0;
+        bUv[v * 2 + 1] = along;
+        bUv[v * 2 + 2] = 1;
+        bUv[v * 2 + 3] = along;
+        const a = shown * bright * (l === 0 ? 1 : 0.7);
+        bA[v] = bA[v + 1] = a;
+      }
+    }
+    // the flash on the table end, once the bolt reaches it (or from the start, when it shoots out of it)
+    const reached = bt.up ? 1 : grow >= 1 ? 1 : 0;
+    const tableEnd = bt.lines[0][0];
+    fPos[slot * 3] = tableEnd.x;
+    fPos[slot * 3 + 1] = tableEnd.y + 0.02;
+    fPos[slot * 3 + 2] = tableEnd.z;
+    fA[slot] = reached * bright;
+    return bright;
+  }
+  function clearBolt(slot) {
+    for (let l = 0; l < LINES; l++) {
+      const v0 = (slot * LINES + l) * PTS * 2;
+      bA.fill(0, v0, v0 + PTS * 2);
+    }
+    fA[slot] = 0;
+  }
+
+  function update(dt, fade, handPos, tableY, camera) {
+    dt = Math.min(Math.max(dt || 0, 0), 0.1);
+    const f = Math.max(0, Math.min(1, fade || 0));
+    const on = f > 0.01 && handPos && camera;
+
+    // Smoke: emitted along the hand's path (and a little on the spot), aged and faded.
+    let live = 0;
+    if (on) {
+      const moved = haveLast ? Math.hypot(handPos.x - lastHand.x, handPos.z - lastHand.z) : 0;
+      const n = (moved < 3 ? moved * SM.perUnit : 0) + SM.perSec * dt;
+      let count = Math.floor(n * f + Math.random());
+      for (let i = 0; i < count; i++) {
+        // spread along the segment travelled this frame (no clumps at the frame's end point)
+        const t = Math.random();
+        const x = haveLast && moved < 3 ? lastHand.x + (handPos.x - lastHand.x) * t : handPos.x;
+        const z = haveLast && moved < 3 ? lastHand.z + (handPos.z - lastHand.z) * t : handPos.z;
+        emitSmoke(x, handPos.y, z);
+      }
+      lastHand.copy(handPos);
+      haveLast = true;
+    } else {
+      haveLast = false;
+    }
+    _trailAt.set(0, 0, 0);
+    let trailW = 0;
+    for (let i = 0; i < sN; i++) {
+      if (sAge[i] >= sLife[i]) {
+        sAlpha[i] = 0;
+        continue;
+      }
+      sAge[i] += dt;
+      const t = sAge[i] / sLife[i];
+      if (t >= 1) {
+        sAlpha[i] = 0;
+        continue;
+      }
+      live++;
+      sPos[i * 3] += sVel[i * 3] * dt;
+      sPos[i * 3 + 1] += sVel[i * 3 + 1] * dt;
+      sPos[i * 3 + 2] += sVel[i * 3 + 2] * dt;
+      sVel[i * 3] *= 1 - Math.min(1, dt * 0.6);
+      sVel[i * 3 + 2] *= 1 - Math.min(1, dt * 0.6);
+      sSize[i] = (SM.size[0] + (SM.size[1] - SM.size[0]) * Math.sqrt(t)) * sScale[i];
+      const fadeIn = Math.min(1, t / 0.08);
+      const fadeOut = 1 - t * t;
+      sAlpha[i] = SM.opacity * fadeIn * fadeOut;
+      const w = sAlpha[i];
+      _trailAt.x += sPos[i * 3] * w;
+      _trailAt.y += sPos[i * 3 + 1] * w;
+      _trailAt.z += sPos[i * 3 + 2] * w;
+      trailW += w;
+    }
+    smoke.visible = live > 0;
+    if (smoke.visible) {
+      aSPos.needsUpdate = aSSize.needsUpdate = aSAlpha.needsUpdate = true;
+      smokeGeo.attributes.seed.needsUpdate = true;
+    }
+
+    // Lightning: new bolts now and then while the walk's effect is up.
+    if (on && f > 0.3) {
+      boltWait -= dt;
+      if (boltWait <= 0) {
+        spawnBolt(handPos, tableY);
+        boltWait = rand(B.every[0], B.every[1]) / f;
+      }
+    } else {
+      boltWait = 0;
+    }
+    let flash = 0;
+    let anyBolt = false;
+    _lightAt.set(0, 0, 0);
+    let lightW = 0;
+    for (let s = 0; s < B.max; s++) {
+      const bt = bolts[s];
+      if (!bt.alive) continue;
+      bt.age += dt;
+      if (bt.age >= bt.life || !on) {
+        bt.alive = false;
+        clearBolt(s);
+        continue;
+      }
+      bt.jagT += dt;
+      if (bt.jagT >= B.rejag) {
+        bt.jagT = 0;
+        floorY = tableY;
+        endsOf(bt, handPos);
+        rejag(bt);
+      }
+      const br = writeBolt(bt, s, handPos, camera, f);
+      anyBolt = true;
+      flash += br;
+      const mid = bt.lines[0][Math.floor(PTS / 2)];
+      _lightAt.addScaledVector(mid, br);
+      lightW += br;
+    }
+    boltMesh.visible = anyBolt;
+    flashes.visible = anyBolt;
+    if (anyBolt) {
+      aBPos.needsUpdate = aBA.needsUpdate = true;
+      boltGeo.attributes.uv.needsUpdate = true;
+      aFPos.needsUpdate = aFA.needsUpdate = true;
+    }
+
+    // Their light on what is round the hand.
+    if (lightW > 1e-4) {
+      flashLight.position.copy(_lightAt).divideScalar(lightW);
+      flashLight.position.y += 0.2;
+      flashLight.intensity = L.flash * Math.min(1.5, flash);
+    } else {
+      flashLight.intensity = 0;
+    }
+    if (trailW > 1e-4) {
+      trailLight.position.copy(_trailAt).divideScalar(trailW);
+      trailLight.position.y += L.lift;
+      trailLight.intensity = L.trail * Math.min(1, trailW / (SM.opacity * 25));
+    } else {
+      trailLight.intensity = 0;
+    }
+  }
+
+  function dispose() {
+    for (const o of [smoke, boltMesh, flashes, flashLight, trailLight]) o.removeFromParent();
+    smokeGeo.dispose();
+    smokeMat.dispose();
+    boltGeo.dispose();
+    boltMat.dispose();
+    flashGeo.dispose();
+    flashMat.dispose();
+  }
+  return { update, dispose, settings: S };
+}

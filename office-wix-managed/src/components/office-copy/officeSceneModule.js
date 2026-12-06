@@ -29,6 +29,7 @@ import { createTouchDrive } from "../game/touch/touchDrive.js";
 import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
+import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
@@ -12924,6 +12925,13 @@ let _officeSceneAnimationFrame = 0;
         opacity: 0.8,
       });
 
+      /** The walk's additions (officeHandWalkFx.js): a green smoke trail, green lightning to / from the table, their light. */
+      const handWalkExtraFx = createOfficeHandWalkFx({
+        THREE,
+        scene,
+        lightLayers: [TABLE_TOP_SHADOW_LAYER, TABLE_WALL_SHADOW_LAYER],
+      });
+
       function createHandWalkBigFxSoftHalo() {
         const count = 520;
         const rise = new Float32Array(count);
@@ -13179,6 +13187,7 @@ let _officeSceneAnimationFrame = 0;
           _handWalkBigFxWind,
           _handWalkBigFxWindSign,
         );
+        handWalkExtraFx.update(dt, _handWalkBigFxFade, pivotPos, tableSurfaceY, camera);
         const showPivot =
           (_handWalkSmallFxFade > 0.02 || _handWalkBigFxFade > 0.02) && pivotPos;
         updateHandWalkFxPivotGizmo(pivotPos, showPivot);
