@@ -7005,15 +7005,46 @@ let _officeSceneAnimationFrame = 0;
           if (_perfEyeFrame % perfEyeTrackingEvery !== 0) return;
         }
         _eyeLookTarget.copy(car.position);
+        if (_duckEyesFilmed && !_duckEyesWasFilmed) _duckEyesRest.copy(car.position); // the shot starts: where they look now
+        _duckEyesWasFilmed = _duckEyesFilmed;
         if (_duckEyesFilmed) duckEyesLookAhead(_eyeLookTarget);
-        if (eyeBallLeftPart && eyePupleLeftPart) {
-          eyeBallLeftPart.lookAt(_eyeLookTarget);
-          eyePupleLeftPart.lookAt(_eyeLookTarget);
+        if (eyeBallLeftPart && eyePupleLeftPart) lookEyeAt(eyeBallLeftPart, eyePupleLeftPart);
+        if (eyeBallRightPart && eyePupleRightPart) lookEyeAt(eyeBallRightPart, eyePupleRightPart);
+      }
+      /**
+       * One eye at `_eyeLookTarget`. While the duck is filmed its gaze is drawn out: the car is far from it, so the
+       * pupils barely turned even as it flew across the desk; their turn from where they looked as the shot began
+       * is `gain` × as wide (at most `maxDeg`), by the shot's weight (back to plain as it goes).
+       */
+      const DUCK_EYES_GAZE = {
+        gain: 4.5,
+        maxDeg: 50,
+      };
+      let _duckEyesWasFilmed = false;
+      const _duckEyesRest = new THREE.Vector3();
+      const _eyePos = new THREE.Vector3();
+      const _eyeDir = new THREE.Vector3();
+      const _eyeRestDir = new THREE.Vector3();
+      const _eyeAxis = new THREE.Vector3();
+      const _eyeAimed = new THREE.Vector3();
+      function lookEyeAt(ball, pupil) {
+        let target = _eyeLookTarget;
+        const w = _duckEyesFilmed ? duckShot.weight : 0;
+        if (w > 0) {
+          ball.getWorldPosition(_eyePos);
+          _eyeDir.subVectors(_eyeLookTarget, _eyePos).normalize();
+          _eyeRestDir.subVectors(_duckEyesRest, _eyePos).normalize();
+          const G = DUCK_EYES_GAZE;
+          const angle = Math.acos(THREE.MathUtils.clamp(_eyeRestDir.dot(_eyeDir), -1, 1));
+          _eyeAxis.crossVectors(_eyeRestDir, _eyeDir);
+          if (angle > 1e-5 && _eyeAxis.lengthSq() > 1e-12) {
+            const wide = Math.min(angle * (1 + (G.gain - 1) * w), THREE.MathUtils.degToRad(G.maxDeg));
+            _eyeAimed.copy(_eyeRestDir).applyAxisAngle(_eyeAxis.normalize(), wide).add(_eyePos);
+            target = _eyeAimed;
+          }
         }
-        if (eyeBallRightPart && eyePupleRightPart) {
-          eyeBallRightPart.lookAt(_eyeLookTarget);
-          eyePupleRightPart.lookAt(_eyeLookTarget);
-        }
+        ball.lookAt(target);
+        pupil.lookAt(target);
       }
 
       const gumsTankGlassMaterial = new THREE.MeshPhysicalMaterial({
