@@ -4040,6 +4040,21 @@ let _officeSceneAnimationFrame = 0;
         _handWalkSmallFxIgniteT = -1;
       }
 
+      /**
+       * Slow motion through the middle of the hand's walk out (its push on the car): time slows to `scale` from
+       * `from` to `to` of the walk out (shares of it), easing in and out over `ramp` each side. It goes through
+       * the scene's time scale, like the ramp jump's, so the car, the hand, their effects and the engine all slow,
+       * and the slow motion's own look (letterbox, grade: updateOfficeJumpCinema) comes with it.
+       */
+      const HAND_WALK_SLOW_MO = { scale: 0.28, from: 0.1, to: 0.7, ramp: 0.14 };
+      function getHandWalkSlowMoScale() {
+        if (_handWalkZPhase !== 1) return 1;
+        const S = HAND_WALK_SLOW_MO;
+        const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
+        const k = THREE.MathUtils.smoothstep(p, S.from, S.from + S.ramp) * (1 - THREE.MathUtils.smoothstep(p, S.to - S.ramp, S.to));
+        return THREE.MathUtils.lerp(1, S.scale, k);
+      }
+
       function updateHandWalkZMove(dt) {
         maintainHandWalkArmatureLoop();
         if (!handWalkPart || _handWalkZPhase === 0) return;
@@ -18976,7 +18991,7 @@ diffuseColor.a = 1.0;
         if (!_tabVisible) return;
         try {
           const rawDt = clock.getDelta();
-          let simTimeScale = getRampJumpSlowMoScale();
+          let simTimeScale = getRampJumpSlowMoScale() * getHandWalkSlowMoScale(); // the ramp jump's / the hand walk's slow motion
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
           const nowSec = performance.now() / 1000;

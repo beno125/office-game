@@ -3,7 +3,7 @@
  * a low side shot of it, the hand and the car in frame together (the car pushed along in front of it), tracking
  * them as they go; when the walk ends it eases back to the game's own camera.
  *
- * The shot looks across the walk (side on), from the side the game's camera is on, framing the hand and the
+ * The shot looks across the walk (side on), from the side away from the game's camera (was: its side), framing the hand and the
  * car between them (further out when they are far apart), a little ahead of the hand.
  *
  * Per frame, like the intro and the mouse drag: apply(camera, dt, state) before the render, restore(camera)
@@ -47,8 +47,8 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
     dt = Math.min(Math.max(dt || 0, 0), 0.1);
     const active = !!(st && st.active && st.hand);
     if (active && !wasActive) {
-      // a walk starts: film it from the game camera's side of it
-      side = camera.position.x >= st.hand.x ? 1 : -1;
+      // a walk starts: film it from the other side of it than the game's camera
+      side = camera.position.x >= st.hand.x ? -1 : 1;
       if (w < 0.01) haveShot = false;
     }
     wasActive = active;
