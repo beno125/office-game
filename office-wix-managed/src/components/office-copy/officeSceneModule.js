@@ -4105,6 +4105,7 @@ let _officeSceneAnimationFrame = 0;
         roll: [4.5, 6.5], // rad / s (sim time): end over end
         twist: [0.8, 1.8], // rad / s (sim time), either way: round its length
         settle: 0.2, // s (sim): on the floor, back on its wheels
+        reachScale: 0.92, // its reach kept out of the table: × its box's furthest corner (the corners are air)
         filmAfter: 0, // s (real): the fall's shot held after time is back to normal (was 0.5)
         filmSec: 2.3, // s (real): the fall filmed at most this long, then the hand going back (it was filmed to the floor; then 1.5: too short)
       };
@@ -4117,6 +4118,7 @@ let _officeSceneAnimationFrame = 0;
         filming: false,
         dir: new THREE.Vector3(), // the push (flat)
         rollAxis: new THREE.Vector3(),
+        radius: 1, // the car's reach round its centre, any way it turns (it tumbles): kept out of the table
         roll: 0,
         rollRate: 0,
         twist: 0,
@@ -4125,6 +4127,7 @@ let _officeSceneAnimationFrame = 0;
       const _hwFallQ = new THREE.Quaternion();
       const _hwFallQ2 = new THREE.Quaternion();
       const _hwFallHand = new THREE.Vector3();
+      const _hwFallBox = new THREE.Box3();
       function startHandWalkCarFall() {
         const F = HAND_WALK_CAR_FALL;
         const d = _hwFall.dir;
@@ -4133,6 +4136,23 @@ let _officeSceneAnimationFrame = 0;
         if (d.lengthSq() < 1e-6) d.set(0, 0, _handWalkZPhase === 2 ? -1 : 1);
         d.normalize();
         _hwFall.rollAxis.set(d.z, 0, -d.x); // up × the push: its top tips on the way it goes
+        // its box unturned (a snug fit), and its furthest corner from its centre (the point it tumbles round)
+        _hwFallQ.copy(car.quaternion);
+        car.quaternion.identity();
+        car.updateMatrixWorld(true);
+        _hwFallBox.setFromObject(car);
+        car.quaternion.copy(_hwFallQ);
+        car.updateMatrixWorld(true);
+        let reach = 0;
+        for (let c = 0; c < 8; c++) {
+          _hwFallHand.set(
+            c & 1 ? _hwFallBox.max.x : _hwFallBox.min.x,
+            c & 2 ? _hwFallBox.max.y : _hwFallBox.min.y,
+            c & 4 ? _hwFallBox.max.z : _hwFallBox.min.z,
+          );
+          reach = Math.max(reach, _hwFallHand.distanceTo(car.position));
+        }
+        _hwFall.radius = reach * HAND_WALK_CAR_FALL.reachScale;
         _hwFall.on = true;
         _hwFall.t = 0;
         _hwFall.out = -1;
@@ -4180,6 +4200,42 @@ let _officeSceneAnimationFrame = 0;
           _hwFall.roll += (Math.round(_hwFall.roll / TAU) * TAU - _hwFall.roll) * k;
           _hwFall.twist += (Math.round(_hwFall.twist / TAU) * TAU - _hwFall.twist) * k;
         }
+      }
+      /**
+       * The falling car never into the table: the table taken as a block from its top down to the floor (its top
+       * plate's footprint), the car as a ball of its reach (any way it tumbles); where they would meet, the car is
+       * moved out across (not up: it still falls).
+       */
+      function keepHandWalkCarFallOutOfTable() {
+        if (!_hwFall.on || !Number.isFinite(tablePlateHalfX) || !Number.isFinite(tablePlateHalfZ)) return;
+        const R = _hwFall.radius;
+        const top = tablePlateCenter.y;
+        const oy = Math.max(0, car.position.y - top); // over the top
+        if (oy >= R) return;
+        const dx = car.position.x - tablePlateCenter.x;
+        const dz = car.position.z - tablePlateCenter.z;
+        const nx = THREE.MathUtils.clamp(dx, -tablePlateHalfX, tablePlateHalfX);
+        const nz = THREE.MathUtils.clamp(dz, -tablePlateHalfZ, tablePlateHalfZ);
+        let ox = dx - nx;
+        let oz = dz - nz;
+        let h = Math.hypot(ox, oz);
+        const need = Math.sqrt(R * R - oy * oy); // across, at this height
+        if (h >= need) return;
+        if (h < 1e-6) {
+          // over the footprint: out by its nearest side
+          const ex = tablePlateHalfX - Math.abs(dx);
+          const ez = tablePlateHalfZ - Math.abs(dz);
+          if (ex < ez) {
+            ox = Math.sign(dx) || 1;
+            oz = 0;
+          } else {
+            ox = 0;
+            oz = Math.sign(dz) || 1;
+          }
+          h = 1;
+        }
+        car.position.x = tablePlateCenter.x + nx + (ox / h) * need;
+        car.position.z = tablePlateCenter.z + nz + (oz / h) * need;
       }
       /** The tumble on the car's own turn (after it is set from its heading and tilt). */
       function applyHandWalkCarFallTumble() {
@@ -18185,6 +18241,7 @@ diffuseColor.a = 1.0;
             carFalling = false;
             beginCarCam1ReturnToRest();
           }
+          if (carFalling) keepHandWalkCarFallOutOfTable(); // pushed off by the hand: never into the table
         } else if (carState.velY !== 0) {
           const gravScale = getMatrixJumpGravityScale();
           car.position.y += carState.velY * dt;
