@@ -7759,6 +7759,74 @@ let _officeSceneAnimationFrame = 0;
           pb.aabbNeedsUpdate = true;
           if (pb.sleepState !== CANNON.Body.AWAKE) pb.wakeUp();
         }
+        pushBottleOutOfSolids();
+      }
+
+      /**
+       * The bottle never left inside another object: the push out of the car above moves it straight, so when the
+       * car pinned it against the gum machine it ended up deep inside the globe (the solver can't part two bodies
+       * that neither moves: the car's colliders and the machine's true shape are kinematic). After each step, its
+       * contacts with every body it can't shove (static, kinematic or frozen) are tested again, and it is moved
+       * out along the deepest one, inward speed removed. Up to `passes` rounds (one per object it is in).
+       */
+      const BOTTLE_SOLID_PUSH = {
+        tolerance: 0.08, // overlaps shallower than this are left to the solver (resting contact: it can sleep)
+        passes: 3,
+        pinnedDot: -0.3, // two pushes this opposed (cosine): pinned between them, so out upward
+      };
+      const _bspContacts = [];
+      const _bspFriction = [];
+      const _bspDir = new CANNON.Vec3();
+      function pushBottleOutOfSolids() {
+        const b = bottlePhysBody;
+        if (!b || b._frozen || b.sleepState === CANNON.Body.SLEEPING) return;
+        const P = BOTTLE_SOLID_PUSH;
+        for (let pass = 0; pass < P.passes; pass++) {
+          b.updateAABB();
+          // The deepest overlap with each body; caught between two pushing opposite ways (the car against the
+          // gum machine), there is no way out to the side: it goes up, over them.
+          let best = P.tolerance, deepest = 0;
+          let bx = 0, by = 0, bz = 0;
+          let fx = 0, fy = 0, fz = 0, found = 0, pinned = false;
+          for (const o of physicsWorld.bodies) {
+            if (o === b || (o.type === CANNON.Body.DYNAMIC && !o._frozen)) continue;
+            if ((o.collisionFilterGroup & b.collisionFilterMask) === 0 || (b.collisionFilterGroup & o.collisionFilterMask) === 0) continue;
+            if (o.aabbNeedsUpdate) o.updateAABB();
+            if (!o.aabb.overlaps(b.aabb)) continue;
+            _bspContacts.length = 0;
+            _bspFriction.length = 0;
+            physicsWorld.narrowphase.getContacts([b], [o], physicsWorld, _bspContacts, [], _bspFriction, []);
+            let d = P.tolerance, ox = 0, oy = 0, oz = 0;
+            for (const c of _bspContacts) {
+              // ni points out of bi; overlap where (xj + rj - xi - ri) . ni < 0.
+              const ni = c.ni, pi = c.bi.position, pj = c.bj.position;
+              const depth = -((pj.x + c.rj.x - pi.x - c.ri.x) * ni.x + (pj.y + c.rj.y - pi.y - c.ri.y) * ni.y + (pj.z + c.rj.z - pi.z - c.ri.z) * ni.z);
+              if (depth <= d) continue;
+              d = depth;
+              const s = c.bi === b ? -1 : 1; // the bottle moves away from the other body
+              ox = c.ni.x * s; oy = c.ni.y * s; oz = c.ni.z * s;
+            }
+            if (d <= P.tolerance) continue;
+            if (found && ox * fx + oy * fy + oz * fz < P.pinnedDot) pinned = true;
+            fx = ox; fy = oy; fz = oz; found++;
+            deepest = Math.max(deepest, d);
+            if (d > best) { best = d; bx = ox; by = oy; bz = oz; }
+          }
+          if (!found) return;
+          if (pinned) { bx = 0; by = 1; bz = 0; best = deepest; }
+          const push = best - P.tolerance * 0.5;
+          b.position.x += bx * push;
+          b.position.y += by * push;
+          b.position.z += bz * push;
+          _bspDir.set(bx, by, bz);
+          const vIn = b.velocity.dot(_bspDir);
+          if (vIn < 0) {
+            b.velocity.x -= bx * vIn;
+            b.velocity.y -= by * vIn;
+            b.velocity.z -= bz * vIn;
+          }
+          b.aabbNeedsUpdate = true;
+        }
       }
 
       /** Parts as cylinders (world box: radius, height, centre y) for the bottle's compound collider. */
@@ -10561,6 +10629,9 @@ let _officeSceneAnimationFrame = 0;
           material: gumDispenserMaterial,
           collisionFilterGroup: PHYS_GROUP_GUM_SHAPE,
           collisionFilterMask: PHYS_GROUP_BOTTLE,
+          // Never asleep: Cannon skips a pair of sleeping bodies, so the machine, shoved into a bottle at rest,
+          // went straight through it (both asleep); awake, it meets the bottle and wakes it.
+          allowSleep: false,
         });
         const inv = new THREE.Quaternion(pb.quaternion.x, pb.quaternion.y, pb.quaternion.z, pb.quaternion.w).invert();
         const centre = new THREE.Vector3(pb.position.x, pb.position.y, pb.position.z);
