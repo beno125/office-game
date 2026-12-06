@@ -3,6 +3,8 @@
  * a low side shot of it, the hand and the car in frame together (the car pushed along in front of it), tracking
  * them as they go; then the hand alone as it walks back to its place (not the car falling off the table);
  * when the walk ends it holds a moment and eases back to the game's own camera.
+ * If the push takes the car over the table's edge, its fall is filmed: from over the edge, looking down past
+ * the hand at the car tumbling down; then the hand going back.
  * It opens from in front of the car (looking back at the car and the hand behind it), swinging round them to
  * the side shot.
  *
@@ -11,7 +13,7 @@
  *
  * Per frame, like the intro and the mouse drag: apply(camera, dt, state) before the render, restore(camera)
  * after it, so the game's own camera logic is untouched.
- *   state: { active, hand (Vector3 | null), car (Vector3 | null), walkDir (±1 along z), tableY }
+ *   state: { active, hand (Vector3 | null), car (Vector3 | null), fall (Vector3 | null: the car falling off), walkDir (±1 along z), tableY }
  */
 
 /** Tuning (world units of the office scene). */
@@ -28,6 +30,10 @@ export const OFFICE_HAND_WALK_CAMERA = {
   follow: 0.12, // s: the shot's smoothing (its tracking, no jitter)
   orbitFrom: 1.25, // rad: the shot opens this far round from the side towards the car's front (~72°)
   orbitTime: 2.6, // s (real time): its swing round to the side shot
+  fallLook: 0.6, // the car falling off: the framed point this far from the hand to the car
+  fallSpanScale: 0.7, // + this × the hand-to-car distance (both in frame)
+  fallMaxDistance: 16,
+  fallHeight: 2.6, // the camera over the table, looking down over the edge
 };
 
 export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_CAMERA }) {
@@ -81,16 +87,28 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
       const withCar = car && Math.hypot(car.x - hand.x, car.z - hand.z) < S.maxCarSpan;
       _look.copy(hand);
       let span = 0;
+      const fall = st.fall;
       if (withCar) {
         _look.lerp(car, 0.5);
         span = Math.hypot(car.x - hand.x, car.z - hand.z);
       }
-      _look.z += (st.walkDir || 1) * S.lead * (withCar ? 0.3 : 1);
-      _look.y = st.tableY + S.lookHeight;
-      const d = Math.min(S.distance[1], Math.max(S.distance[0], S.distance[0] + span * S.spanScale));
+      let d;
+      let camY = st.tableY + S.height;
+      if (fall) {
+        // the fall: the hand at the edge and the car below it, the camera over the table looking down at them
+        _look.y = st.tableY + S.lookHeight;
+        _look.lerp(fall, S.fallLook);
+        span = hand.distanceTo(fall);
+        d = Math.min(S.fallMaxDistance, S.distance[0] + span * S.fallSpanScale);
+        camY = st.tableY + S.fallHeight;
+      } else {
+        _look.z += (st.walkDir || 1) * S.lead * (withCar ? 0.3 : 1);
+        _look.y = st.tableY + S.lookHeight;
+        d = Math.min(S.distance[1], Math.max(S.distance[0], S.distance[0] + span * S.spanScale));
+      }
       // from the car's front round to the side (θ: 0 = side on)
       const th = S.orbitFrom * (1 - easeSoft(Math.min(1, orbitT / Math.max(1e-3, S.orbitTime))));
-      _pos.set(_look.x + side * d * Math.cos(th), st.tableY + S.height, _look.z + front * d * Math.sin(th));
+      _pos.set(_look.x + side * d * Math.cos(th), camY, _look.z + front * d * Math.sin(th));
       if (!haveShot) {
         shotPos.copy(_pos);
         shotLook.copy(_look);

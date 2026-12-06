@@ -12,7 +12,8 @@
  * the end), so it lands in its rest pose without a jump.
  *
  * createOfficeHandWalkGait({ THREE, part, skinnedMesh }) → { update(dt, walking), reset() } or null.
- * update after the animation mixer (the bones are set from their rest pose, whatever the mixer left).
+ * Make it with the bones at rest. update after the animation mixer (the bones are set from their rest pose,
+ * whatever the mixer left).
  */
 
 /** Tuning (radians unless noted; the hand is ~1 unit across, its fingers ~1 long). */
@@ -39,8 +40,8 @@ export function createOfficeHandWalkGait({ THREE, part, skinnedMesh, settings = 
   const roots = bones.filter((b) => !b.parent || !b.parent.isBone);
   if (!roots.length) return null;
 
-  // Rest pose (the skeleton's bind pose), and each finger's axes in its bones' own frames.
-  skinnedMesh.skeleton.pose();
+  // Rest pose (the bones as they are now: the caller puts them at rest first; was skeleton.pose(), which moved the
+  // hand aside), and each finger's axes in its bones' own frames.
   part.updateMatrixWorld(true);
   const partInvQ = part.getWorldQuaternion(new THREE.Quaternion()).invert();
   const up = new THREE.Vector3(0, 1, 0);

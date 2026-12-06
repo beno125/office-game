@@ -3971,11 +3971,28 @@ let _officeSceneAnimationFrame = 0;
         _officeArmatureAction = _officeAnimMixer.clipAction(_officeAnimClips[0]);
       }
 
+      /**
+       * Back to the skeletons' rest pose: their bones as the model was loaded (kept the first time). Not
+       * skeleton.pose(): it takes the root bones' bind matrices for their local ones, leaving out their parent's
+       * own transform (the hand's handWalk node, ~0.4 across), so the hand jumped aside as its walk began.
+       */
+      let _officeArmatureRestPose = null;
       function resetOfficeArmatureBindPose() {
         if (!_officeWorldRoot) return;
-        _officeWorldRoot.traverse((node) => {
-          if (node.isSkinnedMesh?.skeleton) node.skeleton.pose();
-        });
+        if (!_officeArmatureRestPose) {
+          _officeArmatureRestPose = [];
+          _officeWorldRoot.traverse((node) => {
+            if (!node.isSkinnedMesh?.skeleton) return;
+            for (const bone of node.skeleton.bones) {
+              _officeArmatureRestPose.push({ bone, p: bone.position.clone(), q: bone.quaternion.clone(), s: bone.scale.clone() });
+            }
+          });
+        }
+        for (const r of _officeArmatureRestPose) {
+          r.bone.position.copy(r.p);
+          r.bone.quaternion.copy(r.q);
+          r.bone.scale.copy(r.s);
+        }
       }
 
       /** The walk on its fingers (officeHandWalkGait.js), in place of the ArmatureAction loop while walking. */
@@ -3988,10 +4005,10 @@ let _officeSceneAnimationFrame = 0;
       }
       function startHandWalkArmatureLoop() {
         if (!_officeArmatureAction) return;
+        _officeArmatureAction.stop();
+        resetOfficeArmatureBindPose(); // the rest pose, for the gait to take as its own (made on the first walk)
         if (getHandWalkGait()) {
           // the walk's steps are the gait's: the clip stays off (rest pose underneath)
-          _officeArmatureAction.stop();
-          resetOfficeArmatureBindPose();
           _handWalkGait.reset();
           return;
         }
@@ -4064,11 +4081,110 @@ let _officeSceneAnimationFrame = 0;
        */
       const HAND_WALK_SLOW_MO = { scale: 0.24, from: 0.04, to: 0.92, ramp: 0.12 }; // (was ×0.28 from 0.1 to 0.7: too short)
       function getHandWalkSlowMoScale() {
-        if (_handWalkZPhase !== 1) return 1;
+        const fallScale = THREE.MathUtils.lerp(1, HAND_WALK_CAR_FALL.scale, _hwFall.k); // the car's fall (deeper)
+        if (_handWalkZPhase !== 1) return fallScale;
         const S = HAND_WALK_SLOW_MO;
         const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
         const k = THREE.MathUtils.smoothstep(p, S.from, S.from + S.ramp) * (1 - THREE.MathUtils.smoothstep(p, S.to - S.ramp, S.to));
-        return THREE.MathUtils.lerp(1, S.scale, k);
+        return Math.min(fallScale, THREE.MathUtils.lerp(1, S.scale, k));
+      }
+
+      /**
+       * The car pushed off the table by the hand's walk, filmed like a hero's kick into a pit: it goes over the
+       * edge flung on (away from the hand, a little up), tumbling end over end, in a deeper slow motion than the
+       * push (time at `scale`), until it lands on the floor (or `maxSec` of real time); then time eases back and
+       * the car settles on its wheels.
+       */
+      const HAND_WALK_CAR_FALL = {
+        scale: 0.1, // the fall's slow motion (the push's: 0.24)
+        rampIn: 0.35, // s (real): into it
+        rampOut: 0.6, // s (real): out of it, once the car has landed
+        maxSec: 6, // s (real): at most
+        fling: 5, // units / s: away from the hand, over the edge
+        hop: 6, // units / s: up as it goes over
+        roll: [4.5, 6.5], // rad / s (sim time): end over end
+        twist: [0.8, 1.8], // rad / s (sim time), either way: round its length
+        settle: 0.2, // s (sim): on the floor, back on its wheels
+        filmAfter: 0.5, // s (real): the fall's shot held after time is back to normal, then the hand going back
+      };
+      const _hwFall = {
+        on: false, // the car pushed off and falling (or landed, not yet back on the table)
+        t: 0, // s (real) since it went over
+        out: -1, // s (real) since its slow motion started easing out (-1: not yet)
+        k: 0, // its slow motion's weight
+        landed: false,
+        filming: false,
+        dir: new THREE.Vector3(), // the push (flat)
+        rollAxis: new THREE.Vector3(),
+        roll: 0,
+        rollRate: 0,
+        twist: 0,
+        twistRate: 0,
+      };
+      const _hwFallQ = new THREE.Quaternion();
+      const _hwFallQ2 = new THREE.Quaternion();
+      const _hwFallHand = new THREE.Vector3();
+      function startHandWalkCarFall() {
+        const F = HAND_WALK_CAR_FALL;
+        const d = _hwFall.dir;
+        if (getHandWalkFxWorldPosition(_hwFallHand)) d.set(car.position.x - _hwFallHand.x, 0, car.position.z - _hwFallHand.z);
+        else d.set(0, 0, 0);
+        if (d.lengthSq() < 1e-6) d.set(0, 0, _handWalkZPhase === 2 ? -1 : 1);
+        d.normalize();
+        _hwFall.rollAxis.set(d.z, 0, -d.x); // up × the push: its top tips on the way it goes
+        _hwFall.on = true;
+        _hwFall.t = 0;
+        _hwFall.out = -1;
+        _hwFall.landed = false;
+        _hwFall.filming = true;
+        _hwFall.roll = 0;
+        _hwFall.twist = 0;
+        _hwFall.rollRate = THREE.MathUtils.randFloat(F.roll[0], F.roll[1]);
+        _hwFall.twistRate = THREE.MathUtils.randFloat(F.twist[0], F.twist[1]) * (Math.random() < 0.5 ? -1 : 1);
+        carState.speed = 0;
+        carState.velY = Math.max(carState.velY, F.hop);
+      }
+      /** Per frame, in real time (its slow motion must not slow its own clock). */
+      function updateHandWalkCarFall(realDt) {
+        const F = HAND_WALK_CAR_FALL;
+        if (_hwFall.on && !carFalling) _hwFall.on = false; // back on the table (respawned)
+        if (!_hwFall.on) {
+          _hwFall.k = Math.max(0, _hwFall.k - realDt / F.rampOut);
+          _hwFall.filming = false;
+          return;
+        }
+        _hwFall.t += realDt;
+        if (_hwFall.out < 0 && (_hwFall.landed || _hwFall.t > F.maxSec)) _hwFall.out = 0;
+        if (_hwFall.out >= 0) {
+          _hwFall.out += realDt;
+          _hwFall.k = Math.max(0, 1 - _hwFall.out / F.rampOut);
+          _hwFall.filming = _hwFall.out < F.rampOut + F.filmAfter;
+        } else {
+          _hwFall.k = Math.min(1, _hwFall.t / F.rampIn);
+        }
+      }
+      /** In the car's fall (sim dt): flung on, tumbling; on the floor, back on its wheels. */
+      function stepHandWalkCarFall(dt) {
+        if (!_hwFall.on) return;
+        const F = HAND_WALK_CAR_FALL;
+        if (!_hwFall.landed) {
+          car.position.x += _hwFall.dir.x * F.fling * dt;
+          car.position.z += _hwFall.dir.z * F.fling * dt;
+          _hwFall.roll += _hwFall.rollRate * dt;
+          _hwFall.twist += _hwFall.twistRate * dt;
+        } else {
+          const TAU = Math.PI * 2;
+          const k = Math.min(1, dt / F.settle);
+          _hwFall.roll += (Math.round(_hwFall.roll / TAU) * TAU - _hwFall.roll) * k;
+          _hwFall.twist += (Math.round(_hwFall.twist / TAU) * TAU - _hwFall.twist) * k;
+        }
+      }
+      /** The tumble on the car's own turn (after it is set from its heading and tilt). */
+      function applyHandWalkCarFallTumble() {
+        if (!_hwFall.on) return;
+        _hwFallQ.setFromAxisAngle(_hwFall.rollAxis, _hwFall.roll);
+        _hwFallQ2.setFromAxisAngle(_hwFall.dir, _hwFall.twist);
+        car.quaternion.premultiply(_hwFallQ.multiply(_hwFallQ2));
       }
 
       function updateHandWalkZMove(dt) {
@@ -12961,12 +13077,13 @@ let _officeSceneAnimationFrame = 0;
       /** The walk filmed (officeHandWalkCamera.js): a close side shot of the hand pushing the car. */
       const handWalkCamera = createOfficeHandWalkCamera({ THREE });
       const _handWalkCamHand = new THREE.Vector3();
-      const _handWalkCamState = { active: false, hand: null, car: null, walkDir: 1, tableY: 0 };
+      const _handWalkCamState = { active: false, hand: null, car: null, fall: null, walkDir: 1, tableY: 0 };
       function applyHandWalkCamera(dt) {
         const st = _handWalkCamState;
-        st.active = _handWalkZPhase !== 0; // also once the car has fallen off: the shot stays on the hand going back
+        st.active = _handWalkZPhase !== 0 || _hwFall.filming; // also once the car has fallen off: the shot stays on the hand going back
         st.hand = getHandWalkFxWorldPosition(_handWalkCamHand) ? _handWalkCamHand : null;
         st.car = car && !carFalling && _handWalkZPhase === 1 ? car.position : null; // the car framed only while pushed
+        st.fall = car && _hwFall.filming ? car.position : null; // pushed off: its fall filmed (the hand at the edge over it)
         st.walkDir = _handWalkZPhase === 2 ? -1 : 1;
         st.tableY = tableSurfaceY;
         handWalkCamera.apply(camera, dt, st);
@@ -18023,6 +18140,7 @@ diffuseColor.a = 1.0;
         const offTable = edgeX || edgeZ;
         if (offTable && !carFalling) {
           carFalling = true;
+          if (_handWalkZPhase !== 0) startHandWalkCarFall(); // pushed off by the hand: the slow, tumbling fall
           carFloorTimer = 0;
           _rampJumpFxBlend = 0;
           _rampJumpFxIn = 0;
@@ -18033,6 +18151,7 @@ diffuseColor.a = 1.0;
           _rampJumpCamRestOffset.set(0, 0, 0);
         }
         if (carFalling) {
+          stepHandWalkCarFall(dt);
           car.position.y += carState.velY * dt;
           carState.velY -= CAR_GRAVITY * dt;
           let floorTopY = null;
@@ -18044,6 +18163,7 @@ diffuseColor.a = 1.0;
             car.position.y = floorTopY + carBottomOffsetY;
             carState.velY = 0;
             carState.speed = 0;
+            _hwFall.landed = true;
             carFloorTimer += dt;
             if (carFloorTimer > 2.0) {
               car.position.copy(tableSpawn);
@@ -19015,6 +19135,7 @@ diffuseColor.a = 1.0;
         if (!_tabVisible) return;
         try {
           const rawDt = clock.getDelta();
+          updateHandWalkCarFall(Math.min(rawDt, 0.1)); // the car pushed off by the hand: its slow motion's clock
           let simTimeScale = getRampJumpSlowMoScale() * getHandWalkSlowMoScale(); // the ramp jump's / the hand walk's slow motion
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
@@ -19901,6 +20022,7 @@ diffuseColor.a = 1.0;
           }
           // Not while the drawer's portal draws it in (its tornado sets the car's turn and tumble itself).
           if (!_drawerCarAbsorbing) car.quaternion.copy(_quatTilt).multiply(_quatY);
+          applyHandWalkCarFallTumble(); // pushed off the table by the hand: tumbling as it falls
           _carForward.set(
             Math.sin(carState.angle + carState.driftAngle),
             0,
