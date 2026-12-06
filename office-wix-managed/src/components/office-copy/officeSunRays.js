@@ -57,7 +57,7 @@ export const OFFICE_SUN_RAYS = {
     count: 4000, // (was 11000 tiny ones: unseen; then 6000: too much)
     box: [18, 11, 18], // the box of air they fill round the camera (x, y, z; wrapped as it moves) …
     ahead: 6, // … its centre this far ahead of the camera (where it looks)
-    size: [0.009, 0.034], // world units: a mote's (most of them small; under a pixel they dim, not grow; was 0.014–0.06: too big)
+    size: [0.006, 0.024], // world units: a mote's (most of them small; under a pixel they dim, not grow; was 0.009–0.034)
     sizeSkew: 2, // rand ^ this (was 2.6)
     wander: 0.22, // units: each one's slow wandering round its drift
     wanderHz: [0.04, 0.16], // … how fast
