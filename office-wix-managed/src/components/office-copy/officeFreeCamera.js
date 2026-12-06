@@ -8,6 +8,7 @@
  *   E / Space: up, Q / C: down
  *   Shift: faster, Alt: slower; the mouse wheel sets the speed
  *   Drag (left mouse button): look around
+ *   Drag with the right / middle button, or Shift + left: pan (slide the camera sideways and up / down)
  *
  * Per frame, like the intro and the mouse drag: apply(camera, dt) before the render, restore(camera) after it,
  * so the game's own camera logic is untouched.
@@ -23,6 +24,7 @@ export const OFFICE_FREE_CAMERA = {
   minSpeed: 0.2,
   maxSpeed: 60,
   lookSensitivity: 0.0035, // rad per pixel dragged
+  panSensitivity: 0.0012, // pan per pixel dragged, × the speed (units / s): the wheel's speed sets the pan's too
   maxPitch: Math.PI / 2 - 0.01, // never straight up / down (no flip)
   smooth: 0.08, // s: the movement eases in and out over this
 };
@@ -53,7 +55,10 @@ export function createOfficeFreeCamera({ THREE, element, isAvailable, onActivate
   const _want = new THREE.Vector3();
   const _fwd = new THREE.Vector3();
   const _right = new THREE.Vector3();
+  const _up = new THREE.Vector3();
+  const _q = new THREE.Quaternion();
   let dragId = null;
+  let dragPan = false; // this drag pans (else it looks)
   let lastX = 0;
   let lastY = 0;
 
@@ -103,8 +108,9 @@ export function createOfficeFreeCamera({ THREE, element, isAvailable, onActivate
     dragId = null;
   }
   function onPointerDown(e) {
-    if (!st.active || e.button !== 0) return;
+    if (!st.active || (e.button !== 0 && e.button !== 1 && e.button !== 2)) return;
     dragId = e.pointerId;
+    dragPan = e.button !== 0 || e.shiftKey;
     lastX = e.clientX;
     lastY = e.clientY;
     element.setPointerCapture?.(e.pointerId);
@@ -113,15 +119,30 @@ export function createOfficeFreeCamera({ THREE, element, isAvailable, onActivate
   }
   function onPointerMove(e) {
     if (!st.active || e.pointerId !== dragId) return;
-    st.yaw -= (e.clientX - lastX) * S.lookSensitivity;
-    st.pitch -= (e.clientY - lastY) * S.lookSensitivity;
-    st.pitch = Math.max(-S.maxPitch, Math.min(S.maxPitch, st.pitch));
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    if (dragPan) {
+      // The scene follows the mouse: the camera slides the other way, in its own view plane.
+      _euler.set(st.pitch, st.yaw, 0, "YXZ");
+      _q.setFromEuler(_euler);
+      _right.set(1, 0, 0).applyQuaternion(_q);
+      _up.set(0, 1, 0).applyQuaternion(_q);
+      const k = S.panSensitivity * st.speed;
+      st.pos.addScaledVector(_right, -dx * k).addScaledVector(_up, dy * k);
+    } else {
+      st.yaw -= dx * S.lookSensitivity;
+      st.pitch -= dy * S.lookSensitivity;
+      st.pitch = Math.max(-S.maxPitch, Math.min(S.maxPitch, st.pitch));
+    }
     lastX = e.clientX;
     lastY = e.clientY;
     e.stopImmediatePropagation();
   }
   function onPointerUp(e) {
     if (e.pointerId === dragId) dragId = null;
+  }
+  function onContextMenu(e) {
+    if (st.active) e.preventDefault(); // the right button pans
   }
   function onWheel(e) {
     if (!st.active) return;
@@ -140,6 +161,7 @@ export function createOfficeFreeCamera({ THREE, element, isAvailable, onActivate
   element.addEventListener("pointerup", onPointerUp, true);
   element.addEventListener("pointercancel", onPointerUp, true);
   element.addEventListener("wheel", onWheel, { capture: true, passive: false });
+  element.addEventListener("contextmenu", onContextMenu, true);
 
   /** Puts the camera at the free pose for this frame's render (see restore). */
   function apply(camera, dt) {
@@ -192,6 +214,7 @@ export function createOfficeFreeCamera({ THREE, element, isAvailable, onActivate
     element.removeEventListener("pointerup", onPointerUp, true);
     element.removeEventListener("pointercancel", onPointerUp, true);
     element.removeEventListener("wheel", onWheel, { capture: true });
+    element.removeEventListener("contextmenu", onContextMenu, true);
   }
   return {
     get active() {
