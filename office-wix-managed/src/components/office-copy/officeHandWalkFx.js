@@ -64,7 +64,7 @@ export const OFFICE_HAND_WALK_FX = {
     topSpread: 0.45, // … and this far round it
     segments: 12,
     jag: 0.15, // the zig-zag's size (× its length)
-    arc: 0.32, // its middle bowed up this much (× its length): an arc over the table, not along it
+    arc: 0.1, // its middle bowed up this much (× its length): just off the table, near straight (was 0.32: too round)
     branches: 2, // at most
     width: 0.32, // the ribbon's width (its soft glow; the hot core is a third of it)
     core: 15, // the core's HDR brightness (over the bloom threshold of 12: it glows)
