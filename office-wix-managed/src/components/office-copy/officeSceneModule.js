@@ -4079,14 +4079,20 @@ let _officeSceneAnimationFrame = 0;
        * the scene's time scale, like the ramp jump's, so the car, the hand, their effects and the engine all slow,
        * and the slow motion's own look (letterbox, grade: updateOfficeJumpCinema) comes with it.
        */
-      const HAND_WALK_SLOW_MO = { scale: 0.24, from: 0.04, to: 0.92, ramp: 0.12 }; // (was ×0.28 from 0.1 to 0.7: too short)
+      const HAND_WALK_SLOW_MO = {
+        scale: 0.24, from: 0.04, to: 0.92, ramp: 0.12, // (was ×0.28 from 0.1 to 0.7: too short)
+        firstScale: 0.13, // deeper through the first half of the walk out …
+        firstUntil: 0.42, // … until this share of it, easing to `scale` …
+        firstBlend: 0.16, // … over this share (the rest, and the car's fall, as they were)
+      };
       function getHandWalkSlowMoScale() {
         const fallScale = THREE.MathUtils.lerp(1, HAND_WALK_CAR_FALL.scale, _hwFall.k); // the car's fall (deeper)
         if (_handWalkZPhase !== 1) return fallScale;
         const S = HAND_WALK_SLOW_MO;
         const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
         const k = THREE.MathUtils.smoothstep(p, S.from, S.from + S.ramp) * (1 - THREE.MathUtils.smoothstep(p, S.to - S.ramp, S.to));
-        return Math.min(fallScale, THREE.MathUtils.lerp(1, S.scale, k));
+        const deep = THREE.MathUtils.lerp(S.firstScale, S.scale, THREE.MathUtils.smoothstep(p, S.firstUntil, S.firstUntil + S.firstBlend));
+        return Math.min(fallScale, THREE.MathUtils.lerp(1, deep, k));
       }
 
       /**
