@@ -4083,7 +4083,7 @@ let _officeSceneAnimationFrame = 0;
       const HAND_WALK_SLOW_MO = {
         scale: 0.24, from: 0.3, to: 0.92, ramp: 0.12, // (was ×0.28 from 0.1 to 0.7: too short; then from 0.04, 0.2)
         fast: 1.5, // a burst first: time this fast, from the start until `from` (a lunge), then snapping …
-        rampIn: 0.06, // … into the slow motion over this share (was `ramp`, 0.12: a gentle slide in)
+        rampIn: 0.1, // … into the slow motion over this share (was `ramp`, 0.12: a gentle slide in; then 0.06: too sharp)
         firstScale: 0.13, // deeper through the first half of the walk out …
         firstUntil: 0.45, // … until this share of it, easing to `scale` … (was 0.42: the burst now takes the start)
         firstBlend: 0.16, // … over this share (the rest, and the car's fall, as they were)
