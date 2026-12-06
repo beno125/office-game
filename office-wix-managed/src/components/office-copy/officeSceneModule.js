@@ -4192,8 +4192,11 @@ let _officeSceneAnimationFrame = 0;
       function updateHandWalkZMove(dt) {
         maintainHandWalkArmatureLoop();
         if (!handWalkPart || _handWalkZPhase === 0) return;
+        // the car pushed off and falling in its slow motion: the hand waits at the edge, then walks back at its own
+        // pace (it set off in the slow motion and rushed back as it ended, choppy)
+        if (_handWalkZPhase === 2 && _hwFall.k > 0.02) return;
         _handWalkZMoveT += dt;
-        const t = Math.min(_handWalkZMoveT / HAND_WALK_Z_MOVE_SEC, 1);
+        const t = Math.min(_handWalkZMoveT / (_handWalkZPhase === 2 ? HAND_WALK_Z_RETURN_SEC : HAND_WALK_Z_MOVE_SEC), 1);
         const ease = t * t * (3 - 2 * t);
         const zOut = _handWalkRestPos.z + HAND_WALK_Z_OFFSET;
         if (_handWalkZPhase === 1) {
@@ -6252,6 +6255,7 @@ let _officeSceneAnimationFrame = 0;
       const HAND_TRIGGER_HOLD_SEC = 3;
       const HAND_WALK_Z_OFFSET = 14;
       const HAND_WALK_Z_MOVE_SEC = 1.25;
+      const HAND_WALK_Z_RETURN_SEC = 2.2; // s: its walk back (was 1.25, as the way out: a rush, choppy)
       const _handBlockBox = new THREE.Box3();
       const _handWalkTriggerBox = new THREE.Box3();
       const _handWalkTriggerFxWorldPos = new THREE.Vector3();

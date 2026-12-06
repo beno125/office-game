@@ -20,7 +20,7 @@
 export const OFFICE_HAND_WALK_GAIT = {
   enabled: true,
   stride: 1.25, // units the hand travels per step cycle (sets the pace)
-  maxRate: 8, // cycles / s at most
+  maxRate: 5, // cycles / s at most (was 8: a flicker on the walk back)
   fullSpeed: 4, // units / s: the steps at full size from this speed (smaller below it)
   stance: 0.6, // share of a cycle a finger is planted
   front: { reach: 0.34, pull: 0.3, curl: [0.08, 0.62], lift: 0.55, tuck: 0.5 },
