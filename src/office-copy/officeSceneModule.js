@@ -15203,7 +15203,7 @@ diffuseColor.a = 1.0;
        * at 1× they were a few faint dots). Their flash light is in the scene from the start (the light count
        * never changes).
        */
-      const OFFICE_CAR_SPARKS = { size: 1.17 * CAR_SIZE_SHARE, speed: 1, headSize: 2.6, height: 0.35 * CAR_SIZE_SHARE, cooldown: 0.15 };
+      const OFFICE_CAR_SPARKS = { size: 1.17 * CAR_SIZE_SHARE, speed: 1, headSize: 1.4 /* was 2.6: too big */, height: 0.35 * CAR_SIZE_SHARE, cooldown: 0.15 };
       const _officeSparkSettings = scaleImpactSparks(OFFICE_CAR_SPARKS.size, OFFICE_CAR_SPARKS.speed);
       _officeSparkSettings.size *= OFFICE_CAR_SPARKS.headSize;
       const _officeSparks = createImpactSparks({
