@@ -393,6 +393,18 @@ let _officeSceneAnimationFrame = 0;
         }
       }
 
+      /** The car back on the table after any fall: camera 1 cut straight back to its gameplay pose. */
+      function resetCarCam1AfterFall() {
+        if (camera !== carCamera || !car) return;
+        _carCam1JumpEffect = 0;
+        _carCam1MatrixReturnActive = false;
+        _carCam1PreserveView = false;
+        _carCam1ReturnTargetOffset.set(0, 0, 0);
+        _carCam1PreMatrixOffset.set(0, 0, 0);
+        _rampJumpCamRestOffset.set(0, 0, 0);
+        setupOfficeGameplayCamera();
+      }
+
       function updateCarCam1MatrixReturn(rawDt) {
         if (!_carCam1MatrixReturnActive || camera !== carCamera || !car)
           return false;
@@ -18269,14 +18281,14 @@ diffuseColor.a = 1.0;
               carState.velY = 0;
               carFalling = false;
               carFloorTimer = 0;
-              beginCarCam1ReturnToRest();
+              resetCarCam1AfterFall();
             }
           } else if (car.position.y < tableSurfaceY - 120) {
             car.position.copy(tableSpawn);
             carState.velY = 0;
             carState.speed = 0;
             carFalling = false;
-            beginCarCam1ReturnToRest();
+            resetCarCam1AfterFall();
           }
           if (carFalling) keepHandWalkCarFallOutOfTable(); // pushed off by the hand: never into the table
         } else if (carState.velY !== 0) {
