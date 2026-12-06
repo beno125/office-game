@@ -10661,6 +10661,17 @@ let _officeSceneAnimationFrame = 0;
         return tex;
       }
 
+      /**
+       * The certified card's colours, bolder (it read washed out on the desk): its gradient (the back panel) more
+       * opaque and a little brighter, its round glow brighter (so it still stands out over the stronger gradient),
+       * and its glass body less milky white over them.
+       */
+      const CERTIFIED_COLORS = {
+        backgroundOpacity: 0.6, // was 0.35
+        backgroundGlow: 1.1, // the gradient's emissive intensity (was 1)
+        circleGlow: 1.45, // the round glow's emissive intensity (was 1)
+        glassOpacity: 0.32, // the white glass body (was 0.5)
+      };
       const certifiedBackgroundTexture = createCertifiedGradientTexture();
       const certifiedCircleTexture = createCertifiedCircleTexture();
 
@@ -10670,9 +10681,9 @@ let _officeSceneAnimationFrame = 0;
         metalness: 0,
         emissiveMap: certifiedBackgroundTexture,
         emissive: 0xffffff,
-        emissiveIntensity: 1,
+        emissiveIntensity: CERTIFIED_COLORS.backgroundGlow,
         transparent: true,
-        opacity: 0.35,
+        opacity: CERTIFIED_COLORS.backgroundOpacity,
         side: THREE.DoubleSide,
         toneMapped: false,
         depthWrite: false,
@@ -10687,7 +10698,7 @@ let _officeSceneAnimationFrame = 0;
         metalness: 0,
         emissiveMap: certifiedCircleTexture,
         emissive: 0xffffff,
-        emissiveIntensity: 1,
+        emissiveIntensity: CERTIFIED_COLORS.circleGlow,
         transparent: true,
         opacity: 1,
         alphaMap: certifiedCircleTexture,
@@ -10719,7 +10730,7 @@ let _officeSceneAnimationFrame = 0;
       const certifiedBodyMaterial = new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.5,
+        opacity: CERTIFIED_COLORS.glassOpacity,
         roughness: 0.3,
         metalness: 0,
         transmission: 0.1,
