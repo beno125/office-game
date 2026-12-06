@@ -13515,7 +13515,11 @@ let _officeSceneAnimationFrame = 0;
         const tableY = getTablePlaySurfaceY();
         if (tableY == null) return;
         const reversing = isCarReversing(keys.brake, carState.speed); // the reversing light's white on the table
-        carLighting.aimCarLampSpots(_carLampSpots, car, tableY, reversing);
+        // The lamp spots aimed at the ground under the car's wheels (the table, or the ramp / prop it is on), never
+        // lower: in the air (a ramp jump) aiming at the table far below turned their wide cones straight down, onto
+        // the car's own front (a bright spot on its bumper and grille).
+        const lampAimY = Math.max(tableY, car.position.y - carBottomOffsetY);
+        carLighting.aimCarLampSpots(_carLampSpots, car, lampAimY, reversing);
         if (!tableLightGlows.length || !perfSettings.reflection) {
           carLighting.hideGlows(tableLightGlows);
           return;
