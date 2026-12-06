@@ -3,6 +3,8 @@
  * a low side shot of it, the hand and the car in frame together (the car pushed along in front of it), tracking
  * them as they go; then the hand alone as it walks back to its place (not the car falling off the table);
  * when the walk ends it holds a moment and eases back to the game's own camera.
+ * It opens from in front of the car (looking back at the car and the hand behind it), swinging round them to
+ * the side shot.
  *
  * The shot looks across the walk (side on), from the side away from the game's camera (was: its side), framing the hand and the
  * car between them (further out when they are far apart), a little ahead of the hand.
@@ -14,7 +16,7 @@
 
 /** Tuning (world units of the office scene). */
 export const OFFICE_HAND_WALK_CAMERA = {
-  easeIn: 0.55, // s: from the game's camera into the shot
+  easeIn: 1.3, // s: from the game's camera into the shot, gently (was 0.55, a jump)
   easeOut: 0.8, // s: back to the game's camera after the walk
   hold: 0.7, // s: the shot held after the walk ends (the hand back in its place), before easing back (was 0.25)
   distance: [5.6, 10], // from the framed point: nearest / furthest
@@ -24,6 +26,8 @@ export const OFFICE_HAND_WALK_CAMERA = {
   lead: 0.9, // the framed point this far ahead of the middle, the way the hand walks
   maxCarSpan: 7, // the car further than this from the hand: frame the hand alone
   follow: 0.12, // s: the shot's smoothing (its tracking, no jitter)
+  orbitFrom: 1.25, // rad: the shot opens this far round from the side towards the car's front (~72°)
+  orbitTime: 2.6, // s (real time): its swing round to the side shot
 };
 
 export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_CAMERA }) {
@@ -31,6 +35,8 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
   let w = 0; // 0: the game's camera, 1: the shot
   let holdT = 0;
   let side = 1; // the shot's side (±x), picked as a walk starts
+  let front = 1; // the car's front (±z: the way the hand walks out), picked as a walk starts
+  let orbitT = 0; // s since the walk started (the swing round from the front)
   let wasActive = false;
   const shotPos = new THREE.Vector3();
   const shotLook = new THREE.Vector3();
@@ -42,7 +48,7 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
   const _q = new THREE.Quaternion();
   const _up = new THREE.Vector3(0, 1, 0);
 
-  const ease = (x) => x * x * (3 - 2 * x);
+  const easeSoft = (x) => x * x * x * (x * (x * 6 - 15) + 10); // smootherstep: no jolt at either end
 
   function apply(camera, dt, st) {
     dt = Math.min(Math.max(dt || 0, 0), 0.1);
@@ -50,9 +56,12 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
     if (active && !wasActive) {
       // a walk starts: film it from the other side of it than the game's camera
       side = camera.position.x >= st.hand.x ? -1 : 1;
+      front = st.walkDir || 1;
+      orbitT = 0;
       if (w < 0.01) haveShot = false;
     }
     wasActive = active;
+    orbitT += dt;
     if (active) {
       holdT = S.hold;
       w = Math.min(1, w + dt / S.easeIn);
@@ -79,7 +88,9 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
       _look.z += (st.walkDir || 1) * S.lead * (withCar ? 0.3 : 1);
       _look.y = st.tableY + S.lookHeight;
       const d = Math.min(S.distance[1], Math.max(S.distance[0], S.distance[0] + span * S.spanScale));
-      _pos.set(_look.x + side * d, st.tableY + S.height, _look.z);
+      // from the car's front round to the side (θ: 0 = side on)
+      const th = S.orbitFrom * (1 - easeSoft(Math.min(1, orbitT / Math.max(1e-3, S.orbitTime))));
+      _pos.set(_look.x + side * d * Math.cos(th), st.tableY + S.height, _look.z + front * d * Math.sin(th));
       if (!haveShot) {
         shotPos.copy(_pos);
         shotLook.copy(_look);
@@ -94,7 +105,7 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
     saved.pos.copy(camera.position);
     saved.quat.copy(camera.quaternion);
     saved.has = true;
-    const e = ease(w);
+    const e = easeSoft(w);
     _m.lookAt(shotPos, shotLook, _up);
     _q.setFromRotationMatrix(_m);
     camera.position.lerp(shotPos, e);
