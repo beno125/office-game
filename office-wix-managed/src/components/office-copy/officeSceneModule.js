@@ -10588,6 +10588,21 @@ let _officeSceneAnimationFrame = 0;
         snapshotGumTankPrevTransform();
       }
 
+      /**
+       * The certified card's gradient (its back panel and its round glow): night blue at the top through violet and
+       * magenta to orange, then a light peach at the bottom. Its two lowest stops are a little deeper than they were
+       * (#fed7aa, #f0f4ff: near white, they burnt out under the glow and the bloom, and the white logo was lost on them).
+       */
+      const CERTIFIED_GRADIENT_STOPS = [
+        [0, "#0a0f5c"],
+        [0.15, "#1e3a8a"],
+        [0.28, "#5b21b6"],
+        [0.42, "#9d174d"],
+        [0.55, "#ea580c"],
+        [0.68, "#fb923c"],
+        [0.82, "#f7b88a"], // was #fed7aa
+        [1, "#e6c3b4"], // was #f0f4ff
+      ];
       function createCertifiedGradientTexture() {
         const w = 64;
         const h = 512;
@@ -10596,14 +10611,7 @@ let _officeSceneAnimationFrame = 0;
         canvas.height = h;
         const ctx = canvas.getContext("2d");
         const grd = ctx.createLinearGradient(0, 0, 0, h);
-        grd.addColorStop(0, "#0a0f5c");
-        grd.addColorStop(0.15, "#1e3a8a");
-        grd.addColorStop(0.28, "#5b21b6");
-        grd.addColorStop(0.42, "#9d174d");
-        grd.addColorStop(0.55, "#ea580c");
-        grd.addColorStop(0.68, "#fb923c");
-        grd.addColorStop(0.82, "#fed7aa");
-        grd.addColorStop(1, "#f0f4ff");
+        for (const [at, col] of CERTIFIED_GRADIENT_STOPS) grd.addColorStop(at, col);
         ctx.fillStyle = grd;
         ctx.fillRect(0, 0, w, h);
         const tex = new THREE.CanvasTexture(canvas);
@@ -10629,14 +10637,7 @@ let _officeSceneAnimationFrame = 0;
         ctx.closePath();
         ctx.clip();
         const grd = ctx.createLinearGradient(0, 0, 0, size);
-        grd.addColorStop(0, "#0a0f5c");
-        grd.addColorStop(0.15, "#1e3a8a");
-        grd.addColorStop(0.28, "#5b21b6");
-        grd.addColorStop(0.42, "#9d174d");
-        grd.addColorStop(0.55, "#ea580c");
-        grd.addColorStop(0.68, "#fb923c");
-        grd.addColorStop(0.82, "#fed7aa");
-        grd.addColorStop(1, "#f0f4ff");
+        for (const [at, col] of CERTIFIED_GRADIENT_STOPS) grd.addColorStop(at, col);
         ctx.fillStyle = grd;
         ctx.fillRect(0, 0, size, size);
         ctx.restore();
@@ -10668,8 +10669,8 @@ let _officeSceneAnimationFrame = 0;
        */
       const CERTIFIED_COLORS = {
         backgroundOpacity: 0.6, // was 0.35
-        backgroundGlow: 1.1, // the gradient's emissive intensity (was 1)
-        circleGlow: 1.45, // the round glow's emissive intensity (was 1)
+        backgroundGlow: 1, // the gradient's emissive intensity (1.1 burnt its light bottom out; first 1)
+        circleGlow: 1.3, // the round glow's emissive intensity (1.45 burnt its lower part out; first 1)
         glassOpacity: 0.32, // the white glass body (was 0.5)
       };
       const certifiedBackgroundTexture = createCertifiedGradientTexture();
@@ -10717,12 +10718,14 @@ let _officeSceneAnimationFrame = 0;
        * them, painted over them where it was level with them.
        */
       const CERTIFIED_TEXT_DEPTH_BIAS = { factor: -2, units: -4 };
+      /** The card's white texts and logo: pure white and lit from within, so they stand out on the gradient (was 0xe8e8e8 × 0.45). */
+      const CERTIFIED_TEXT_GLOW = { color: 0xffffff, intensity: 1.0 };
       const certifiedTextMaterial = new THREE.MeshStandardMaterial({
-        color: 0xf8f8f8,
+        color: 0xffffff, // was 0xf8f8f8
         roughness: 0.9,
         metalness: 0,
-        emissive: 0xe8e8e8,
-        emissiveIntensity: 0.45,
+        emissive: CERTIFIED_TEXT_GLOW.color,
+        emissiveIntensity: CERTIFIED_TEXT_GLOW.intensity,
         polygonOffset: true,
         polygonOffsetFactor: CERTIFIED_TEXT_DEPTH_BIAS.factor,
         polygonOffsetUnits: CERTIFIED_TEXT_DEPTH_BIAS.units,
