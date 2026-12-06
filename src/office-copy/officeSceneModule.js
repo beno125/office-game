@@ -10,6 +10,7 @@
       import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
       import { Reflector } from "three/addons/objects/Reflector.js";
       import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+      import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
       import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
       import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { getOfficeSceneMount } from "./officeSceneMount.js";
@@ -10671,7 +10672,7 @@ let _officeSceneAnimationFrame = 0;
         backgroundOpacity: 0.6, // was 0.35
         backgroundGlow: 1, // the gradient's emissive intensity (1.1 burnt its light bottom out; first 1)
         circleGlow: 1.3, // the round glow's emissive intensity (1.45 burnt its lower part out; first 1)
-        glassOpacity: 0.32, // the white glass body (was 0.5)
+        glassOpacity: 0.18, // the glass body (see CERTIFIED_GLASS; was 0.32, first 0.5)
       };
       const certifiedBackgroundTexture = createCertifiedGradientTexture();
       const certifiedCircleTexture = createCertifiedCircleTexture();
@@ -10718,8 +10719,15 @@ let _officeSceneAnimationFrame = 0;
        * them, painted over them where it was level with them.
        */
       const CERTIFIED_TEXT_DEPTH_BIAS = { factor: -2, units: -4 };
-      /** The card's white texts and logo: pure white and lit from within, so they stand out on the gradient (was 0xe8e8e8 × 0.45). */
-      const CERTIFIED_TEXT_GLOW = { color: 0xffffff, intensity: 1.0 };
+      /**
+       * The card's white texts and logo: pure white and lit from within, with a soft glow round them that fades out
+       * gradually (the selective bloom, thresholdBloom.js weight), so they read clearly on the gradient.
+       */
+      const CERTIFIED_TEXT_GLOW = {
+        color: 0xffffff,
+        intensity: 12, // emissive: at the bloom's threshold, so they glow round (was 1.0; first 0xe8e8e8 × 0.45)
+        bloomWeight: 0.8, // and a little more from their own colour (0..1)
+      };
       const certifiedTextMaterial = new THREE.MeshStandardMaterial({
         color: 0xffffff, // was 0xf8f8f8
         roughness: 0.9,
@@ -10730,29 +10738,46 @@ let _officeSceneAnimationFrame = 0;
         polygonOffsetFactor: CERTIFIED_TEXT_DEPTH_BIAS.factor,
         polygonOffsetUnits: CERTIFIED_TEXT_DEPTH_BIAS.units,
       });
+      setBloomWeight(certifiedTextMaterial, CERTIFIED_TEXT_GLOW.bloomWeight);
+      /**
+       * The certified card's glass body, more like glass (it read as milky white plastic): clear with a faint cool
+       * tint, polished (low roughness, a clearcoat), glass's own index, sharp reflections of a small studio
+       * environment of its own (the scene's HDRI only loads on some devices; it takes over when it does), and a thin
+       * bright rim where it turns away from the view (its edges catch the light).
+       */
+      const CERTIFIED_GLASS = {
+        color: 0xeef5ff, // was 0xffffff
+        roughness: 0.04, // was 0.3
+        ior: 1.5, // glass (was 10, clamped to 2.33)
+        clearcoat: 1, // was 0
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.6, // was 2 (with no environment: nothing reflected)
+        rimPower: 3, // the rim's narrowness (was 2, and never drawn: its shader hook was gone)
+        rimStrength: 0.9, // was 1.8
+      };
       const certifiedBodyMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
+        color: CERTIFIED_GLASS.color,
         transparent: true,
         opacity: CERTIFIED_COLORS.glassOpacity,
-        roughness: 0.3,
+        roughness: CERTIFIED_GLASS.roughness,
         metalness: 0,
         transmission: 0.1,
         thickness: 0.5,
-        ior: 10.0,
-        reflectivity: 1.0,
-        envMapIntensity: 2.0,
+        ior: CERTIFIED_GLASS.ior,
+        clearcoat: CERTIFIED_GLASS.clearcoat,
+        clearcoatRoughness: CERTIFIED_GLASS.clearcoatRoughness,
+        envMapIntensity: CERTIFIED_GLASS.envMapIntensity,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
+      certifiedBodyMaterial.envMap = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
       certifiedBodyMaterial.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <output_fragment>',
+          "#include <opaque_fragment>",
           `
-          vec3 viewDir = normalize(vViewPosition);
-          float fresnelTerm = pow(1.0 - abs(dot(normal, viewDir)), 2.0);
-          vec3 edgeGlow = vec3(1.0, 1.0, 1.0) * fresnelTerm * 1.8;
-          outgoingLight += edgeGlow;
-          #include <output_fragment>
+          float certRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), ${CERTIFIED_GLASS.rimPower.toFixed(1)});
+          outgoingLight += vec3(${CERTIFIED_GLASS.rimStrength.toFixed(2)}) * certRim;
+          #include <opaque_fragment>
           `
         );
       };
