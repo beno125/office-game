@@ -16,7 +16,11 @@
  * drifting and turning slowly so they glint now and then, brighter looking toward the sun. They fill a box that goes
  * with the camera (wrapped round it), so wherever a shot looks there is dust in the light near it.
  *
- * createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn }) → { mesh, dust, update(dt, strength, open), dispose() }
+ * The motes are drawn only for the view's own camera (isViewCamera), not in the scene's other renders (the laptop's
+ * live screen, where they showed as a starfield on its dark picture). Each has a shape of its own (round, longish,
+ * lumpy), turning slowly.
+ *
+ * createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn, isViewCamera }) → { mesh, dust, update(dt, strength, open), dispose() }
  *   windows: [{ minX, maxX, z }] the glass panels (z: the room side of the glass)
  *   gapYs: the heights of the gaps' centres between the slats (when open)
  *   hitTargets: the meshes a shaft can end on (desk, props, floor)
@@ -62,6 +66,9 @@ export const OFFICE_SUN_RAYS = {
     wander: 0.22, // units: each one's slow wandering round its drift
     wanderHz: [0.04, 0.16], // … how fast
     glintHz: [0.15, 0.7], // their glint as they turn
+    stretch: [1, 2.6], // a mote's shape: this long for its width (most near round) …
+    lumps: 0.35, // … this lumpy (its outline uneven) …
+    spin: [-0.6, 0.6], // … turning this fast (rad / s)
     glintMin: 0.55, // … their brightness between glints (share of it at a glint; was 0.35)
     litCurve: 0.45, // lit ^ this: a mote anywhere in a shaft shows (not only in its bright core; was 1)
     brightness: 15, // × the sunlight's colour at a mote fully in a shaft (was 26: too much; 10 went unseen)
@@ -70,7 +77,7 @@ export const OFFICE_SUN_RAYS = {
   },
 };
 
-export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets = [], landOn = null, settings = OFFICE_SUN_RAYS }) {
+export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets = [], landOn = null, isViewCamera = null, settings = OFFICE_SUN_RAYS }) {
   const S = settings;
   const dir = new THREE.Vector3();
   const setDip = (deg) => {
@@ -275,7 +282,15 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
   const mN = n > 0 ? M.count : 0;
   const mSeed = new Float32Array(mN * 3);
   const mRand = new Float32Array(mN * 4);
+  const mShape = new Float32Array(mN * 4); // stretch, angle, lump seed, spin
   for (let i = 0; i < mN; i++) {
+    const k = Math.random();
+    mShape.set([
+      M.stretch[0] + (M.stretch[1] - M.stretch[0]) * k * k,
+      Math.random() * Math.PI,
+      Math.random() * 6.283,
+      M.spin[0] + (M.spin[1] - M.spin[0]) * Math.random(),
+    ], i * 4);
     mSeed.set([Math.random(), Math.random(), Math.random()], i * 3);
     mRand.set([
       M.size[0] + (M.size[1] - M.size[0]) * Math.pow(Math.random(), M.sizeSkew),
@@ -287,6 +302,7 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute("position", new THREE.BufferAttribute(mSeed, 3)); // 0..1 in the box
   dustGeo.setAttribute("aRand", new THREE.BufferAttribute(mRand, 4));
+  dustGeo.setAttribute("aShape", new THREE.BufferAttribute(mShape, 4));
   const dustMat = new THREE.ShaderMaterial({
     defines: { SHAFTS: Math.max(1, n) },
     uniforms: {
@@ -307,6 +323,8 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
       uBox: { value: new THREE.Vector3(...M.box) },
       uAhead: { value: M.ahead },
       uWander: { value: M.wander },
+      uLumps: { value: M.lumps },
+      uShow: { value: 1 }, // 0 in the scene's other renders (see onBeforeRender)
       uGlintMin: { value: M.glintMin },
       uLitCurve: { value: M.litCurve },
       uNear: { value: new THREE.Vector2(...M.near) },
@@ -315,6 +333,8 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
     },
     vertexShader: `
       attribute vec4 aRand; // size, phase, wander Hz, glint Hz
+      attribute vec4 aShape; // stretch, angle, lump seed, spin
+      varying vec4 vShape;
       uniform sampler2D uShafts;
       uniform vec3 uDir, uDustDrift, uBox;
       uniform float uOpen, uTime, uFadeIn, uFadeOut, uSoft, uGroundSoft, uAhead, uWander, uFar, uViewH, uGlintMin, uLitCurve;
@@ -361,17 +381,26 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
         float sc = min(hg(c) / hg(uScatterRef), uScatterMax);
         float fade = smoothstep(uNear.x, uNear.y, dist) * (1.0 - smoothstep(uFar * 0.6, uFar, dist));
         float px = aRand.x * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, dist);
+        vShape = vec4(aShape.x, aShape.y + aShape.w * uTime, aShape.z, 0.0);
         vA = pow(lit, uLitCurve) * glint * sc * fade * min(1.0, px) * smoothstep(0.0, 0.35, uOpen);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = (vA <= 0.001 || dist <= 0.0) ? 0.0 : max(1.0, px);
       }`,
     fragmentShader: `
       uniform vec3 uColor;
-      uniform float uStrength;
+      uniform float uStrength, uLumps, uShow;
       varying float vA;
+      varying vec4 vShape;
       void main() {
-        float d = length(gl_PointCoord - 0.5) * 2.0;
-        if (d > 1.0) discard;
+        // its own shape: turned, drawn out along one axis, its outline a little lumpy
+        vec2 c = (gl_PointCoord - 0.5) * 2.0;
+        float ca = cos(vShape.y), sa = sin(vShape.y);
+        c = vec2(ca * c.x - sa * c.y, sa * c.x + ca * c.y);
+        c.y *= vShape.x;
+        float ang = atan(c.y, c.x);
+        float lump = 1.0 + uLumps * (0.6 * sin(ang * 3.0 + vShape.z) + 0.4 * sin(ang * 5.0 + vShape.z * 2.3)) * 0.5;
+        float d = length(c) * lump;
+        if (d > 1.0 || uShow < 0.5) discard;
         float a = 1.0 - d;
         a = a * a * 0.7 + a * 0.3; // a hot centre with a soft rim (was a²: a single bright pixel)
         gl_FragColor = vec4(uColor * a * vA * uStrength, 1.0);
@@ -387,8 +416,10 @@ export function createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets =
   dust.renderOrder = 5;
   dust.visible = false;
   const _dv2 = new THREE.Vector2();
-  dust.onBeforeRender = (renderer) => {
+  dust.onBeforeRender = (renderer, _scene, camera) => {
     dustMat.uniforms.uViewH.value = renderer.getDrawingBufferSize(_dv2).y;
+    dustMat.uniforms.uShow.value = !isViewCamera || isViewCamera(camera) ? 1 : 0;
+    dustMat.uniformsNeedUpdate = true;
   };
   scene.add(dust);
 

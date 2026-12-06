@@ -12219,7 +12219,10 @@ let _officeSceneAnimationFrame = 0;
           box.setFromObject(tablePlateMesh);
           landOn = { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, y: box.max.y };
         }
-        _officeSunRays = createOfficeSunRays({ THREE, scene, windows, gapYs, hitTargets, landOn });
+        _officeSunRays = createOfficeSunRays({
+          THREE, scene, windows, gapYs, hitTargets, landOn,
+          isViewCamera: (cam) => cam === camera, // the dust only in the view (not the laptop's live screen)
+        });
       }
       /** How open the gaps between the slats are (0..1): the slats tilt (with lightBlend) until they overlap. */
       function sunRayGapOpen() {
