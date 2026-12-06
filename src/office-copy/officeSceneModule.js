@@ -1905,14 +1905,12 @@ let _officeSceneAnimationFrame = 0;
       }
       let controls = createOrbitControls(camera);
 
-      // Free camera for screenshots ("3" on / off, officeFreeCamera.js): the car stops while it's on.
+      // Free camera for screenshots ("3" on / off, officeFreeCamera.js): the mouse moves it, the keys still drive the car.
       const officeFreeCam = createOfficeFreeCamera({
         THREE,
         element: renderer.domElement,
         isAvailable: () => _officeSceneRendering,
-        onActivate: () => {
-          for (const k in keys) keys[k] = false;
-        },
+        getPivot: (out) => (car ? getCarCameraLookAtPoint(out) : null),
       });
 
       // Drag the camera with the mouse (shared, cameraDrag.js): an offset round the car,
@@ -4347,7 +4345,6 @@ let _officeSceneAnimationFrame = 0;
         ].includes(code);
       }
       function onKeyDown(e) {
-        if (officeFreeCam.active) return; // the keys fly the free camera
         if (isControlKey(e.code)) e.preventDefault();
         if (e.code === "KeyW" || e.code === "ArrowUp") keys.forward = true;
         if (e.code === "KeyS" || e.code === "ArrowDown") keys.reverse = true;
@@ -20383,7 +20380,7 @@ diffuseColor.a = 1.0;
           updateOfficeSceneReady();
           const introPose = updateOfficeIntro(rawDt);
           if (introPose) officeIntro.applyCamera(introPose);
-          officeFreeCam.apply(camera, rawDt); // "3": the free camera, this frame's render only
+          officeFreeCam.apply(camera); // "3": the free camera, this frame's render only
           updateDeskRestore(camera);
           updateDeskSurfaceFill(camera);
           updateDarkFills(camera);
