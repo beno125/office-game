@@ -10725,8 +10725,8 @@ let _officeSceneAnimationFrame = 0;
        */
       const CERTIFIED_TEXT_GLOW = {
         color: 0xffffff,
-        intensity: 12, // emissive: at the bloom's threshold, so they glow round (was 1.0; first 0xe8e8e8 × 0.45)
-        bloomWeight: 0.8, // and a little more from their own colour (0..1)
+        intensity: 3, // emissive (12 glowed too much, lit beyond the rest; 1.0 before; first 0xe8e8e8 × 0.45)
+        bloomWeight: 1, // the soft glow round them, from their own colour (0..1; was 0.8)
       };
       const certifiedTextMaterial = new THREE.MeshStandardMaterial({
         color: 0xffffff, // was 0xf8f8f8
