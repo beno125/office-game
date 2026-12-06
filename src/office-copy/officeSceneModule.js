@@ -31,6 +31,7 @@ import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
+import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
@@ -3977,8 +3978,23 @@ let _officeSceneAnimationFrame = 0;
         });
       }
 
+      /** The walk on its fingers (officeHandWalkGait.js), in place of the ArmatureAction loop while walking. */
+      let _handWalkGait;
+      function getHandWalkGait() {
+        if (_handWalkGait === undefined && handWalkPart && handNode0Mesh?.isSkinnedMesh) {
+          _handWalkGait = createOfficeHandWalkGait({ THREE, part: handWalkPart, skinnedMesh: handNode0Mesh }) || null;
+        }
+        return _handWalkGait || null;
+      }
       function startHandWalkArmatureLoop() {
         if (!_officeArmatureAction) return;
+        if (getHandWalkGait()) {
+          // the walk's steps are the gait's: the clip stays off (rest pose underneath)
+          _officeArmatureAction.stop();
+          resetOfficeArmatureBindPose();
+          _handWalkGait.reset();
+          return;
+        }
         resetOfficeArmatureBindPose();
         const action = _officeArmatureAction;
         action.stop();
@@ -4006,7 +4022,7 @@ let _officeSceneAnimationFrame = 0;
       }
 
       function maintainHandWalkArmatureLoop() {
-        if (_handWalkZPhase === 0 || !_officeArmatureAction) return;
+        if (_handWalkZPhase === 0 || !_officeArmatureAction || _handWalkGait) return;
         const action = _officeArmatureAction;
         if (action.loop !== THREE.LoopRepeat || action.clampWhenFinished) {
           action.setLoop(THREE.LoopRepeat, Infinity);
@@ -19119,6 +19135,7 @@ diffuseColor.a = 1.0;
           ) {
             _officeAnimMixer.update(dt);
           }
+          if (_handWalkGait) _handWalkGait.update(dt, _handWalkZPhase !== 0); // the walk on its fingers
           syncHandPhysics();
           updateCupSlide();
           updateGumHitCupHide();
