@@ -4076,28 +4076,37 @@ let _officeSceneAnimationFrame = 0;
       /**
        * Slow motion through the middle of the hand's walk out (its push on the car): time slows to `scale` from
        * `from` to `to` of the walk out (shares of it), easing in and out over `ramp` each side; before it, a burst of
-       * fast time (`fast`: the hand lunges), snapping into the slow motion (`rampIn`) for drama. It goes through
+       * fast time (`fast`: the hand lunges), easing into the slow motion (`rampInSec`, real time) for drama. It goes through
        * the scene's time scale, like the ramp jump's, so the car, the hand, their effects and the engine all slow,
        * and the slow motion's own look (letterbox, grade: updateOfficeJumpCinema) comes with it.
        */
       const HAND_WALK_SLOW_MO = {
         scale: 0.24, from: 0.3, to: 0.92, ramp: 0.12, // (was ×0.28 from 0.1 to 0.7: too short; then from 0.04, 0.2)
         fast: 1.5, // a burst first: time this fast, from the start until `from` (a lunge), then snapping …
-        rampIn: 0.1, // … into the slow motion over this share (was `ramp`, 0.12: a gentle slide in; then 0.06: too sharp)
+        rampInSec: 0.55, // … into the slow motion over this long (s, real time), by ratio, eased (was over 6%, then 10%
+        // of the walk: at the burst's speed that went by in a frame or two, too sharp)
         firstScale: 0.13, // deeper through the first half of the walk out …
-        firstUntil: 0.45, // … until this share of it, easing to `scale` … (was 0.42: the burst now takes the start)
+        firstUntil: 0.55, // … until this share of it, easing to `scale` … (was 0.42, 0.45: the burst and the way in take the start)
         firstBlend: 0.16, // … over this share (the rest, and the car's fall, as they were)
       };
+      let _handWalkSlowInT = 0; // s (real) since the walk out reached the slow motion
+      function updateHandWalkSlowMoClock(realDt) {
+        const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
+        _handWalkSlowInT = _handWalkZPhase === 1 && p >= HAND_WALK_SLOW_MO.from ? _handWalkSlowInT + realDt : 0;
+      }
       function getHandWalkSlowMoScale() {
         const fallScale = THREE.MathUtils.lerp(1, HAND_WALK_CAR_FALL.scale, _hwFall.k); // the car's fall (deeper)
         if (_handWalkZPhase !== 1) return fallScale;
         const S = HAND_WALK_SLOW_MO;
         const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
-        const kIn = THREE.MathUtils.smoothstep(p, S.from, S.from + S.rampIn);
+        const xIn = Math.min(1, _handWalkSlowInT / S.rampInSec);
+        const kIn = p < S.from ? 0 : xIn * xIn * (3 - 2 * xIn); // eased both ends (no step in a frame)
         const kOut = THREE.MathUtils.smoothstep(p, S.to - S.ramp, S.to);
         const deep = THREE.MathUtils.lerp(S.firstScale, S.scale, THREE.MathUtils.smoothstep(p, S.firstUntil, S.firstUntil + S.firstBlend));
         const burst = THREE.MathUtils.lerp(1, S.fast, THREE.MathUtils.smoothstep(p, 0, S.from * 0.35)); // up to speed at once
-        const scale = THREE.MathUtils.lerp(THREE.MathUtils.lerp(burst, deep, kIn), 1, kOut);
+        // from the burst into the slow motion by ratio (×1.5 → ×0.13 is a big drop: by value most of it came at once)
+        const into = Math.exp(THREE.MathUtils.lerp(Math.log(burst), Math.log(deep), kIn));
+        const scale = THREE.MathUtils.lerp(into, 1, kOut);
         return _hwFall.k > 0 ? Math.min(fallScale, scale) : scale; // (the burst is over 1: no min with the fall's 1)
       }
 
@@ -19227,6 +19236,7 @@ diffuseColor.a = 1.0;
         try {
           const rawDt = clock.getDelta();
           updateHandWalkCarFall(Math.min(rawDt, 0.1)); // the car pushed off by the hand: its slow motion's clock
+          updateHandWalkSlowMoClock(Math.min(rawDt, 0.1)); // the walk's own: its way into the slow motion
           let simTimeScale = getRampJumpSlowMoScale() * getHandWalkSlowMoScale(); // the ramp jump's / the hand walk's slow motion
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
