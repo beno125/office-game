@@ -60,7 +60,8 @@ export const OFFICE_HAND_WALK_FX = {
     perSec: 150, // emitted a second (at full fade) …
     perUnit: 7, // … plus this many per unit the hand travels
     life: [0.7, 1.8], // s
-    size: [0.045, 0.13], // world units (each ember; at least ~1.5 px)
+    size: [0.006, 0.17], // world units: each ember's, at random, most of them small (was 0.045–0.13, evenly)
+    sizeSkew: 2.4, // the size's spread: rand ^ this (higher: more of them tiny)
     burst: [0.5, 2.6], // units / s out from the hand (any way, mostly round it)
     thrown: 0.45, // share thrown on with the hand's charge …
     carry: [0.6, 1.5], // … at this × its speed
@@ -402,7 +403,8 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float px = size * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
-        gl_PointSize = alpha <= 0.0 ? 0.0 : max(1.5, px);
+        gl_PointSize = alpha <= 0.0 ? 0.0 : max(1.0, px);
+        vA *= min(1.0, px); // under a pixel: dimmer, not bigger (the tiniest stay tiny)
       }`,
     fragmentShader: `
       uniform vec3 uColor;
@@ -445,7 +447,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     eVel[i * 3 + 2] = Math.sin(a) * b + vz * carry;
     eAge[i] = 0;
     eLife[i] = rand(EM.life[0], EM.life[1]);
-    eSize[i] = rand(EM.size[0], EM.size[1]);
+    eSize[i] = EM.size[0] + (EM.size[1] - EM.size[0]) * Math.pow(Math.random(), EM.sizeSkew);
     eSeed[i] = Math.random();
   }
   function updateEmbers(dt, on, f, hand, tableY) {
