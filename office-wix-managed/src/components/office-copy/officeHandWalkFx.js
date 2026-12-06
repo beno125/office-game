@@ -17,20 +17,20 @@
 export const OFFICE_HAND_WALK_FX = {
   color: 0x59ff5f, // the walk's own green (its flame's light)
   smoke: {
-    max: 420, // particles in the pool
-    perUnit: 11, // emitted per unit the hand travels …
-    perSec: 22, // … plus this many a second (also while it turns round)
-    life: [1.3, 2.2], // s
-    size: [0.45, 1.7], // world units: as it starts / at its end (each ± 30%)
+    max: 760, // particles in the pool (was 420)
+    perUnit: 17, // emitted per unit the hand travels … (was 11)
+    perSec: 32, // … plus this many a second (also while it turns round; was 22)
+    life: [1.7, 3], // s (was 1.3–2.2)
+    size: [0.55, 2.4], // world units: as it starts / at its end (each ± 30%; was 0.45–1.7)
     rise: 0.32, // units / s up
     drift: 0.25, // units / s sideways at most (random)
     lift: [0.15, 0.7], // born this high over the hand's pivot
     jitter: 0.32, // and this far round it
-    opacity: 0.42,
-    brightness: 1.6, // its colour × this (a faint glow of its own)
+    opacity: 0.5, // (was 0.42)
+    brightness: 2.1, // its colour × this (a glow of its own; was 1.6)
   },
   bolts: {
-    max: 9, // at once
+    max: 12, // at once (was 9)
     every: [0.04, 0.14], // s between two new bolts (at full fade)
     life: [0.12, 0.26], // s
     grow: 0.05, // s to shoot from its start to its end
@@ -45,11 +45,26 @@ export const OFFICE_HAND_WALK_FX = {
     width: 0.32, // the ribbon's width (its soft glow; the hot core is a third of it)
     core: 15, // the core's HDR brightness (over the bloom threshold of 12: it glows)
     glow: 5, // the glow round it (green)
-    flashSize: 0.9, // the flash where it meets the table (world units)
+    flashSize: 1.1, // the flash where it meets the table (world units; was 0.9)
+  },
+  /**
+   * Now and then a big strike among the small bolts: longer (further out across the table, higher over the
+   * hand), thicker and brighter, with a bigger flash on the table and a burst of light.
+   */
+  strike: {
+    every: [0.3, 0.65], // s between two (at full fade)
+    life: [0.24, 0.4], // s
+    reach: [2.6, 4.8],
+    top: [0.9, 2.3],
+    width: 2, // × a bolt's
+    power: 1.7, // × a bolt's brightness
+    flash: 2.4, // × a bolt's table flash
+    light: 2, // × a bolt's share of the light
   },
   light: {
-    flash: 70, // the bolts' light at its brightest (all of them together, capped at 1.5×)
-    trail: 16, // the light over the smoke trail
+    flash: 110, // the bolts' light at its brightest (all of them together, capped at 2.2×; was 70, capped at 1.5×)
+    cap: 2.2,
+    trail: 26, // the light over the smoke trail (was 16)
     distance: 14,
     decay: 1.45,
     lift: 0.6, // over the hand / the trail
@@ -193,8 +208,9 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   boltGeo.setIndex(bIndex);
   const boltMat = new THREE.ShaderMaterial({
     uniforms: {
+      // HDR, not tone mapped: a white-hot core, a deep green glow round it (red and blue under ~1 even ×brightness)
       uCore: { value: new THREE.Color(0.5, 1, 0.55).multiplyScalar(B.core) },
-      uGlow: { value: green.clone().multiplyScalar(B.glow) },
+      uGlow: { value: new THREE.Color(0.1, 1, 0.13).multiplyScalar(B.glow) },
     },
     vertexShader: `
       attribute float alpha;
@@ -233,11 +249,14 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   // The flashes where the bolts meet the table.
   const fPos = new Float32Array(B.max * 3);
   const fA = new Float32Array(B.max);
+  const fS = new Float32Array(B.max).fill(1); // each flash's size (× flashSize)
   const flashGeo = new THREE.BufferGeometry();
   const aFPos = new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage);
   const aFA = new THREE.BufferAttribute(fA, 1).setUsage(THREE.DynamicDrawUsage);
   flashGeo.setAttribute("position", aFPos);
   flashGeo.setAttribute("alpha", aFA);
+  const aFS = new THREE.BufferAttribute(fS, 1).setUsage(THREE.DynamicDrawUsage);
+  flashGeo.setAttribute("fsize", aFS);
   const flashMat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(0.6, 1, 0.65).multiplyScalar(B.glow * 1.6) },
@@ -246,6 +265,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     },
     vertexShader: `
       attribute float alpha;
+      attribute float fsize;
       uniform float uSize;
       uniform float uViewH;
       varying float vA;
@@ -253,7 +273,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
         vA = alpha;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = alpha <= 0.0 ? 0.0 : uSize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+        gl_PointSize = alpha <= 0.0 ? 0.0 : uSize * fsize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
       }`,
     fragmentShader: `
       uniform vec3 uColor;
@@ -282,6 +302,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     age: 0,
     life: 1,
     up: true, // out of the table (true) or into it (false): which end it shoots from
+    strike: false, // a big strike (S.strike)
     jagT: 0,
     a: new THREE.Vector3(), // its table end, in the hand's frame (relative to the pivot, y absolute)
     b: new THREE.Vector3(), // its hand end, relative to the pivot
@@ -290,6 +311,8 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     branchCount: 0,
   }));
   let boltWait = 0;
+  let strikeWait = 0;
+  const K = S.strike;
 
   // --- Their light. ---
   const L = S.light;
@@ -348,21 +371,26 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
       jagLine(bt.lines[1 + j], start, _toCam, B.jag * 1.2);
     }
   }
-  function spawnBolt(hand, tableY) {
-    const bt = bolts.find((x) => !x.alive);
+  function spawnBolt(hand, tableY, strike = false) {
+    let bt = bolts.find((x) => !x.alive);
+    if (!bt && strike) bt = bolts.find((x) => !x.strike); // a strike takes a small bolt's place
     if (!bt) return;
     floorY = tableY;
     bt.alive = true;
+    bt.strike = strike;
     bt.age = 0;
-    bt.life = rand(B.life[0], B.life[1]);
+    const life = strike ? K.life : B.life;
+    bt.life = rand(life[0], life[1]);
     bt.up = Math.random() < 0.5;
     bt.jagT = 0;
     const ang = Math.random() * Math.PI * 2;
-    const r = rand(B.reach[0], B.reach[1]);
+    const reach = strike ? K.reach : B.reach;
+    const r = rand(reach[0], reach[1]);
     bt.a.set(Math.cos(ang) * r, tableY, Math.sin(ang) * r);
     const ta = Math.random() * Math.PI * 2;
     const tr = Math.sqrt(Math.random()) * B.topSpread;
-    bt.b.set(Math.cos(ta) * tr, rand(B.top[0], B.top[1]), Math.sin(ta) * tr);
+    const top = strike ? K.top : B.top;
+    bt.b.set(Math.cos(ta) * tr, rand(top[0], top[1]), Math.sin(ta) * tr);
     endsOf(bt, hand);
     rejag(bt);
   }
@@ -374,7 +402,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   function writeBolt(bt, slot, hand, camera, fade) {
     const t = bt.age / bt.life;
     const flicker = 0.65 + 0.35 * Math.random();
-    const bright = Math.min(1, (1 - t) * 1.6) * flicker * fade;
+    const bright = Math.min(1, (1 - t) * 1.6) * flicker * fade * (bt.strike ? K.power : 1);
     const grow = Math.min(1, bt.age / Math.max(1e-3, B.grow)); // how far it has shot along
     // Follow the hand: shift the whole zig-zag by its move since the last shape (the table end stays put
     // relative to the hand, so it slides along the table with it, like a contact being dragged).
@@ -395,7 +423,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
         _toCam.subVectors(camera.position, p);
         _side.crossVectors(_d, _toCam);
         if (_side.lengthSq() < 1e-12) _side.set(B.width, 0, 0);
-        _side.normalize().multiplyScalar(B.width * (l === 0 ? 0.5 : 0.32));
+        _side.normalize().multiplyScalar(B.width * (l === 0 ? 0.5 : 0.32) * (bt.strike ? K.width : 1));
         bPos[v * 3] = p.x + _side.x;
         bPos[v * 3 + 1] = p.y + _side.y;
         bPos[v * 3 + 2] = p.z + _side.z;
@@ -417,7 +445,8 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     fPos[slot * 3 + 1] = tableEnd.y + 0.02;
     fPos[slot * 3 + 2] = tableEnd.z;
     fA[slot] = reached * bright;
-    return bright;
+    fS[slot] = bt.strike ? K.flash : 1;
+    return bright * (bt.strike ? K.light / K.power : 1);
   }
   function clearBolt(slot) {
     for (let l = 0; l < LINES; l++) {
@@ -492,8 +521,14 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
         spawnBolt(handPos, tableY);
         boltWait = rand(B.every[0], B.every[1]) / f;
       }
+      strikeWait -= dt;
+      if (strikeWait <= 0) {
+        spawnBolt(handPos, tableY, true);
+        strikeWait = rand(K.every[0], K.every[1]) / f;
+      }
     } else {
       boltWait = 0;
+      strikeWait = rand(0, 0.12); // the first strike comes almost at once
     }
     let flash = 0;
     let anyBolt = false;
@@ -527,14 +562,14 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     if (anyBolt) {
       aBPos.needsUpdate = aBA.needsUpdate = true;
       boltGeo.attributes.uv.needsUpdate = true;
-      aFPos.needsUpdate = aFA.needsUpdate = true;
+      aFPos.needsUpdate = aFA.needsUpdate = aFS.needsUpdate = true;
     }
 
     // Their light on what is round the hand.
     if (lightW > 1e-4) {
       flashLight.position.copy(_lightAt).divideScalar(lightW);
       flashLight.position.y += 0.2;
-      flashLight.intensity = L.flash * Math.min(1.5, flash);
+      flashLight.intensity = L.flash * Math.min(L.cap, flash);
     } else {
       flashLight.intensity = 0;
     }
