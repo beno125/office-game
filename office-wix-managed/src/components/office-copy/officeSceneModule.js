@@ -4075,14 +4075,17 @@ let _officeSceneAnimationFrame = 0;
 
       /**
        * Slow motion through the middle of the hand's walk out (its push on the car): time slows to `scale` from
-       * `from` to `to` of the walk out (shares of it), easing in and out over `ramp` each side. It goes through
+       * `from` to `to` of the walk out (shares of it), easing in and out over `ramp` each side; before it, a burst of
+       * fast time (`fast`: the hand lunges), snapping into the slow motion (`rampIn`) for drama. It goes through
        * the scene's time scale, like the ramp jump's, so the car, the hand, their effects and the engine all slow,
        * and the slow motion's own look (letterbox, grade: updateOfficeJumpCinema) comes with it.
        */
       const HAND_WALK_SLOW_MO = {
-        scale: 0.24, from: 0.04, to: 0.92, ramp: 0.12, // (was ×0.28 from 0.1 to 0.7: too short)
+        scale: 0.24, from: 0.3, to: 0.92, ramp: 0.12, // (was ×0.28 from 0.1 to 0.7: too short; then from 0.04, 0.2)
+        fast: 1.5, // a burst first: time this fast, from the start until `from` (a lunge), then snapping …
+        rampIn: 0.06, // … into the slow motion over this share (was `ramp`, 0.12: a gentle slide in)
         firstScale: 0.13, // deeper through the first half of the walk out …
-        firstUntil: 0.42, // … until this share of it, easing to `scale` …
+        firstUntil: 0.45, // … until this share of it, easing to `scale` … (was 0.42: the burst now takes the start)
         firstBlend: 0.16, // … over this share (the rest, and the car's fall, as they were)
       };
       function getHandWalkSlowMoScale() {
@@ -4090,9 +4093,12 @@ let _officeSceneAnimationFrame = 0;
         if (_handWalkZPhase !== 1) return fallScale;
         const S = HAND_WALK_SLOW_MO;
         const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
-        const k = THREE.MathUtils.smoothstep(p, S.from, S.from + S.ramp) * (1 - THREE.MathUtils.smoothstep(p, S.to - S.ramp, S.to));
+        const kIn = THREE.MathUtils.smoothstep(p, S.from, S.from + S.rampIn);
+        const kOut = THREE.MathUtils.smoothstep(p, S.to - S.ramp, S.to);
         const deep = THREE.MathUtils.lerp(S.firstScale, S.scale, THREE.MathUtils.smoothstep(p, S.firstUntil, S.firstUntil + S.firstBlend));
-        return Math.min(fallScale, THREE.MathUtils.lerp(1, deep, k));
+        const burst = THREE.MathUtils.lerp(1, S.fast, THREE.MathUtils.smoothstep(p, 0, S.from * 0.35)); // up to speed at once
+        const scale = THREE.MathUtils.lerp(THREE.MathUtils.lerp(burst, deep, kIn), 1, kOut);
+        return _hwFall.k > 0 ? Math.min(fallScale, scale) : scale; // (the burst is over 1: no min with the fall's 1)
       }
 
       /**
@@ -4257,6 +4263,14 @@ let _officeSceneAnimationFrame = 0;
         // the car pushed off and falling in its slow motion: the hand waits at the edge, then walks back at its own
         // pace (it set off in the slow motion and rushed back as it ended, choppy)
         if (_handWalkZPhase === 2 && _hwFall.k > 0.02) return;
+        if (_handWalkZPhase === 1 && _handWalkZMoveT === 0) {
+          const W = HAND_WALK_WAIT_FOR_CAMERA;
+          if (handWalkCamera.weight < W.weight && _handWalkCamWait < W.max) {
+            _handWalkCamWait += dt; // the camera still on its way into the shot
+            return;
+          }
+          _handWalkCamWait = 0;
+        }
         _handWalkZMoveT += dt;
         const t = Math.min(_handWalkZMoveT / (_handWalkZPhase === 2 ? HAND_WALK_Z_RETURN_SEC : HAND_WALK_Z_MOVE_SEC), 1);
         const ease = t * t * (3 - 2 * t);
@@ -4293,6 +4307,7 @@ let _officeSceneAnimationFrame = 0;
         const wasMoving = _handWalkZPhase !== 0;
         _handWalkZPhase = 0;
         _handWalkZMoveT = 0;
+        _handWalkCamWait = 0;
         _handWalkBigFxWind = 0;
         _handWalkBigFxWindSign = -1;
         _handWalkPrevZValid = false;
@@ -6318,6 +6333,10 @@ let _officeSceneAnimationFrame = 0;
       const HAND_WALK_Z_OFFSET = 14;
       const HAND_WALK_Z_MOVE_SEC = 1.25;
       const HAND_WALK_Z_RETURN_SEC = 2.2; // s: its walk back (was 1.25, as the way out: a rush, choppy)
+      // The walk out waits for its shot: the hand holds (its flame up) until the camera is this far into it
+      // (handWalkCamera's weight) — at most `max` s — so the burst and the slow motion are seen from the shot.
+      const HAND_WALK_WAIT_FOR_CAMERA = { weight: 0.85, max: 1.4 };
+      let _handWalkCamWait = 0;
       const _handBlockBox = new THREE.Box3();
       const _handWalkTriggerBox = new THREE.Box3();
       const _handWalkTriggerFxWorldPos = new THREE.Vector3();

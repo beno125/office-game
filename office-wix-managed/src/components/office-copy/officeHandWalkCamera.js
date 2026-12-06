@@ -20,7 +20,7 @@
 
 /** Tuning (world units of the office scene). */
 export const OFFICE_HAND_WALK_CAMERA = {
-  easeIn: 1.6, // s: from the game's camera into the shot (was 1.3, smootherstep; now a slow start, a sweep, a soft landing)
+  easeIn: 1.15, // s: from the game's camera into the shot: a slow start, a sweep, a soft landing (was 1.6; the walk now waits for it)
   approachTime: 3, // s (real): the move in on the shot after it (crane down, push in, level)
   approachPush: 0.7, // it starts this much further out (× the shot's distance) …
   approachCrane: 3.2, // … this much higher (units) …
