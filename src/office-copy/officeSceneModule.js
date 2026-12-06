@@ -31,6 +31,7 @@ import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
+import { createOfficeDuckShot } from "./officeDuckShot.js";
 import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
@@ -6957,13 +6958,54 @@ let _officeSceneAnimationFrame = 0;
         attachEyePupil(eyeBallRightPart, eyePupleRightPart);
       }
 
+      let _duckEyesFilmed = false; // the duck's shot on (officeDuckShot.js)
+      /**
+       * The duck's eyes on their own clock while it's filmed: in the jump's slow motion the car hardly moves, so
+       * eyes on it hardly move either. Instead they run along the car's way through the air in real time (where it
+       * will be, `speed` × real s ahead of it on its arc), to where it lands, hold there `hold` s, then dart back to
+       * the car and go again.
+       */
+      const DUCK_EYES_AHEAD = {
+        speed: 1, // s of the car's flight per real s
+        hold: 0.35, // real s at its landing point before darting back
+      };
+      let _duckEyesAhead = 0; // s of flight ahead of the car
+      let _duckEyesHold = 0;
+      let _duckEyesLastMs = 0;
+      function duckEyesLookAhead(out) {
+        const now = performance.now();
+        const dt = _duckEyesLastMs ? Math.min(0.1, (now - _duckEyesLastMs) / 1000) : 0;
+        _duckEyesLastMs = now;
+        if (carState.velY === 0 || jumpInitialVelY <= 0.02) {
+          _duckEyesAhead = 0;
+          _duckEyesHold = 0;
+          return;
+        }
+        const left = Math.max(0, (2 * jumpInitialVelY) / CAR_GRAVITY - _rampJumpSimAirTime); // flight left
+        if (_duckEyesHold > 0) {
+          _duckEyesHold -= dt;
+          if (_duckEyesHold <= 0) _duckEyesAhead = 0; // the dart back to the car
+        } else {
+          _duckEyesAhead += dt * DUCK_EYES_AHEAD.speed;
+          if (_duckEyesAhead >= left) {
+            _duckEyesAhead = left;
+            _duckEyesHold = DUCK_EYES_AHEAD.hold;
+          }
+        }
+        const t = Math.min(_duckEyesAhead, left);
+        const yaw = carState.angle + (carState.driftAngle || 0);
+        out.x += Math.sin(yaw) * carState.speed * t;
+        out.z += Math.cos(yaw) * carState.speed * t;
+        out.y += carState.velY * t - 0.5 * CAR_GRAVITY * t * t;
+      }
       function updateEyeTracking() {
         if (!car) return;
-        if (perfEyeTrackingEvery > 1) {
+        if (perfEyeTrackingEvery > 1 && !_duckEyesFilmed) { // every frame while the duck is filmed
           _perfEyeFrame++;
           if (_perfEyeFrame % perfEyeTrackingEvery !== 0) return;
         }
         _eyeLookTarget.copy(car.position);
+        if (_duckEyesFilmed) duckEyesLookAhead(_eyeLookTarget);
         if (eyeBallLeftPart && eyePupleLeftPart) {
           eyeBallLeftPart.lookAt(_eyeLookTarget);
           eyePupleLeftPart.lookAt(_eyeLookTarget);
@@ -13269,6 +13311,54 @@ let _officeSceneAnimationFrame = 0;
         st.walkDir = _handWalkZPhase === 2 ? -1 : 1;
         st.tableY = tableSurfaceY;
         handWalkCamera.apply(camera, dt, st);
+      }
+
+      /**
+       * The duck watching the jump (officeDuckShot.js): now and then (`chance` of the slowed ramp jumps) the slow
+       * motion cuts in on the duck for part of the jump (`from`–`to` of its time in the air), its eyes following
+       * the car; then back to the jump's own shot before the landing.
+       */
+      const DUCK_SHOT_JUMP = {
+        chance: 0.35,
+        from: 0.12, // share of the jump's time in the air: the zoom in starts …
+        to: 0.6, // … and the way back
+      };
+      const duckShot = createOfficeDuckShot({ THREE });
+      let _duckShotThisJump = false;
+      const _duckShotHead = new THREE.Vector3();
+      const _duckShotFace = new THREE.Vector3();
+      const _duckShotBody = new THREE.Vector3();
+      const _duckShotEye = new THREE.Vector3();
+      const _duckShotState = { active: false, head: null, face: null, car: null, tableY: 0 };
+      /** A slowed ramp jump starts: the duck's shot in it or not. */
+      function rollDuckShotForJump() {
+        _duckShotThisJump = !!(eyeBallLeftPart && eyeBallRightPart) && Math.random() < DUCK_SHOT_JUMP.chance;
+      }
+      function applyDuckShot(dt) {
+        const st = _duckShotState;
+        if (_duckShotThisJump && (!_rampJumpDidSlowMo || carState.velY === 0)) _duckShotThisJump = false; // landed
+        const p = getRampJumpAirProgress();
+        st.active =
+          _duckShotThisJump && !!car && handWalkCamera.weight <= 0 && !officeFreeCam.active &&
+          p >= DUCK_SHOT_JUMP.from && p < DUCK_SHOT_JUMP.to;
+        st.head = null;
+        if (eyeBallLeftPart && eyeBallRightPart) {
+          eyeBallLeftPart.getWorldPosition(_duckShotHead);
+          eyeBallRightPart.getWorldPosition(_duckShotEye);
+          _duckShotHead.add(_duckShotEye).multiplyScalar(0.5);
+          st.head = _duckShotHead;
+          // the way it faces: from its body's centre to its eyes, flat
+          const body = scene.getObjectByName("duckBody");
+          if (body) {
+            body.getWorldPosition(_duckShotBody);
+            _duckShotFace.set(_duckShotHead.x - _duckShotBody.x, 0, _duckShotHead.z - _duckShotBody.z);
+            st.face = _duckShotFace;
+          } else st.face = null;
+        }
+        st.car = car ? car.position : null;
+        st.tableY = tableSurfaceY;
+        duckShot.apply(camera, dt, st);
+        _duckEyesFilmed = duckShot.weight > 0;
       }
       const handWalkExtraFx = createOfficeHandWalkFx({
         THREE,
@@ -20062,6 +20152,7 @@ diffuseColor.a = 1.0;
                 _rampJumpFxIn = 0;
                 _rampJumpCamRestOffset.set(0, 0, 0);
                 startFlameWaveEffect(nowSec);
+                rollDuckShotForJump();
                 if (Math.random() < RAMP_JUMP_MATRIX_CHANCE) {
                   getCarCameraOffsetFromPosition(carCamera, _carCamOffset);
                   clampCarCameraOffsetInPlace(_carCamOffset);
@@ -20750,6 +20841,7 @@ diffuseColor.a = 1.0;
           const introPose = updateOfficeIntro(rawDt);
           if (introPose) officeIntro.applyCamera(introPose);
           applyHandWalkCamera(rawDt); // the hand's walk: a close side shot of it
+          applyDuckShot(rawDt); // the ramp jump's slow motion, now and then: the duck watching it
           officeFreeCam.apply(camera); // "3": the free camera, this frame's render only
           updateDeskRestore(camera);
           updateDeskSurfaceFill(camera);
@@ -20776,12 +20868,14 @@ diffuseColor.a = 1.0;
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           if (sceneBloomEnabled) setCarLightsEmissiveForMainPass(false);
           officeFreeCam.restore(camera);
+          duckShot.restore(camera);
           handWalkCamera.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
         } catch (e) {
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           officeFreeCam.restore(camera);
+          duckShot.restore(camera);
           handWalkCamera.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
