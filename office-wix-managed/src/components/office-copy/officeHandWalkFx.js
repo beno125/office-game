@@ -56,11 +56,11 @@ export const OFFICE_HAND_WALK_FX = {
   },
   /** Glowing green embers in the smoke: out of the hand, rising and swirling, some thrown ahead with its charge. */
   embers: {
-    max: 520,
-    perSec: 150, // emitted a second (at full fade) …
-    perUnit: 7, // … plus this many per unit the hand travels
+    max: 1000, // (was 520)
+    perSec: 280, // emitted a second (at full fade) … (was 150)
+    perUnit: 13, // … plus this many per unit the hand travels (was 7)
     life: [0.7, 1.8], // s
-    size: [0.006, 0.17], // world units: each ember's, at random, most of them small (was 0.045–0.13, evenly)
+    size: [0.006, 0.085], // world units: each ember's, at random, most of them small (was 0.006–0.17: the big ones too big)
     sizeSkew: 2.4, // the size's spread: rand ^ this (higher: more of them tiny)
     burst: [0.5, 2.6], // units / s out from the hand (any way, mostly round it)
     thrown: 0.45, // share thrown on with the hand's charge …
