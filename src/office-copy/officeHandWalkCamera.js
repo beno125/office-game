@@ -5,6 +5,8 @@
  * when the walk ends it holds a moment and eases back to the game's own camera.
  * If the push takes the car over the table's edge, its fall is filmed: from over the edge, looking down past
  * the hand at the car tumbling down; then the hand going back.
+ * Its way in is a dramatic one: a slow start sweeping into a fast move (quartic), to a point high over the shot
+ * and further out, then craning down and pushing in on the hand and the car, tilted a little and levelling.
  * It opens from in front of the car (looking back at the car and the hand behind it), swinging round them to
  * the side shot.
  *
@@ -18,7 +20,11 @@
 
 /** Tuning (world units of the office scene). */
 export const OFFICE_HAND_WALK_CAMERA = {
-  easeIn: 1.3, // s: from the game's camera into the shot, gently (was 0.55, a jump)
+  easeIn: 1.6, // s: from the game's camera into the shot (was 1.3, smootherstep; now a slow start, a sweep, a soft landing)
+  approachTime: 3, // s (real): the move in on the shot after it (crane down, push in, level)
+  approachPush: 0.7, // it starts this much further out (× the shot's distance) …
+  approachCrane: 3.2, // … this much higher (units) …
+  approachRoll: 0.14, // … and tilted this much (rad), levelling
   easeOut: 0.8, // s: back to the game's camera after the walk
   hold: 0.7, // s: the shot held after the walk ends (the hand back in its place), before easing back (was 0.25)
   distance: [5.6, 10], // from the framed point: nearest / furthest
@@ -34,6 +40,8 @@ export const OFFICE_HAND_WALK_CAMERA = {
   fallSpanScale: 0.7, // + this × the hand-to-car distance (both in frame)
   fallMaxDistance: 16,
   fallHeight: 2.6, // the camera over the table, looking down over the edge
+  fallIn: 0.4, // s: into the fall's framing
+  fallOut: 0.8, // s: from it back to the hand's (a glide, not a cut)
 };
 
 export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_CAMERA }) {
@@ -44,6 +52,8 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
   let front = 1; // the car's front (±z: the way the hand walks out), picked as a walk starts
   let orbitT = 0; // s since the walk started (the swing round from the front)
   let wasActive = false;
+  let fallW = 0; // 0: the hand's framing, 1: the fall's
+  const lastFall = new THREE.Vector3();
   const shotPos = new THREE.Vector3();
   const shotLook = new THREE.Vector3();
   let haveShot = false;
@@ -55,6 +65,13 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
   const _up = new THREE.Vector3(0, 1, 0);
 
   const easeSoft = (x) => x * x * x * (x * (x * 6 - 15) + 10); // smootherstep: no jolt at either end
+  const easeDrama = (x) => (x < 0.5 ? 8 * x * x * x * x : 1 - 8 * Math.pow(1 - x, 4)); // quartic in-out: hangs, then sweeps
+  const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+  let approach = 0; // 1: the move in starts, 0: on the shot
+  const _away = new THREE.Vector3();
+  const _fwd = new THREE.Vector3();
+  const _qr = new THREE.Quaternion();
+  const _final = new THREE.Vector3();
 
   function apply(camera, dt, st) {
     dt = Math.min(Math.max(dt || 0, 0), 0.1);
@@ -65,9 +82,11 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
       front = st.walkDir || 1;
       orbitT = 0;
       if (w < 0.01) haveShot = false;
+      approach = w < 0.01 ? 1 : 0; // the move in only from the game's camera (not a walk again mid-shot)
     }
     wasActive = active;
     orbitT += dt;
+    if (approach > 0) approach = 1 - easeOutCubic(Math.min(1, orbitT / Math.max(1e-3, S.approachTime)));
     if (active) {
       holdT = S.hold;
       w = Math.min(1, w + dt / S.easeIn);
@@ -92,19 +111,23 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
         _look.lerp(car, 0.5);
         span = Math.hypot(car.x - hand.x, car.z - hand.z);
       }
-      let d;
+      _look.z += (st.walkDir || 1) * S.lead * (withCar ? 0.3 : 1);
+      _look.y = st.tableY + S.lookHeight;
+      let d = Math.min(S.distance[1], Math.max(S.distance[0], S.distance[0] + span * S.spanScale));
       let camY = st.tableY + S.height;
-      if (fall) {
+      if (fall) lastFall.copy(fall);
+      fallW = fall ? Math.min(1, fallW + dt / S.fallIn) : Math.max(0, fallW - dt / S.fallOut);
+      if (fallW > 0) {
         // the fall: the hand at the edge and the car below it, the camera over the table looking down at them
-        _look.y = st.tableY + S.lookHeight;
-        _look.lerp(fall, S.fallLook);
-        span = hand.distanceTo(fall);
-        d = Math.min(S.fallMaxDistance, S.distance[0] + span * S.fallSpanScale);
-        camY = st.tableY + S.fallHeight;
-      } else {
-        _look.z += (st.walkDir || 1) * S.lead * (withCar ? 0.3 : 1);
-        _look.y = st.tableY + S.lookHeight;
-        d = Math.min(S.distance[1], Math.max(S.distance[0], S.distance[0] + span * S.spanScale));
+        // (blended with the hand's framing: in, and back out to it)
+        const fw = easeSoft(fallW);
+        const fx = hand.x + (lastFall.x - hand.x) * S.fallLook;
+        const fy = st.tableY + S.lookHeight + (lastFall.y - st.tableY - S.lookHeight) * S.fallLook;
+        const fz = hand.z + (lastFall.z - hand.z) * S.fallLook;
+        const fd = Math.min(S.fallMaxDistance, S.distance[0] + hand.distanceTo(lastFall) * S.fallSpanScale);
+        _look.set(_look.x + (fx - _look.x) * fw, _look.y + (fy - _look.y) * fw, _look.z + (fz - _look.z) * fw);
+        d += (fd - d) * fw;
+        camY += (S.fallHeight - S.height) * fw;
       }
       // from the car's front round to the side (θ: 0 = side on)
       const th = S.orbitFrom * (1 - easeSoft(Math.min(1, orbitT / Math.max(1e-3, S.orbitTime))));
@@ -123,10 +146,21 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
     saved.pos.copy(camera.position);
     saved.quat.copy(camera.quaternion);
     saved.has = true;
-    const e = easeSoft(w);
-    _m.lookAt(shotPos, shotLook, _up);
+    const e = active || holdT > 0 ? easeDrama(w) : easeSoft(w); // in: dramatic; back out: gentle
+    // the move in: from further out and higher, craning down and pushing in on the shot
+    _final.copy(shotPos);
+    if (approach > 0) {
+      _away.subVectors(shotPos, shotLook);
+      _final.addScaledVector(_away, S.approachPush * approach);
+      _final.y += S.approachCrane * approach;
+    }
+    _m.lookAt(_final, shotLook, _up);
     _q.setFromRotationMatrix(_m);
-    camera.position.lerp(shotPos, e);
+    if (approach > 0) {
+      _fwd.set(0, 0, -1).applyQuaternion(_q);
+      _q.premultiply(_qr.setFromAxisAngle(_fwd, S.approachRoll * approach * side)); // tilted, levelling
+    }
+    camera.position.lerp(_final, e);
     camera.quaternion.slerp(_q, e);
     camera.updateMatrixWorld(true);
   }
@@ -143,6 +177,8 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
     holdT = 0;
     haveShot = false;
     wasActive = false;
+    approach = 0;
+    fallW = 0;
   }
   return {
     apply,

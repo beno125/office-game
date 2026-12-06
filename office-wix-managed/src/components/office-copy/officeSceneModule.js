@@ -4099,13 +4099,14 @@ let _officeSceneAnimationFrame = 0;
         scale: 0.1, // the fall's slow motion (the push's: 0.24)
         rampIn: 0.35, // s (real): into it
         rampOut: 0.6, // s (real): out of it, once the car has landed
-        maxSec: 6, // s (real): at most
+        maxSec: 3.2, // s (real): at most (was 6: the fall went on too long; then 2.6)
         fling: 5, // units / s: away from the hand, over the edge
         hop: 6, // units / s: up as it goes over
         roll: [4.5, 6.5], // rad / s (sim time): end over end
         twist: [0.8, 1.8], // rad / s (sim time), either way: round its length
         settle: 0.2, // s (sim): on the floor, back on its wheels
-        filmAfter: 0.5, // s (real): the fall's shot held after time is back to normal, then the hand going back
+        filmAfter: 0, // s (real): the fall's shot held after time is back to normal (was 0.5)
+        filmSec: 2.3, // s (real): the fall filmed at most this long, then the hand going back (it was filmed to the floor; then 1.5: too short)
       };
       const _hwFall = {
         on: false, // the car pushed off and falling (or landed, not yet back on the table)
@@ -4158,9 +4159,10 @@ let _officeSceneAnimationFrame = 0;
         if (_hwFall.out >= 0) {
           _hwFall.out += realDt;
           _hwFall.k = Math.max(0, 1 - _hwFall.out / F.rampOut);
-          _hwFall.filming = _hwFall.out < F.rampOut + F.filmAfter;
+          _hwFall.filming = _hwFall.out < F.rampOut + F.filmAfter && _hwFall.t < F.filmSec;
         } else {
           _hwFall.k = Math.min(1, _hwFall.t / F.rampIn);
+          _hwFall.filming = _hwFall.t < F.filmSec;
         }
       }
       /** In the car's fall (sim dt): flung on, tumbling; on the floor, back on its wheels. */

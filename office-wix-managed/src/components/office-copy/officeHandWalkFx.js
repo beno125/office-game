@@ -6,7 +6,7 @@
  *     the table;
  *   - a rush of smoke thrown ahead of the hand as it charges, flowing round the car (splitting either side of
  *     it, curling up over it) like the blast round a car in an action shot;
- *   - glowing green embers in the smoke, rising and swirling;
+ *   - glowing green embers in the smoke, rising and swirling, and a few short arcs of electricity between its puffs;
  *   - their light on what is round the hand: a green light that flashes with each bolt, and a softer one over
  *     the smoke trail.
  *
@@ -103,6 +103,16 @@ export const OFFICE_HAND_WALK_FX = {
     power: 1.7, // × a bolt's brightness
     flash: 2.4, // × a bolt's table flash
     light: 2, // × a bolt's share of the light
+  },
+  /** A few short arcs of electricity between the puffs of smoke (from one to another near it), not many. */
+  arcs: {
+    max: 4, // at once (their own, besides the bolts)
+    every: [0.1, 0.28], // s between two (at full fade)
+    life: [0.08, 0.18], // s
+    length: [0.6, 2.2], // between two puffs this far apart
+    width: 0.6, // × a bolt's
+    power: 0.85, // × a bolt's brightness
+    light: 0.4, // × a bolt's share of the light
   },
   light: {
     flash: 110, // the bolts' light at its brightest (all of them together, capped at 2.2×; was 70, capped at 1.5×)
@@ -510,12 +520,14 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   const B = S.bolts;
   const PTS = B.segments + 1;
   const LINES = 1 + B.branches; // the bolt and its branches
-  const vMax = B.max * LINES * PTS * 2;
+  const AR = S.arcs;
+  const NB = B.max + AR.max; // the bolts' slots, then the smoke arcs'
+  const vMax = NB * LINES * PTS * 2;
   const bPos = new Float32Array(vMax * 3);
   const bUv = new Float32Array(vMax * 2);
   const bA = new Float32Array(vMax);
   const bIndex = [];
-  for (let s = 0; s < B.max * LINES; s++) {
+  for (let s = 0; s < NB * LINES; s++) {
     const v0 = s * PTS * 2;
     for (let k = 0; k < PTS - 1; k++) {
       const a = v0 + k * 2;
@@ -570,9 +582,9 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   scene.add(boltMesh);
 
   // The flashes where the bolts meet the table.
-  const fPos = new Float32Array(B.max * 3);
-  const fA = new Float32Array(B.max);
-  const fS = new Float32Array(B.max).fill(1); // each flash's size (× flashSize)
+  const fPos = new Float32Array(NB * 3);
+  const fA = new Float32Array(NB);
+  const fS = new Float32Array(NB).fill(1); // each flash's size (× flashSize)
   const flashGeo = new THREE.BufferGeometry();
   const aFPos = new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage);
   const aFA = new THREE.BufferAttribute(fA, 1).setUsage(THREE.DynamicDrawUsage);
@@ -620,8 +632,9 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   flashes.onBeforeRender = smoke.onBeforeRender;
   scene.add(flashes);
 
-  const bolts = Array.from({ length: B.max }, () => ({
+  const bolts = Array.from({ length: NB }, (_, i) => ({
     alive: false,
+    arc: i >= B.max, // a smoke arc's slot (its ends in the world, between two puffs)
     age: 0,
     life: 1,
     up: true, // out of the table (true) or into it (false): which end it shoots from
@@ -635,6 +648,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   }));
   let boltWait = 0;
   let strikeWait = 0;
+  let arcWait = 0;
   const K = S.strike;
 
   // --- Their light. ---
@@ -695,8 +709,8 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     }
   }
   function spawnBolt(hand, tableY, strike = false) {
-    let bt = bolts.find((x) => !x.alive);
-    if (!bt && strike) bt = bolts.find((x) => !x.strike); // a strike takes a small bolt's place
+    let bt = bolts.find((x) => !x.alive && !x.arc);
+    if (!bt && strike) bt = bolts.find((x) => !x.strike && !x.arc); // a strike takes a small bolt's place
     if (!bt) return;
     floorY = tableY;
     bt.alive = true;
@@ -717,7 +731,46 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     endsOf(bt, hand);
     rejag(bt);
   }
+  /** A smoke arc: between a live puff (the rush's or the trail's) and another one near it. */
+  function livePuff(out) {
+    for (let tries = 0; tries < 14; tries++) {
+      const useRush = Math.random() < 0.6;
+      const n = useRush ? rN : sN;
+      const i = Math.floor(Math.random() * n);
+      if (useRush ? rAlpha[i] > 0.05 : sAlpha[i] > 0.05) {
+        const P = useRush ? rPos : sPos;
+        out.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+        return true;
+      }
+    }
+    return false;
+  }
+  function spawnArc(tableY) {
+    const bt = bolts.find((x) => x.arc && !x.alive);
+    if (!bt || !livePuff(bt.a)) return;
+    let found = false;
+    for (let tries = 0; tries < 20 && !found; tries++) {
+      if (!livePuff(bt.b)) break;
+      const d = bt.a.distanceTo(bt.b);
+      found = d >= AR.length[0] && d <= AR.length[1];
+    }
+    if (!found) return;
+    floorY = tableY;
+    bt.alive = true;
+    bt.strike = false;
+    bt.age = 0;
+    bt.life = rand(AR.life[0], AR.life[1]);
+    bt.up = Math.random() < 0.5;
+    bt.jagT = 0;
+    endsOf(bt, null);
+    rejag(bt);
+  }
   function endsOf(bt, hand) {
+    if (bt.arc) {
+      _a.copy(bt.a);
+      _b.copy(bt.b);
+      return;
+    }
     _a.set(hand.x + bt.a.x, bt.a.y, hand.z + bt.a.z);
     _b.set(hand.x + bt.b.x, hand.y + bt.b.y, hand.z + bt.b.z);
   }
@@ -725,7 +778,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
   function writeBolt(bt, slot, hand, camera, fade) {
     const t = bt.age / bt.life;
     const flicker = 0.65 + 0.35 * Math.random();
-    const bright = Math.min(1, (1 - t) * 1.6) * flicker * fade * (bt.strike ? K.power : 1);
+    const bright = Math.min(1, (1 - t) * 1.6) * flicker * fade * (bt.strike ? K.power : bt.arc ? AR.power : 1);
     const grow = Math.min(1, bt.age / Math.max(1e-3, B.grow)); // how far it has shot along
     // Follow the hand: shift the whole zig-zag by its move since the last shape (the table end stays put
     // relative to the hand, so it slides along the table with it, like a contact being dragged).
@@ -746,7 +799,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
         _toCam.subVectors(camera.position, p);
         _side.crossVectors(_d, _toCam);
         if (_side.lengthSq() < 1e-12) _side.set(B.width, 0, 0);
-        _side.normalize().multiplyScalar(B.width * (l === 0 ? 0.5 : 0.32) * (bt.strike ? K.width : 1));
+        _side.normalize().multiplyScalar(B.width * (l === 0 ? 0.5 : 0.32) * (bt.strike ? K.width : bt.arc ? AR.width : 1));
         bPos[v * 3] = p.x + _side.x;
         bPos[v * 3 + 1] = p.y + _side.y;
         bPos[v * 3 + 2] = p.z + _side.z;
@@ -767,9 +820,9 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     fPos[slot * 3] = tableEnd.x;
     fPos[slot * 3 + 1] = tableEnd.y + 0.02;
     fPos[slot * 3 + 2] = tableEnd.z;
-    fA[slot] = reached * bright;
+    fA[slot] = bt.arc ? 0 : reached * bright; // a smoke arc: no table under it to flash
     fS[slot] = bt.strike ? K.flash : 1;
-    return bright * (bt.strike ? K.light / K.power : 1);
+    return bright * (bt.strike ? K.light / K.power : bt.arc ? AR.light / AR.power : 1);
   }
   function clearBolt(slot) {
     for (let l = 0; l < LINES; l++) {
@@ -851,7 +904,13 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
         spawnBolt(handPos, tableY, true);
         strikeWait = rand(K.every[0], K.every[1]) / f;
       }
+      arcWait -= dt;
+      if (arcWait <= 0) {
+        spawnArc(tableY);
+        arcWait = rand(AR.every[0], AR.every[1]) / f;
+      }
     } else {
+      arcWait = 0;
       boltWait = 0;
       strikeWait = rand(0, 0.12); // the first strike comes almost at once
     }
@@ -859,7 +918,7 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     let anyBolt = false;
     _lightAt.set(0, 0, 0);
     let lightW = 0;
-    for (let s = 0; s < B.max; s++) {
+    for (let s = 0; s < NB; s++) {
       const bt = bolts[s];
       if (!bt.alive) continue;
       bt.age += dt;
