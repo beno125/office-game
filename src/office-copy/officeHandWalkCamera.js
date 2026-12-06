@@ -1,0 +1,125 @@
+/**
+ * The hand's walk, filmed: while the hand chases the car (its walk out and back), the camera moves in close to
+ * a low side shot of it, the hand and the car in frame together (the car pushed along in front of it), tracking
+ * them as they go; when the walk ends it eases back to the game's own camera.
+ *
+ * The shot looks across the walk (side on), from the side the game's camera is on, framing the hand and the
+ * car between them (further out when they are far apart), a little ahead of the hand.
+ *
+ * Per frame, like the intro and the mouse drag: apply(camera, dt, state) before the render, restore(camera)
+ * after it, so the game's own camera logic is untouched.
+ *   state: { active, hand (Vector3 | null), car (Vector3 | null), walkDir (±1 along z), tableY }
+ */
+
+/** Tuning (world units of the office scene). */
+export const OFFICE_HAND_WALK_CAMERA = {
+  easeIn: 0.55, // s: from the game's camera into the shot
+  easeOut: 0.8, // s: back to the game's camera after the walk
+  hold: 0.25, // s: the shot held after the walk ends, before easing back
+  distance: [5.6, 10], // from the framed point: nearest / furthest
+  spanScale: 0.75, // + this × the hand-to-car distance (both in frame)
+  height: 1.9, // the camera over the table (low: side on)
+  lookHeight: 0.75, // the framed point over the table
+  lead: 0.9, // the framed point this far ahead of the middle, the way the hand walks
+  maxCarSpan: 7, // the car further than this from the hand: frame the hand alone
+  follow: 0.12, // s: the shot's smoothing (its tracking, no jitter)
+};
+
+export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_CAMERA }) {
+  const S = settings;
+  let w = 0; // 0: the game's camera, 1: the shot
+  let holdT = 0;
+  let side = 1; // the shot's side (±x), picked as a walk starts
+  let wasActive = false;
+  const shotPos = new THREE.Vector3();
+  const shotLook = new THREE.Vector3();
+  let haveShot = false;
+  const saved = { has: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  const _look = new THREE.Vector3();
+  const _pos = new THREE.Vector3();
+  const _m = new THREE.Matrix4();
+  const _q = new THREE.Quaternion();
+  const _up = new THREE.Vector3(0, 1, 0);
+
+  const ease = (x) => x * x * (3 - 2 * x);
+
+  function apply(camera, dt, st) {
+    dt = Math.min(Math.max(dt || 0, 0), 0.1);
+    const active = !!(st && st.active && st.hand);
+    if (active && !wasActive) {
+      // a walk starts: film it from the game camera's side of it
+      side = camera.position.x >= st.hand.x ? 1 : -1;
+      if (w < 0.01) haveShot = false;
+    }
+    wasActive = active;
+    if (active) {
+      holdT = S.hold;
+      w = Math.min(1, w + dt / S.easeIn);
+    } else if (holdT > 0) {
+      holdT -= dt;
+    } else {
+      w = Math.max(0, w - dt / S.easeOut);
+    }
+    if (w <= 0) {
+      haveShot = false;
+      return;
+    }
+    if (st && st.hand) {
+      // the framed point: between the hand and the car (when it's near), a little ahead of the hand
+      const hand = st.hand;
+      const car = st.car;
+      const withCar = car && Math.hypot(car.x - hand.x, car.z - hand.z) < S.maxCarSpan;
+      _look.copy(hand);
+      let span = 0;
+      if (withCar) {
+        _look.lerp(car, 0.5);
+        span = Math.hypot(car.x - hand.x, car.z - hand.z);
+      }
+      _look.z += (st.walkDir || 1) * S.lead * (withCar ? 0.3 : 1);
+      _look.y = st.tableY + S.lookHeight;
+      const d = Math.min(S.distance[1], Math.max(S.distance[0], S.distance[0] + span * S.spanScale));
+      _pos.set(_look.x + side * d, st.tableY + S.height, _look.z);
+      if (!haveShot) {
+        shotPos.copy(_pos);
+        shotLook.copy(_look);
+        haveShot = true;
+      } else {
+        const k = 1 - Math.exp(-dt / Math.max(1e-3, S.follow));
+        shotPos.lerp(_pos, k);
+        shotLook.lerp(_look, k);
+      }
+    }
+    if (!haveShot) return;
+    saved.pos.copy(camera.position);
+    saved.quat.copy(camera.quaternion);
+    saved.has = true;
+    const e = ease(w);
+    _m.lookAt(shotPos, shotLook, _up);
+    _q.setFromRotationMatrix(_m);
+    camera.position.lerp(shotPos, e);
+    camera.quaternion.slerp(_q, e);
+    camera.updateMatrixWorld(true);
+  }
+  function restore(camera) {
+    if (!saved.has) return;
+    camera.position.copy(saved.pos);
+    camera.quaternion.copy(saved.quat);
+    camera.updateMatrixWorld(true);
+    saved.has = false;
+  }
+  /** Straight back to the game's camera (a respawn, a scene reset). */
+  function reset() {
+    w = 0;
+    holdT = 0;
+    haveShot = false;
+    wasActive = false;
+  }
+  return {
+    apply,
+    restore,
+    reset,
+    get weight() {
+      return w;
+    },
+  };
+}

@@ -30,6 +30,7 @@ import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWei
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
+import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
@@ -12926,6 +12927,19 @@ let _officeSceneAnimationFrame = 0;
       });
 
       /** The walk's additions (officeHandWalkFx.js): a green smoke trail, green lightning to / from the table, their light. */
+      /** The walk filmed (officeHandWalkCamera.js): a close side shot of the hand pushing the car. */
+      const handWalkCamera = createOfficeHandWalkCamera({ THREE });
+      const _handWalkCamHand = new THREE.Vector3();
+      const _handWalkCamState = { active: false, hand: null, car: null, walkDir: 1, tableY: 0 };
+      function applyHandWalkCamera(dt) {
+        const st = _handWalkCamState;
+        st.active = _handWalkZPhase !== 0 && !carFalling;
+        st.hand = getHandWalkFxWorldPosition(_handWalkCamHand) ? _handWalkCamHand : null;
+        st.car = car ? car.position : null;
+        st.walkDir = _handWalkZPhase === 2 ? -1 : 1;
+        st.tableY = tableSurfaceY;
+        handWalkCamera.apply(camera, dt, st);
+      }
       const handWalkExtraFx = createOfficeHandWalkFx({
         THREE,
         scene,
@@ -20389,6 +20403,7 @@ diffuseColor.a = 1.0;
           updateOfficeSceneReady();
           const introPose = updateOfficeIntro(rawDt);
           if (introPose) officeIntro.applyCamera(introPose);
+          applyHandWalkCamera(rawDt); // the hand's walk: a close side shot of it
           officeFreeCam.apply(camera); // "3": the free camera, this frame's render only
           updateDeskRestore(camera);
           updateDeskSurfaceFill(camera);
@@ -20415,11 +20430,13 @@ diffuseColor.a = 1.0;
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           if (sceneBloomEnabled) setCarLightsEmissiveForMainPass(false);
           officeFreeCam.restore(camera);
+          handWalkCamera.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
         } catch (e) {
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           officeFreeCam.restore(camera);
+          handWalkCamera.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
           console.error("Animate error:", e);
