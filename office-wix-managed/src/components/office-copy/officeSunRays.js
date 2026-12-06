@@ -54,17 +54,17 @@ export const OFFICE_SUN_RAYS = {
   seed: 7, // the shafts' layout (the same every time)
   /** Dust motes in the light. */
   motes: {
-    count: 6000, // (was 11000 tiny ones: unseen; now fewer, clearer)
+    count: 4000, // (was 11000 tiny ones: unseen; then 6000: too much)
     box: [18, 11, 18], // the box of air they fill round the camera (x, y, z; wrapped as it moves) …
     ahead: 6, // … its centre this far ahead of the camera (where it looks)
-    size: [0.014, 0.06], // world units: a mote's (most of them small; under a pixel they dim, not grow; was 0.006–0.034)
+    size: [0.009, 0.034], // world units: a mote's (most of them small; under a pixel they dim, not grow; was 0.014–0.06: too big)
     sizeSkew: 2, // rand ^ this (was 2.6)
     wander: 0.22, // units: each one's slow wandering round its drift
     wanderHz: [0.04, 0.16], // … how fast
     glintHz: [0.15, 0.7], // their glint as they turn
     glintMin: 0.55, // … their brightness between glints (share of it at a glint; was 0.35)
     litCurve: 0.45, // lit ^ this: a mote anywhere in a shaft shows (not only in its bright core; was 1)
-    brightness: 26, // × the sunlight's colour at a mote fully in a shaft (over the bloom threshold: a soft glow; was 10, unseen)
+    brightness: 15, // × the sunlight's colour at a mote fully in a shaft (was 26: too much; 10 went unseen)
     near: [0.25, 0.9], // faded in from this near the camera to this (no big blur right at the lens)
     far: 14, // … and out toward this far
   },
