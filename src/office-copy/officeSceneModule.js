@@ -16086,6 +16086,85 @@ diffuseColor.a = 1.0;
       }
       let snowGlobeModel = null;
       let snowGlobePhysBody = null;
+      /**
+       * The car hitting the globe knocks it a little, then it settles back exactly where it stood (its collider
+       * never moves): it rocks on its base's edge away from the car (a damped spring: `tilt` rad/s per unit of the
+       * car's speed, at most `maxTilt` rad; it rocks back over its near edge too), and slides `slide` per unit of
+       * speed the car's way, springing back. Knocks closer than `cooldown` s apart don't count; below `minSpeed`
+       * none. In the world's time (slowed in the slow motion).
+       */
+      const SNOW_GLOBE_KNOCK = {
+        minSpeed: 1.5,
+        cooldown: 0.25,
+        tilt: 0.045, // rad/s of rock per unit of speed
+        maxTilt: 0.16, // rad (~9°)
+        tiltStiffness: 150, // its spring (~2 Hz) …
+        tiltDamping: 5.5, // … dying out in ~1 s
+        slide: 0.012, // units/s of slide per unit of speed
+        maxSlide: 0.12,
+        slideStiffness: 220,
+        slideDamping: 22,
+      };
+      const _snowKnock = {
+        rest: null, // { pos, quat, pivotY, radius } once placed
+        nx: 1, nz: 0, // the knock's way (flat, from the car to the globe)
+        a: 0, va: 0, // the rock (rad, rad/s)
+        d: 0, vd: 0, // the slide
+        lastMs: 0,
+      };
+      const _snowKnockQ = new THREE.Quaternion();
+      const _snowKnockAxis = new THREE.Vector3();
+      const _snowKnockOff = new THREE.Vector3();
+      function knockSnowGlobe(bx, bz, hitSpeed) {
+        const K = SNOW_GLOBE_KNOCK;
+        const S = _snowKnock;
+        if (!S.rest || !car) return;
+        const speed = Math.abs(hitSpeed);
+        if (speed < K.minSpeed) return;
+        const now = performance.now();
+        if (now - S.lastMs < K.cooldown * 1000) return;
+        let nx = bx - car.position.x, nz = bz - car.position.z;
+        const l = Math.hypot(nx, nz);
+        if (l < 1e-6) return;
+        nx /= l; nz /= l;
+        // only when driving into it
+        const sgn = hitSpeed >= 0 ? 1 : -1;
+        if ((Math.sin(carState.angle) * nx + Math.cos(carState.angle) * nz) * sgn <= 0) return;
+        S.lastMs = now;
+        if (Math.abs(S.a) < 0.01 && Math.abs(S.d) < 0.005) { S.nx = nx; S.nz = nz; } // a fresh knock: its own way
+        S.va += Math.min(speed * K.tilt * 6, K.maxTilt * 12);
+        S.vd += Math.min(speed * K.slide * 6, K.maxSlide * 14);
+      }
+      function updateSnowGlobeKnock(dt) {
+        const K = SNOW_GLOBE_KNOCK;
+        const S = _snowKnock;
+        const g = snowGlobeModel;
+        if (!S.rest || !g || !g.parent) return;
+        if (S.a === 0 && S.va === 0 && S.d === 0 && S.vd === 0) return;
+        const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
+        const h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          S.va += (-K.tiltStiffness * S.a - K.tiltDamping * S.va) * h;
+          S.a += S.va * h;
+          S.vd += (-K.slideStiffness * S.d - K.slideDamping * S.vd) * h;
+          S.d += S.vd * h;
+        }
+        if (Math.abs(S.a) > K.maxTilt) { S.a = Math.sign(S.a) * K.maxTilt; S.va *= -0.3; }
+        if (Math.abs(S.d) > K.maxSlide) { S.d = Math.sign(S.d) * K.maxSlide; S.vd = 0; }
+        if (Math.abs(S.a) < 1e-4 && Math.abs(S.va) < 1e-3 && Math.abs(S.d) < 1e-4 && Math.abs(S.vd) < 1e-3) {
+          S.a = S.va = S.d = S.vd = 0;
+        }
+        const R = S.rest;
+        // rocked over the base's far edge (away from the car), or its near one on the way back
+        _snowKnockAxis.set(S.nz, 0, -S.nx); // up × the knock's way: tips the top along it
+        _snowKnockQ.setFromAxisAngle(_snowKnockAxis, S.a);
+        const edge = S.a >= 0 ? R.radius : -R.radius;
+        const px = R.cx + S.nx * edge, pz = R.cz + S.nz * edge;
+        _snowKnockOff.set(R.pos.x - px, R.pos.y - R.pivotY, R.pos.z - pz).applyQuaternion(_snowKnockQ);
+        g.position.set(px + _snowKnockOff.x + S.nx * S.d, R.pivotY + _snowKnockOff.y, pz + _snowKnockOff.z + S.nz * S.d);
+        g.quaternion.copy(_snowKnockQ).multiply(R.quat);
+        g.updateMatrixWorld(true);
+      }
       /** Places the globe once both it and the office model (for the desk top) are loaded. */
       function placeSnowGlobe() {
         if (!snowGlobeModel || snowGlobeModel.parent || !tablePlateMesh) return;
@@ -16118,6 +16197,7 @@ diffuseColor.a = 1.0;
         snowGlobePhysBody.position.set(S.x, box.min.y + h / 2, S.z);
         snowGlobePhysBody._noClimb = true;
         physicsWorld.addBody(snowGlobePhysBody);
+        _snowKnock.rest = { pos: g.position.clone(), quat: g.quaternion.clone(), pivotY: box.min.y, radius: r * 0.92, cx: S.x, cz: S.z };
       }
       loader.load(officeAsset("snowball-campus.glb"), (gltf) => {
         const S = SNOW_GLOBE;
@@ -18112,6 +18192,7 @@ diffuseColor.a = 1.0;
                   if (Math.abs(dy) < he.y + carR && resolveCarSnowGlobe(bx, bz, he.x)) {
                     anyOverlap = true;
                     shakeSnowGlobe(_speedBeforeBlocks);
+                    knockSnowGlobe(bx, bz, _speedBeforeBlocks);
                   }
                   continue;
                 }
@@ -19357,6 +19438,7 @@ diffuseColor.a = 1.0;
           trackPerformanceFrame(rawDt);
           updateMusaAnimation(Math.min(rawDt, 0.1)); // musa's wave and hip wiggle
           updateSnowGlobeFlakes(Math.min(rawDt, 0.1)); // the snow globe's snowfall after a hit
+          updateSnowGlobeKnock(Math.min(rawDt, 0.1) * simTimeScale); // … and its knock (back in place)
           _officeSparks.update(Math.min(rawDt, 0.1)); // car-hit sparks
           if (_officeSlinky) {
             _officeSlinky.update(Math.min(rawDt, 0.1) * simTimeScale); // the coil spring toy
