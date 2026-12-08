@@ -54,6 +54,8 @@ export const GAME_XR = {
   meterAheadM: 0.6,
   meterDownM: 0.16,
   meterWidthM: 0.16,
+  warmupMaxSec: 25, // on the way in: the level's shaders made for the headset first ("Preparing VR…"), at most this
+  stallSec: 1.5, // a frame-rate sample longer than this is a stall (a shader being made): not counted
   // In VR (each is undone on the way out):
   glassOpacity: 0.3, // glass (transmission) drawn as plain see-through at this opacity: transmission draws the
   // scene again for each eye
@@ -613,13 +615,16 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
   }
   function drawMeter(rate) {
     const text = `${meter.fps} fps / ${rate || "?"} Hz · shadows 1/${_shadow.owned ? _shadow.every : 1}`;
+    drawMeterText(text, !rate || meter.fps >= rate * S.slowFrac ? "#7CFC9A" : "#FF7A7A");
+  }
+  function drawMeterText(text, color) {
     if (text === meter.text) return;
     meter.text = text;
     const c = meter.canvas.getContext("2d");
     c.clearRect(0, 0, meter.canvas.width, meter.canvas.height);
     c.fillStyle = "rgba(0,0,0,0.6)";
     c.fillRect(0, 0, meter.canvas.width, meter.canvas.height);
-    c.fillStyle = !rate || meter.fps >= rate * S.slowFrac ? "#7CFC9A" : "#FF7A7A";
+    c.fillStyle = color;
     c.font = "bold 44px system-ui, sans-serif";
     c.textBaseline = "middle";
     c.fillText(text, 18, meter.canvas.height / 2);
@@ -632,6 +637,12 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     if (meter.t0 == null) meter.t0 = t;
     const span = (t - meter.t0) / 1000;
     if (span < 0.5) return;
+    if (span > S.stallSec) {
+      // a stall (a shader being made, the headset busy): not a frame rate
+      meter.frames = 0;
+      meter.t0 = t;
+      return;
+    }
     meter.fps = Math.round(meter.frames / span);
     meter.frames = 0;
     meter.t0 = t;
@@ -652,6 +663,50 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     }
     drawMeter(st.session && st.session.frameRate ? rate : 0);
   }
+  /**
+   * On the way in, the level's materials are made again for the headset (its picture is tone-mapped and sRGB in the
+   * shader, not in a pass): every shader at once on the first frame, many seconds on a Quest with nothing shown (a
+   * black headset). Here they're made in the background (the browser's parallel compile), with "Preparing VR…" in
+   * front of you meanwhile.
+   */
+  const _warm = { state: "idle", t0: 0, scene: null };
+  function warmFrame(t, camXR) {
+    if (!_warm.scene) {
+      _warm.scene = new THREE.Scene();
+      _warm.scene.background = new THREE.Color(0x101014);
+    }
+    if (_warm.state === "pending") {
+      _warm.state = "kick"; // this frame: the message; the next: the shaders (a frame that may take long)
+      _warm.t0 = t;
+    } else if (_warm.state === "kick") {
+      _warm.state = "compiling";
+      const finish = () => {
+        if (_warm.state === "compiling") _warm.state = "ready";
+      };
+      try {
+        renderer.compileAsync(scene, camXR).then(finish, finish); // the headset's target is current: its shaders
+      } catch (e) {
+        console.error(e);
+        finish();
+      }
+    }
+    if (_warm.state === "ready" || (t - _warm.t0) / 1000 > S.warmupMaxSec) {
+      _warm.state = "done";
+      scene.add(meter.mesh);
+      meter.mesh.visible = S.meterOn;
+      meter.text = "";
+      meter.frames = 0;
+      meter.t0 = null;
+      return false;
+    }
+    _warm.scene.add(meter.mesh);
+    meter.mesh.visible = true;
+    drawMeterText("Preparing VR…", "#FFFFFF");
+    placeMeter(camXR);
+    origRender(_warm.scene, eye);
+    return true;
+  }
+
   /** The meter in front of the eyes (between them), a little down, facing you. */
   function placeMeter(camXR) {
     const cams = camXR.cameras || [];
@@ -710,7 +765,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     } finally {
       _inLevelFrame = false;
     }
-    measureFrame(t);
+    if (_warm.state === "done") measureFrame(t);
     const dt = st.lastT != null ? (t - st.lastT) / 1000 : 0;
     st.lastT = t;
     readHead();
@@ -733,6 +788,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     fixCullingFrustum(camXR);
     paceShadows();
     syncLayers(camXR, mask);
+    if (_warm.state !== "done" && warmFrame(t, camXR)) return;
     placeMeter(camXR);
     origRender(scene, eye);
   }
@@ -770,7 +826,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     meter.t0 = null;
     meter.text = "";
     meter.mesh.visible = S.meterOn;
-    scene.add(meter.mesh);
+    _warm.state = "pending"; // the meter joins the scene once the shaders are made (warmFrame)
     renderer.render = patchedRender;
     _raf.toXr();
     _presenting = true;
@@ -786,7 +842,8 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     if (origRender) renderer.render = origRender;
     if (origClear) renderer.clear = origClear;
     origClear = null;
-    if (meter) scene.remove(meter.mesh);
+    if (meter && meter.mesh.parent) meter.mesh.parent.remove(meter.mesh);
+    _warm.state = "idle";
     origRender = null;
     renderer.xr.enabled = false;
     renderer.xr.cameraAutoUpdate = true;
