@@ -868,7 +868,8 @@ export function isKitchenSceneReady() {
 
       function detectPerformanceProfile(renderer) {
         const ua = navigator.userAgent || "";
-        const isMobile = /Android|iPhone|iPod|Mobile/i.test(ua);
+        // A Meta Quest counts as a phone (its browser says "desktop", its GPU is a phone's).
+        const isMobile = /Android|iPhone|iPod|Mobile/i.test(ua) || /OculusBrowser|Quest/i.test(ua);
         const isTablet = /iPad|Tablet/i.test(ua);
         const dpr = window.devicePixelRatio || 1;
         const screenPixels = Math.round(

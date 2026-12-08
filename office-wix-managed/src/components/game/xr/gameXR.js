@@ -64,6 +64,36 @@ if (IS_QUEST && navigator.xr && navigator.xr.isSessionSupported) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// On the Quest only: its errors shown on the page (bottom, small), so they can be read without a debugger.
+// Nothing shows until there's an error.
+// ---------------------------------------------------------------------------------------------------------------
+const XR_ERROR_LINES = 6; // the last few kept
+if (IS_QUEST && typeof window !== "undefined" && typeof document !== "undefined") {
+  const lines = [];
+  let box = null;
+  const show = (msg) => {
+    lines.push(String(msg).slice(0, 300));
+    while (lines.length > XR_ERROR_LINES) lines.shift();
+    if (!box && document.body) {
+      box = document.createElement("pre");
+      box.style.cssText =
+        "position:fixed;left:8px;right:8px;bottom:60px;z-index:100;max-height:40vh;overflow:auto;margin:0;padding:8px;" +
+        "font:11px/1.4 monospace;color:#ffb4b4;background:rgba(20,0,0,.85);border-radius:8px;white-space:pre-wrap;pointer-events:none";
+      document.body.appendChild(box);
+    }
+    if (box) box.textContent = lines.join("\n");
+  };
+  window.addEventListener("error", (e) => show("error: " + (e.message || e.error)));
+  window.addEventListener("unhandledrejection", (e) => show("promise: " + ((e.reason && e.reason.message) || e.reason)));
+  const origError = console.error.bind(console);
+  console.error = (...args) => {
+    origError(...args);
+    show(args.map((x) => (x && x.message) || x).join(" "));
+  };
+  document.addEventListener("webglcontextlost", () => show("WebGL context lost (out of GPU memory?)"), true);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The levels' window frames, onto the headset's frames while in VR (the Quest holds window frames back in VR).
 // Installed on the Quest only.
 // ---------------------------------------------------------------------------------------------------------------
