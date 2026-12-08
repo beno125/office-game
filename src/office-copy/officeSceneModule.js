@@ -3553,9 +3553,6 @@ let _officeSceneAnimationFrame = 0;
             setPerformanceTier(perfTierIndex + 1, "keyboard");
           }
         }
-        if (e.code === "KeyQ") {
-          e.preventDefault();
-        }
         if (e.code === "KeyG") {
           e.preventDefault();
         }
@@ -4616,7 +4613,6 @@ let _officeSceneAnimationFrame = 0;
         if (e.code === "KeyA" || e.code === "ArrowLeft") keys.left = true;
         if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = true;
         if (e.code === "Space") keys.brake = true;
-        if (e.code === "KeyQ") releaseGumsCup();
       }
       function onKeyUp(e) {
         if (isControlKey(e.code)) e.preventDefault();
@@ -4640,16 +4636,9 @@ let _officeSceneAnimationFrame = 0;
         enabled: () => _officeSceneRendering && isOfficeIntroDone() && !!car,
       });
 
-      const GUM_RELEASE_BATCH = 15;
-      let _gumReleaseIdx = -1;
       let _gumReleasedTimer = 0;
 
-      const CUP_SLIDE_DISTANCE = 4;
-      const CUP_SLIDE_DURATION = 500;
       const GUM_HIT_CUP_HIDE_MS = 1000;
-      let _cupSlideActive = false;
-      let _cupSlideStart = 0;
-      let _cupOrigX = 0;
       let _gumHitCupHiddenUntil = 0;
       let _gumHitCupHidden = false;
       let _gumHitCupOpen = false;
@@ -4708,56 +4697,6 @@ let _officeSceneAnimationFrame = 0;
           return;
         }
         _gumHitCupOpen = true;
-      }
-
-      function releaseGumsCup() {
-        if (!gumsTankCupBody || gumsCupRemovedUntil > performance.now()) return;
-        if (_cupSlideActive) return;
-        _cupOrigX = gumsTankCupBody.position.x;
-        _cupSlideActive = true;
-        _cupSlideStart = performance.now();
-        _gumReleaseIdx = 0;
-        _gumReleasedTimer = 0;
-        enableGumTankThickWalls();
-        _releaseGumBatch();
-        gumsCupRemovedUntil = performance.now() + CUP_SLIDE_DURATION;
-      }
-
-      function updateCupSlide() {
-        if (!_cupSlideActive || !gumsTankCupBody) return;
-        const elapsed = performance.now() - _cupSlideStart;
-        const t = Math.min(elapsed / CUP_SLIDE_DURATION, 1);
-        const ease = t < 0.5
-          ? 2 * t * t
-          : 1 - 2 * (1 - t) * (1 - t);
-        const offset = ease < 0.5
-          ? CUP_SLIDE_DISTANCE * (ease * 2)
-          : CUP_SLIDE_DISTANCE * (2 - ease * 2);
-        gumsTankCupBody.position.x = _cupOrigX + offset;
-        if (t >= 1) {
-          gumsTankCupBody.position.x = _cupOrigX;
-          _cupSlideActive = false;
-        }
-      }
-
-      function _releaseGumBatch() {
-        if (_gumReleaseIdx < 0) return;
-        const end = Math.min(_gumReleaseIdx + GUM_RELEASE_BATCH, gumsAddedCount);
-        for (let i = _gumReleaseIdx; i < end; i++) {
-          const b = gumBodies[i];
-          gumReleased.add(i);
-          if (b.type === CANNON.Body.STATIC && b.mass > 0) {
-            b.type = CANNON.Body.DYNAMIC;
-            b.updateMassProperties();
-          }
-          b.wakeUp();
-        }
-        _gumReleaseIdx = end;
-        if (_gumReleaseIdx < gumsAddedCount) {
-          requestAnimationFrame(_releaseGumBatch);
-        } else {
-          _gumReleaseIdx = -1;
-        }
       }
 
       // Screen video state (same config as car-game.html)
@@ -6386,7 +6325,6 @@ let _officeSceneAnimationFrame = 0;
       let _handWalkBigFxWindSign = -1;
       const HAND_WALK_BIG_FX_WIND_MAX = 0.95;
       let _handWalkFxPivotGizmo = null;
-      let gumsCupRemovedUntil = 0;
       /** Inner AABB in **gumsTankPhysic** local space (matches Cannon trimesh), not visual gumsTank. */
       let _gumTankClampLocal = null;
       const PHYS_GROUP_DEFAULT = 1;
@@ -10754,7 +10692,7 @@ let _officeSceneAnimationFrame = 0;
           const dv = gumDispenserPhysBody.velocity;
           const dw = gumDispenserPhysBody.angularVelocity;
           for (const b of _gumDispenserInternalBodies) {
-            if ((_cupSlideActive || _gumHitCupHidden) && b === gumsTankCupBody)
+            if (_gumHitCupHidden && b === gumsTankCupBody)
               continue;
             b._gdOrigPos.vsub(_gumDispenserInitPos, _gdDelta);
             _gdRelQuat.vmult(_gdDelta, _gdRotatedOffset);
@@ -19546,7 +19484,6 @@ diffuseColor.a = 1.0;
           }
           if (_handWalkGait) _handWalkGait.update(dt, _handWalkZPhase !== 0); // the walk on its fingers
           syncHandPhysics();
-          updateCupSlide();
           updateGumHitCupHide();
           try {
             updateDrawerAnimation();

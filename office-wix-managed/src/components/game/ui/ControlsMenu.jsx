@@ -42,7 +42,6 @@ const LEVELS = {
     keys: [
       { draw: "arrows", text: "Drive", sub: "or W A S D" },
       { draw: "space", text: "Brake" },
-      { draw: "key", label: "Q", text: "Open the gumball machine" },
       { draw: "keys", labels: ["1", "2"], text: "Game camera · chase camera" },
     ],
     touch: ["Drag from the car to drive", "Drag behind it to reverse", "Tap the car to brake"],
