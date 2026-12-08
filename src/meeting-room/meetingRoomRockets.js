@@ -91,7 +91,14 @@ export const MR_ROCKETS = {
   surgeSec: 1.1, // s it takes to spread out
   surgeTube: 0.26, // its thickness (car lengths, the torus's tube radius)
   maxGlow: 1600, // the clouds' glowing particles at once (was 1400: the shockwave's ring now)
-  blastShake: 0.9, // the camera's jolt at a blast (share of the strongest)
+  // The camera's shake at every blast (was the cars' collision shake ×0.9: up to 0.03 / 0.45°)
+  shakeStrength: [0.6, 1], // each blast's strength (at random in this range)
+  shakePos: 0.14, // its sway at full strength (car lengths)
+  shakeTiltDeg: 1.3, // its pitch / yaw (deg)
+  shakeRollDeg: 2.2, // its roll (deg)
+  shakeFreq: 1.4, // how fast it wobbles
+  shakeDecay: 1.5, // how fast it dies down (1/s: ~0.7 s)
+  shakePunchDecay: 14, // the first jolt's fade (1/s)
   blastLight: 7, // the flying engine's light (×0.3 of this)
   blastFlashLight: 60, // the blast's flash light's peak intensity (was 7: it lights up the room)
   blastFlashRange: 30, // … its reach (car lengths; was 8)

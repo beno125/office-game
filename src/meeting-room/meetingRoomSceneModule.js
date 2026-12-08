@@ -143,6 +143,7 @@ _pmrem.dispose();
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
+controls.enableZoom = false; // no zooming in / out with the mouse wheel
 controls.target.set(0, 1, 0);
 controls.keys = { LEFT: "", UP: "", RIGHT: "", BOTTOM: "" };
 controls.listenToKeyEvents = () => {};
@@ -12326,6 +12327,28 @@ const _shakeUp = new THREE.Vector3();
 const _shakeEuler = new THREE.Euler(0, 0, 0, "YXZ");
 const _shakeQuat = new THREE.Quaternion();
 
+/** A rocket blast's camera shake (MR_ROCKETS.shake*): its own channel, random strength, way and pattern each blast. */
+const _rocketShake = {
+  trauma: 0,
+  punch: 0,
+  time: 0,
+  side: 1,
+  roll: 1,
+  tilt: 1,
+  phase: Array.from({ length: 10 }, () => Math.random() * Math.PI * 2),
+};
+function noteRocketShake() {
+  const R = _rocketShake;
+  const S = MR_ROCKETS;
+  const k = S.shakeStrength[0] + Math.random() * (S.shakeStrength[1] - S.shakeStrength[0]);
+  R.trauma = Math.min(1, R.trauma + k * (1 - R.trauma));
+  R.punch = Math.max(R.punch, k);
+  R.side = Math.random() * 2 - 1;
+  R.roll = Math.random() < 0.5 ? -1 : 1;
+  R.tilt = 0.5 + Math.random() * 0.5;
+  for (let i = 0; i < R.phase.length; i++) R.phase[i] = Math.random() * Math.PI * 2;
+}
+
 /** Called by the car-pair resolver with each contact's pre-impact closing speed. */
 function noteCameraImpact(closingSpeed) {
   if (closingSpeed > _camShake.frameImpact) _camShake.frameImpact = closingSpeed;
@@ -12361,13 +12384,21 @@ function applyCameraShake(dt) {
     }
   }
   s.frameImpact = 0;
-  if (s.trauma <= 0 && s.punch <= 0) return;
+  const R = _rocketShake;
+  if (s.trauma <= 0 && s.punch <= 0 && R.trauma <= 0 && R.punch <= 0) return;
   s.trauma = Math.max(0, s.trauma - SHAKE_DECAY * dt);
   s.time += dt;
   const amt = s.trauma * s.trauma;
   const punch = s.punch;
   s.punch = punch > 1e-4 ? punch * Math.exp(-SHAKE_PUNCH_DECAY * dt) : 0;
-  if (amt < 1e-5 && punch < 1e-4) return;
+  // a rocket blast's own shake (stronger, random each blast)
+  const RS = MR_ROCKETS;
+  R.trauma = Math.max(0, R.trauma - RS.shakeDecay * dt);
+  R.time += dt;
+  const ramt = R.trauma * R.trauma;
+  const rpunch = R.punch;
+  R.punch = rpunch > 1e-4 ? rpunch * Math.exp(-RS.shakePunchDecay * dt) : 0;
+  if (amt < 1e-5 && punch < 1e-4 && ramt < 1e-5 && rpunch < 1e-4) return;
   s.savedPos.copy(camera.position);
   s.savedQuat.copy(camera.quaternion);
   s.applied = true;
@@ -12388,6 +12419,24 @@ function applyCameraShake(dt) {
   );
   _shakeQuat.setFromEuler(_shakeEuler);
   camera.quaternion.multiply(_shakeQuat);
+  if (ramt >= 1e-5 || rpunch >= 1e-4) {
+    const len = mrPlayerCarLength();
+    const rt = R.time * RS.shakeFreq;
+    const rj = rpunch;
+    const n = (i) => 0.62 * Math.sin(rt * (11.3 + i * 1.7) + R.phase[i]) + 0.38 * Math.sin(rt * (17.9 + i * 2.3) + R.phase[(i + 5) % 10]);
+    const P = RS.shakePos * len;
+    camera.position
+      .addScaledVector(_shakeRight, P * (ramt * n(0) + rj * 0.6 * R.side))
+      .addScaledVector(_shakeUp, P * (0.8 * ramt * n(1) - rj * 0.8));
+    const D = THREE.MathUtils.degToRad;
+    _shakeEuler.set(
+      D(RS.shakeTiltDeg) * (ramt * n(2) - rj * 0.5 * R.tilt),
+      D(RS.shakeTiltDeg) * (ramt * n(3) + rj * 0.4 * R.side),
+      D(RS.shakeRollDeg) * (ramt * n(4) + rj * 0.7 * R.roll),
+    );
+    _shakeQuat.setFromEuler(_shakeEuler);
+    camera.quaternion.multiply(_shakeQuat);
+  }
   camera.updateMatrixWorld();
 }
 
@@ -12571,7 +12620,7 @@ function mrRocketBlast(point, radius, directCtx) {
     });
   }
   mrRocketBlastCabled(point, radius, len);
-  noteCameraImpact(SHAKE_FULL_IMPACT * MR_ROCKETS.blastShake);
+  noteRocketShake(); // every blast (a car hit or not)
 }
 /**
  * The blast on the tablet and the table microphone (their own physics): pushed
