@@ -899,6 +899,7 @@ createGameXR({
     const c = _activeCarCtx === _playerCarCtx || !_playerCarCtx.car ? null : _playerCarCtx;
     return 2 * (c ? c.halfL : halfL) * (c ? c.storedCarScale : storedCarScale);
   },
+  getKeys: () => playerKeys,
   getTableY: () => tableSurfaceY,
   getRoot: () => _model,
   isActive: () => _meetingRoomSceneRendering,

@@ -6,11 +6,12 @@
  * round with your head. Two views, the player's choice (B on the right controller switches):
  *   ROOM  where the game's camera is when you go in (its height, its way), standing still: the default
  *   CAR   behind the car, low, moving and turning with it (like the chase camera, "2")
- * Y (left controller) puts you back where the game's camera is now, facing its way; the right stick turns you
- * (in steps, ROOM view).
+ * Y (left controller) puts you back where the game's camera is now, facing its way.
  *
- * Driving with the controllers: the left stick (forward / back / steer), or the right trigger forward and the left
- * trigger back; A brakes. They press the level's own keys (arrows, Space), so each level drives as it always does.
+ * Driving: a stick (either) is the way to go, as you see it — push it the way you want the car to go and it turns
+ * that way and drives (pushed further: faster); toward the car's back, it reverses (as the touch drive's finger
+ * behind the car). A brakes. It sets the level's own keys (forward / reverse / left / right / brake), so each level
+ * drives as it always does.
  *
  * How it renders: the level's own loop keeps running (its window frames are moved onto the headset's frames while
  * in VR), its post-processing is skipped (a headset can't take it), and once per frame the level's scene is drawn
@@ -23,19 +24,25 @@ export const GAME_XR = {
   tableHeightM: 0.75, // a real table's height: sets the level's scale (its table top above its floor)
   carLengthM: 0.35, // …or, if there's no floor to measure from, the car's real length
   nearM: 0.03, // the headset camera's near / far planes (metres)
-  farM: 400,
+  farM: 60, // was 400: a room is far smaller (more depth precision: no surfaces fighting)
+  framebufferScale: 0.85, // the headset's resolution (× its own): fewer pixels, a steady frame rate
   // CAR view: behind the car, as the chase camera ("2"), in its length; a little softer (in a headset).
   carDistance: 2.35, // behind (× its length)
   carHeight: 0.85, // eye height above the car's base (× its length)
   carPosDamping: 20, // per second
   carYawDamping: 6, // per second
-  // Controllers.
-  stickDead: 0.4, // a stick counts as pushed past this
-  triggerOn: 0.35, // a trigger counts as pressed past this
-  snapTurnDeg: 30, // the right stick's turn step (ROOM view)
-  snapTurnOn: 0.7, // …pushed past this
-  snapTurnOff: 0.3, // …and back under this before the next step
+  // Controllers: a stick is the way to go (as the touch drive, TOUCH_DRIVE).
+  stickDead: 0.2, // a stick counts as pushed past this
+  speedCurve: 1.5, // speed = (push past the dead zone)^this
+  fullSteerDeg: 45, // full steering lock at this heading error
+  reverseConeDeg: 45, // pushed within ± this of the car's back → reverse
+  reverseHysteresisDeg: 8, // once reversing, stay until past cone + this
+  fullDuty: 0.97, // a duty above this holds the key down
+  buttonOn: 0.5, // a button counts as pressed past this
   foveation: 1, // fixed foveation (0..1: more = faster, blurrier edges)
+  // In VR (each is undone on the way out):
+  glassOpacity: 0.3, // glass (transmission) drawn as plain see-through at this opacity: transmission draws the
+  // scene again for each eye
 };
 
 export const XR_VIEW = { ROOM: "room", CAR: "car" };
@@ -213,12 +220,13 @@ export async function enterXr() {
  *   THREE, renderer, scene
  *   getCamera()     the game's camera now (its pose: where the ROOM view starts; its layers)
  *   getCar(), getAngle(), getCarLength()   the player's car, its heading (forward = (sin, cos)), its length
+ *   getKeys()       the level's input (forward / reverse / left / right / brake), as the keyboard writes it
  *   getTableY()     the table top's height (world)
  *   getRoot()       the level's model (its lowest point: the floor)
  *   isActive()      the level is the one shown
  *   getUnitsPerMetre()  optional: the level's own scale (when its table isn't a table's height off its floor)
  */
-export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAngle, getCarLength, getTableY, getRoot, isActive, getUnitsPerMetre = null, settings = GAME_XR }) {
+export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAngle, getCarLength, getKeys, getTableY, getRoot, isActive, getUnitsPerMetre = null, settings = GAME_XR }) {
   if (!IS_QUEST || !_raf.installed) return null;
   const S = settings;
   const rig = new THREE.Group(); // the player's place in the level (its scale: the level's units per metre)
@@ -232,10 +240,10 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     pos: new THREE.Vector3(),
     carYaw: 0,
     fresh: true,
-    keys: {}, // the level's keys held by the controllers
+    drive: { wrote: false, reversing: false, dThrottle: 0, dSteer: 0 },
+    undo: [], // what VR changed in the level (restored on the way out)
     head: new THREE.Vector3(0, 1.2, 0), // the head in the rig (metres: the headset's own floor space), this frame
     headQ: new THREE.Quaternion(),
-    snapReady: true,
     bWas: false,
     yWas: false,
   };
@@ -330,57 +338,139 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     notify();
   }
 
-  // --- The controllers press the level's own keys ---
-  function setKey(code, on) {
-    if (!!st.keys[code] === on) return;
-    st.keys[code] = on;
-    const key = code === "Space" ? " " : code;
-    document.dispatchEvent(new KeyboardEvent(on ? "keydown" : "keyup", { code, key, bubbles: true, cancelable: true }));
+  // --- The controllers: a stick is the way to go (as the touch drive), into the level's own keys ---
+  const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+  const DEG = Math.PI / 180;
+  function duty(acc, amount) {
+    if (amount >= S.fullDuty) return [acc, true];
+    if (amount <= 0) return [acc, false];
+    acc += amount;
+    return acc >= 1 ? [acc - 1, true] : [acc, false];
+  }
+  function writeKeys(fwd, rev, left, right, brake) {
+    const k = getKeys && getKeys();
+    if (!k) return;
+    k.forward = fwd;
+    k.reverse = rev;
+    k.left = left;
+    k.right = right;
+    k.brake = brake;
+    st.drive.wrote = fwd || rev || left || right || brake;
   }
   function releaseKeys() {
-    for (const code of Object.keys(st.keys)) setKey(code, false);
+    if (st.drive.wrote) writeKeys(false, false, false, false, false);
+    st.drive.wrote = false;
+    st.drive.reversing = false;
+  }
+  /** The head's turn in the world (the way you look, flat). */
+  function viewYaw() {
+    return st.yaw + headYawLocal();
   }
   function pollControllers() {
     const session = st.session;
     if (!session) return;
-    let lx = 0, ly = 0, rx = 0, lt = 0, rt = 0, a = false, b = false, y = false;
+    let sx = 0, sy = 0, a = false, b = false, y = false;
     for (const src of session.inputSources) {
       const gp = src.gamepad;
       if (!gp) continue;
       const ax = gp.axes || [];
-      const sx = ax.length >= 4 ? ax[2] : ax[0] || 0;
-      const sy = ax.length >= 4 ? ax[3] : ax[1] || 0;
+      const x = ax.length >= 4 ? ax[2] : ax[0] || 0;
+      const z = ax.length >= 4 ? ax[3] : ax[1] || 0;
+      if (Math.hypot(x, z) > Math.hypot(sx, sy)) {
+        sx = x; // the stick pushed further of the two
+        sy = z;
+      }
       const btn = (i) => (gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0);
-      if (src.handedness === "left") {
-        lx = sx;
-        ly = sy;
-        lt = btn(0);
-        y = btn(5) > 0.5;
-      } else if (src.handedness === "right") {
-        rx = sx;
-        rt = btn(0);
-        a = btn(4) > 0.5;
-        b = btn(5) > 0.5;
+      if (src.handedness === "left") y = btn(5) > S.buttonOn;
+      else if (src.handedness === "right") {
+        a = btn(4) > S.buttonOn;
+        b = btn(5) > S.buttonOn;
       }
     }
-    setKey("ArrowUp", ly < -S.stickDead || rt > S.triggerOn);
-    setKey("ArrowDown", ly > S.stickDead || lt > S.triggerOn);
-    setKey("ArrowLeft", lx < -S.stickDead);
-    setKey("ArrowRight", lx > S.stickDead);
-    setKey("Space", a);
     if (b && !st.bWas) setView(_view === XR_VIEW.ROOM ? XR_VIEW.CAR : XR_VIEW.ROOM);
     st.bWas = b;
     if (y && !st.yWas) setView(XR_VIEW.ROOM);
     st.yWas = y;
-    // Turning in steps (ROOM view), round the head.
-    if (_view === XR_VIEW.ROOM) {
-      if (st.snapReady && Math.abs(rx) > S.snapTurnOn) {
-        st.snapReady = false;
-        const head = rig.localToWorld(headLocal(_v.clone()));
-        const yaw = st.yaw + headYawLocal();
-        placeHeadAt(head, yaw - Math.sign(rx) * THREE.MathUtils.degToRad(S.snapTurnDeg));
-      } else if (Math.abs(rx) < S.snapTurnOff) st.snapReady = true;
+
+    const D = st.drive;
+    const push = Math.min(1, Math.hypot(sx, sy));
+    const progress = Math.max(0, (push - S.stickDead) / (1 - S.stickDead));
+    if (progress <= 0 || !getCar()) {
+      D.dThrottle = D.dSteer = 0;
+      D.reversing = false;
+      if (D.wrote || a) writeKeys(false, false, false, false, a);
+      return;
     }
+    // The stick's way, as you look: up = ahead of you, right = to your right (the camera looks down its -z).
+    const yaw = viewYaw();
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw); // ahead
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw); // right
+    const dx = fx * -sy + rx * sx;
+    const dz = fz * -sy + rz * sx;
+    const target = Math.atan2(dx, dz); // the car's convention: forward = (sin, cos)
+    const heading = getAngle() || 0;
+    const delta = wrap(target - heading);
+    const behind = Math.PI - Math.abs(delta); // 0 = straight behind the car
+    D.reversing = behind < (S.reverseConeDeg + (D.reversing ? S.reverseHysteresisDeg : 0)) * DEG;
+    const err = D.reversing ? wrap(target - (heading + Math.PI)) : delta;
+    const steerAmount = Math.min(1, Math.abs(err) / (S.fullSteerDeg * DEG));
+    const steerLeft = D.reversing ? err < 0 : err > 0; // as the touch drive: err > 0 → "left" turns the heading up
+    let fwd, steer;
+    [D.dThrottle, fwd] = duty(D.dThrottle, Math.pow(progress, S.speedCurve));
+    [D.dSteer, steer] = duty(D.dSteer, steerAmount);
+    writeKeys(fwd && !D.reversing, fwd && D.reversing, steer && steerLeft, steer && !steerLeft, a);
+  }
+
+  // --- What VR changes in the level (undone on the way out) ---
+  /** Mirrors hidden (they'd need the scene drawn again for each eye; an old picture swims), glass made plain. */
+  function adaptLevelForXr() {
+    st.undo.length = 0;
+    scene.traverse((o) => {
+      if (o.isReflector) {
+        st.undo.push(() => (o.visible = o.userData.__xrWasVisible));
+        o.userData.__xrWasVisible = o.visible;
+        o.userData.__xrHide = true;
+      }
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of mats) {
+        if (!m || !(m.transmission > 0) || m.userData.__xrGlass) continue;
+        const was = { transmission: m.transmission, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite };
+        m.userData.__xrGlass = true;
+        st.undo.push(() => {
+          Object.assign(m, was);
+          delete m.userData.__xrGlass;
+          m.needsUpdate = true;
+        });
+        m.transmission = 0;
+        m.transparent = true;
+        m.opacity = Math.min(m.opacity, S.glassOpacity);
+        m.depthWrite = false;
+        m.needsUpdate = true;
+      }
+    });
+  }
+  /** Every frame: the mirrors stay hidden (the level may show them again). */
+  function keepAdapted() {
+    scene.traverse((o) => {
+      if (o.userData.__xrHide) o.visible = false;
+    });
+  }
+  function undoLevelAdapt() {
+    scene.traverse((o) => {
+      if (o.userData.__xrHide) delete o.userData.__xrHide;
+    });
+    for (let i = st.undo.length - 1; i >= 0; i--) st.undo[i]();
+    st.undo.length = 0;
+  }
+
+  /**
+   * The headset cameras see the game camera's layers too: three.js gives them only 0 and an eye's own (1 left,
+   * 2 right), and the levels light and show things on others (the desk's shadow lights, the car lights' glow…).
+   */
+  function syncLayers(camXR, mask) {
+    camXR.layers.mask = mask | 0b110;
+    const cams = camXR.cameras || [];
+    for (let i = 0; i < cams.length; i++) cams[i].layers.mask = (mask & ~0b110) | (1 << (i + 1));
   }
 
   /**
@@ -456,10 +546,15 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     }
     if (!_xrTarget || !_xrTarget.isXRRenderTarget) return; // no pose this frame: nothing to draw
     const cam = getCamera();
-    if (cam) eye.layers.mask = cam.layers.mask;
+    const mask = cam ? cam.layers.mask : 1;
+    eye.layers.mask = mask;
+    keepAdapted();
     renderer.setRenderTarget(_xrTarget);
+    renderer.clear(true, true, true); // a clean frame each time (whatever the level left autoClear at)
     renderer.xr.updateCamera(eye); // the eyes from this frame's pose (auto update is off: the frustum is fixed after)
-    fixCullingFrustum(renderer.xr.getCamera());
+    const camXR = renderer.xr.getCamera();
+    fixCullingFrustum(camXR);
+    syncLayers(camXR, mask);
     origRender(scene, eye);
   }
 
@@ -472,7 +567,9 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     eye.near = S.nearM;
     eye.far = S.farM;
     rig.scale.setScalar(st.scale);
+    adaptLevelForXr();
     renderer.xr.enabled = true;
+    if (renderer.xr.setFramebufferScaleFactor) renderer.xr.setFramebufferScaleFactor(S.framebufferScale);
     renderer.xr.cameraAutoUpdate = false; // updated in onXrFrame, then its frustum fixed
     renderer.xr.setReferenceSpaceType("local-floor");
     await renderer.xr.setSession(session);
@@ -494,6 +591,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     origRender = null;
     renderer.xr.enabled = false;
     renderer.xr.cameraAutoUpdate = true;
+    undoLevelAdapt();
     _presenting = false;
     _raf.fromXr();
     _view = XR_VIEW.ROOM;

@@ -37,12 +37,10 @@ const NEON_TO = "#ff2fb3";
 
 /** In VR (a Meta Quest only, gameXR.js): the controllers, as rows of text. */
 const XR_ROWS = [
-  ["Left stick", "Drive"],
-  ["Right / left trigger", "Forward / back"],
+  ["Either stick", "Drive that way: push where you want to go (toward the car's back: reverse)"],
   ["A", "Brake"],
   ["B", "Switch view: the room · behind the car"],
   ["Y", "Back to the game camera's place"],
-  ["Right stick", "Turn (room view)"],
 ];
 
 /** Each level: its name, what it's about, and its controls (rows: a drawing and what it does). */

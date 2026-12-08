@@ -1457,6 +1457,7 @@ let _officeSceneAnimationFrame = 0;
 
       function trackPerformanceFrame(rawDt) {
         if (!(rawDt > 0)) return;
+        if (isXrPresenting()) return; // in VR the quality stays as it is (a change there rebuilds targets: a flash)
         const fps = 1 / rawDt;
         perfFpsEma = perfFpsEma * 0.94 + fps * 0.06;
         if (perfBadgeHideTimer > 0) {
@@ -4642,6 +4643,7 @@ let _officeSceneAnimationFrame = 0;
         getCar: () => car,
         getAngle: () => carState.angle,
         getCarLength: () => 2 * halfL * storedCarScale,
+        getKeys: () => keys,
         getTableY: () => tableSurfaceY,
         getRoot: () => _officeWorldRoot,
         isActive: () => _officeSceneRendering,
