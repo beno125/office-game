@@ -91,6 +91,18 @@ export const MR_ROCKETS = {
   surgeSec: 1.1, // s it takes to spread out
   surgeTube: 0.26, // its thickness (car lengths, the torus's tube radius)
   maxGlow: 1600, // the clouds' glowing particles at once (was 1400: the shockwave's ring now)
+  // A direct hit may roll the car a little (then it drives on) …
+  flipChance: 0.5, // … this share of direct hits …
+  flipOverChance: 0.4, // … of those, over onto its roof (else it tips up and falls back on its wheels)
+  flipTipDeg: [30, 70], // the tip's height (deg)
+  flipTipSec: 0.75, // s up and back down
+  flipOverSec: 0.6, // s over onto its roof
+  flipStuckSec: [1.5, 2.5], // s on its roof (it can't drive or steer; other cars can push it)
+  flipBackSec: 0.55, // s back over onto its wheels …
+  flipBackHop: 0.25, // … with a hop this high (car lengths)
+  // Blasted off the table: it tumbles as it falls (like the hand's push off the office table)
+  tumbleRoll: [7, 10], // rad / s end over end
+  tumbleTwist: [0.8, 1.8], // rad / s round its way, either way
   // The camera's shake at every blast (was the cars' collision shake ×0.9: up to 0.03 / 0.45°)
   shakeStrength: [0.6, 1], // each blast's strength (at random in this range)
   shakePos: 0.14, // its sway at full strength (car lengths)

@@ -1208,6 +1208,16 @@ function applyImpactYawHeading(stepDt) {
   if (stepDt) carState.angle += carPhysBody.angularVelocity.y * stepDt;
   const g = sampleCarGround(); // on a surface it keeps that height and tilt (was: flat, at the table's height)
   setCarYawAndTilt(stepDt, g);
+  // a direct hit's roll (round its length), its turned box kept off the table
+  const F = _activeCarCtx.flip;
+  let flipLift = 0;
+  if (F && F.angle) {
+    const offY0 = carWorldPhysOffset(_physOffset).y;
+    car.quaternion.multiply(_flipQ.setFromAxisAngle(_axisCarRoll, F.angle));
+    const c = Math.cos(F.angle);
+    const lowest = Math.min(-carPhysHalf.y * c, F.roof * c) - carPhysHalf.x * Math.abs(Math.sin(F.angle));
+    flipLift = -lowest - carPhysHalf.y + (offY0 - carWorldPhysOffset(_physOffset).y);
+  }
   carPhysBody.quaternion.set(
     car.quaternion.x,
     car.quaternion.y,
@@ -1220,7 +1230,7 @@ function applyImpactYawHeading(stepDt) {
     carPhysBody.position.y - _physOffset.y,
     carPhysBody.position.z - _physOffset.z,
   );
-  const restY = g.meanY + carBottomOffsetY;
+  const restY = g.meanY + carBottomOffsetY + flipLift;
   if (car.position.y <= restY) {
     car.position.y = restY;
     if (carPhysBody.velocity.y < 0) carPhysBody.velocity.y = 0;
@@ -1268,12 +1278,109 @@ function beginCarFall() {
     carPhysBody.angularFactor.set(1, 1, 1);
     carPhysBody.collisionFilterMask = PHYS_GROUP_TABLE | PHYS_GROUP_FLOOR;
     carPhysBody.wakeUp();
+    _activeCarCtx.flip = null; // (its roll is in its body's turn now: the physics carries it on)
+    if (_activeCarCtx.rocketBlasted) startRocketTumble();
     return;
   }
   makeCarDynamicFromDrive();
   const vx = carPhysBody.velocity.x;
   const vz = carPhysBody.velocity.z;
   carPhysBody.angularVelocity.set(vz * 0.55, 0, -vx * 0.55);
+}
+
+/** Blasted off the table: tumbling end over end (and a little round its way) as it falls, its spin kept. */
+function startRocketTumble() {
+  const R = MR_ROCKETS;
+  const v = carPhysBody.velocity;
+  let dx = v.x;
+  let dz = v.z;
+  const h = Math.hypot(dx, dz);
+  if (h < 1e-4) {
+    dx = Math.sin(carState.angle);
+    dz = Math.cos(carState.angle);
+  } else {
+    dx /= h;
+    dz /= h;
+  }
+  const roll = THREE.MathUtils.randFloat(R.tumbleRoll[0], R.tumbleRoll[1]);
+  const twist = THREE.MathUtils.randFloat(R.tumbleTwist[0], R.tumbleTwist[1]) * (Math.random() < 0.5 ? -1 : 1);
+  // up × its way: its top tips the way it goes; plus a twist round its way
+  carPhysBody.angularVelocity.set(dz * roll + dx * twist, carPhysBody.angularVelocity.y, -dx * roll + dz * twist);
+  _activeCarCtx.rocketBlasted = false;
+}
+
+/**
+ * A direct hit's roll (MR_ROCKETS.flip*): the car tips up round its length and falls back, or goes over onto its
+ * roof, lies there (no driving, no steering; other cars can push it), then hops back over onto its wheels. Its
+ * angle is laid on its turn in the IMPACT coast (applyImpactYawHeading), its height kept off the table by the
+ * turned box (its roof: the launcher on it too).
+ */
+function startRocketFlip(away) {
+  const R = MR_ROCKETS;
+  const over = Math.random() < R.flipOverChance;
+  // the way its top tips: away from the blast (round its length; from straight ahead or behind, either way)
+  const sx = -Math.cos(carState.angle);
+  const sz = Math.sin(carState.angle);
+  const d = away.x * sx + away.z * sz;
+  const dir = Math.abs(d) > 0.2 ? Math.sign(d) : Math.random() < 0.5 ? -1 : 1;
+  // its roof's height over its middle (the launcher on it), its box's own half height under it
+  car.updateMatrixWorld(true);
+  _flipBox.setFromObject(car);
+  const roof = Math.max(carPhysHalf.y, _flipBox.max.y - carPhysBody.position.y);
+  _activeCarCtx.flip = {
+    phase: over ? "over" : "tip",
+    t: 0,
+    dir,
+    peak: THREE.MathUtils.degToRad(THREE.MathUtils.randFloat(R.flipTipDeg[0], R.flipTipDeg[1])),
+    stuck: THREE.MathUtils.randFloat(R.flipStuckSec[0], R.flipStuckSec[1]),
+    roof,
+    angle: 0,
+  };
+}
+const _flipBox = new THREE.Box3();
+const _flipQ = new THREE.Quaternion();
+/** The roll's clock (game time) and angle; false once it is over (the car on its wheels again). */
+function stepRocketFlip(dt) {
+  const F = _activeCarCtx.flip;
+  if (!F) return false;
+  const R = MR_ROCKETS;
+  F.t += dt;
+  const BOUNCE = 0.3; // s: its little rock as it lands
+  let a = 0;
+  if (F.phase === "tip") {
+    const u = F.t / R.flipTipSec;
+    if (u < 1) a = F.peak * Math.sin(Math.PI * u);
+    else {
+      const v = (F.t - R.flipTipSec) / BOUNCE;
+      if (v >= 1) F.phase = "done";
+      else a = -0.15 * F.peak * Math.sin(Math.PI * v);
+    }
+  } else if (F.phase === "over") {
+    const u = F.t / R.flipOverSec;
+    if (u < 1) a = Math.PI * (0.5 - 0.5 * Math.cos(Math.PI * u));
+    else {
+      const v = (F.t - R.flipOverSec) / BOUNCE;
+      a = Math.PI - (v < 1 ? 0.22 * Math.sin(Math.PI * v) * (1 - v) : 0);
+      if (F.t >= R.flipOverSec + F.stuck) {
+        F.phase = "back";
+        F.t = 0;
+        a = Math.PI;
+        // a hop as it rights itself
+        carPhysBody.velocity.y = Math.max(carPhysBody.velocity.y, Math.sqrt(2 * Math.abs(PHYS_GRAVITY_Y) * R.flipBackHop * mrPlayerCarLength()));
+      }
+    }
+  } else if (F.phase === "back") {
+    const u = Math.min(1, F.t / R.flipBackSec);
+    a = Math.PI + Math.PI * u * u * (3 - 2 * u);
+    if (u >= 1) F.phase = "done";
+  }
+  F.angle = F.phase === "done" ? 0 : a * F.dir;
+  if (F.phase === "done") {
+    _activeCarCtx.flip = null;
+    _activeCarCtx.blastHoldSec = 0;
+    return false;
+  }
+  return true;
 }
 
 function impactDecay(age, burst, damp, exp) {
@@ -1329,6 +1436,8 @@ function restoreDrivingFromImpact() {
   carImpactYaw0 = 0;
   carImpactSpinShare = 0.5;
   _activeCarCtx.blastHoldSec = 0;
+  _activeCarCtx.rocketBlasted = false;
+  _activeCarCtx.flip = null;
   carPhysState = CAR_PHYS.DRIVING;
 }
 
@@ -1405,7 +1514,7 @@ function applyCableTipImpulse(contact, impulseDir, linMag, yawMag, bounceY, spin
  * (the cable hit's IMPACT: dynamic, coasting, then driving again), by `share` (1: a direct hit; less with distance)
  * of MR_ROCKETS' force, hop and spin, out of control for MR_ROCKETS.carRecoverSec × share at least.
  */
-function applyRocketBlastToLoadedCar(from, share, len) {
+function applyRocketBlastToLoadedCar(from, share, len, direct = false) {
   if (!carPhysBody || _activeCarCtx.parked) return;
   if (carPhysState === CAR_PHYS.LANDED || carPhysState === CAR_PHYS.RESPAWNING) return;
   const R = MR_ROCKETS;
@@ -1415,11 +1524,13 @@ function applyRocketBlastToLoadedCar(from, share, len) {
   const lin = R.blastForce * len * share;
   const hop = Math.sqrt(2 * Math.abs(PHYS_GRAVITY_Y) * R.blastLift * len * share);
   _activeCarCtx.lastCableHitT = clock.elapsedTime; // not a car's push (no push-off replay)
+  _activeCarCtx.rocketBlasted = true; // knocked off the table by it: it tumbles as it falls
   if (carPhysState === CAR_PHYS.FALLING) {
     carPhysBody.velocity.x += _hitAway.x * lin;
     carPhysBody.velocity.z += _hitAway.z * lin;
     carPhysBody.velocity.y += hop;
     carPhysBody.wakeUp();
+    startRocketTumble();
     return;
   }
   if (carPhysState === CAR_PHYS.DRIVING) {
@@ -1443,6 +1554,7 @@ function applyRocketBlastToLoadedCar(from, share, len) {
   carPhysBody.velocity.set(_hitAway.x * lin, hop, _hitAway.z * lin);
   carPhysBody.angularVelocity.set(0, carImpactYaw0, 0);
   _activeCarCtx.blastHoldSec = Math.max(_activeCarCtx.blastHoldSec || 0, R.carRecoverSec * share);
+  if (direct && !_activeCarCtx.flip && Math.random() < R.flipChance) startRocketFlip(_hitAway);
 }
 
 const CABLE_EDGE_NAMES = ["freeCableEdge1", "freeCableEdge2", "freeCableEdge3"];
@@ -1597,6 +1709,8 @@ function respawnCarOnTable() {
   _physAcc = 0;
   stopCarHitSparks();
   _activeCarCtx.blastHoldSec = 0;
+  _activeCarCtx.rocketBlasted = false;
+  _activeCarCtx.flip = null;
   carPhysState = CAR_PHYS.DRIVING;
 }
 
@@ -1662,9 +1776,13 @@ function stepCarPhysicsPost(dt) {
     } else if (spd >= 0.16 || yaw >= 0.18 || hopping) {
       carImpactSettle = 0;
     }
-    // a rocket's blast holds the car out of control a while (blastHoldSec; 0 otherwise)
+    // a rocket's blast holds the car out of control a while (blastHoldSec; 0 otherwise), and a direct hit's roll
+    // until it is back on its wheels
+    const flipping = stepRocketFlip(dt);
     const hold = _activeCarCtx.blastHoldSec || 0;
-    if ((carImpactSettle > 0.22 && carImpactAge >= hold) || carImpactAge > Math.max(1.85, hold)) {
+    if (flipping) {
+      if (carSpawnGrace <= 0 && isCarOffTablePlate()) beginCarFall();
+    } else if ((carImpactSettle > 0.22 && carImpactAge >= hold) || carImpactAge > Math.max(1.85, hold)) {
       restoreDrivingFromImpact();
     } else if (carSpawnGrace <= 0 && isCarOffTablePlate()) {
       beginCarFall();
@@ -12616,7 +12734,7 @@ function mrRocketBlast(point, radius, directCtx) {
       closestPointOnCarObb(point, _rkA);
       const d = _rkA.distanceTo(point);
       const share = c === directCtx ? 1 : d < radius ? Math.pow(1 - d / radius, MR_ROCKETS.blastFalloff) : 0;
-      if (share > 0.02) applyRocketBlastToLoadedCar(point, share, len);
+      if (share > 0.02) applyRocketBlastToLoadedCar(point, share, len, c === directCtx);
     });
   }
   mrRocketBlastCabled(point, radius, len);
