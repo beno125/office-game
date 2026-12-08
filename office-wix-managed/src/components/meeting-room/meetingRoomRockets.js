@@ -92,7 +92,11 @@ export const MR_ROCKETS = {
   surgeTube: 0.26, // its thickness (car lengths, the torus's tube radius)
   maxGlow: 1600, // the clouds' glowing particles at once (was 1400: the shockwave's ring now)
   blastShake: 0.9, // the camera's jolt at a blast (share of the strongest)
-  blastLight: 7, // the flash light's peak intensity
+  blastLight: 7, // the flying engine's light (×0.3 of this)
+  blastFlashLight: 60, // the blast's flash light's peak intensity (was 7: it lights up the room)
+  blastFlashRange: 30, // … its reach (car lengths; was 8)
+  blastFlashSec: 0.9, // … and how long it fades (s; was 0.45)
+  blastFlashLift: 1.2, // … its height over the blast (car lengths; was 0.5): the walls and ceiling lit too
   // The rivals' launchers (their cars fire at the other cars, the player's included)
   aiFireEvery: [6, 11], // s between a rival's shots (at random in this range)
   aiFirstShot: [4, 8], // s into the round before its first
@@ -102,6 +106,10 @@ export const MR_ROCKETS = {
   aiDodgeChance: 0.75, // a rival's chance of trying to get away from a rocket coming down on it …
   aiReactSec: [0.4, 1.2], // … after this long (s) …
   aiDodgeRadius: 1.4, // … when the rocket's target is this near it (blast radii)
+  // The cinematic shot: now and then a hit is filmed in slow motion (the scene's onCinematic)
+  cineEvery: [3, 5], // one hit in this many (at random in this range) …
+  cineLeadSec: 0.3, // … caught this long (s of game time) before the rocket hits
+  cineNearCar: 0.8, // … only a hit on a car or this near one (blast radii)
   // Back in the launcher
   reloadDelaySec: 0.45, // s after its blast
   reloadSec: 0.5, // s growing back into its place
@@ -537,6 +545,9 @@ export function createMeetingRoomRockets(deps) {
     getRivals, // (ctx) → [{ ctx, x, z }]: the other cars still on the table (targets for that car's launcher)
     canFire, // (ctx) → that car can fire now (the round on, it on the table, driving)
     onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
+    canCinematic = () => false, // a slow-motion shot can start now
+    onCinematic = () => {}, // ({ point, dir, rocket }) → a rocket about to hit: the shot begins
+    onCinematicImpact = () => {}, // (point) → that rocket's blast
   } = deps;
   const S = settings;
 
@@ -919,6 +930,46 @@ export function createMeetingRoomRockets(deps) {
   }
 
   const rand = (r) => r[0] + Math.random() * (r[1] - r[0]);
+  // the cinematic shot: hits since the last one, and the hit that gets the next
+  const cine = { since: 0, every: Math.round(rand(S.cineEvery)) };
+  const _cA = new THREE.Vector3();
+  const _cB = new THREE.Vector3();
+  const _cD = new THREE.Vector3();
+  /** A flying rocket about to hit (within cineLeadSec) a car, or near one: that hit is filmed. */
+  function checkCinematic(rk, L, len) {
+    if (rk.cine || cine.since + 1 < cine.every || !canCinematic()) return;
+    const total = rk.len + (rk.loop ? rk.loop.len : 0);
+    const ahead = Math.min(total, rk.dist + Math.max(rk.speed, S.flightSpeed * len * 0.5) * S.cineLeadSec);
+    wayAt(rk, ahead, _cB, _cD);
+    _cA.copy(rk.group.position);
+    const seg = _cA.distanceTo(_cB);
+    if (seg < 1e-6) return;
+    const radius = S.hitRadius * len;
+    let hit = null;
+    const carHit = hitCars(_cA, _cB, radius, rk.t < S.armDelay ? L.ctx : null);
+    if (carHit) hit = { t: carHit.t, point: carHit.point.clone(), ctx: carHit.ctx };
+    const obs = getObstacles();
+    if (obs && obs.length) {
+      raycaster.set(_cA, _cD.copy(_cB).sub(_cA).normalize());
+      raycaster.near = 0;
+      raycaster.far = seg + radius;
+      const r = raycaster.intersectObjects(obs, false);
+      raycaster.far = Infinity;
+      if (r.length) {
+        const t = Math.min(1, r[0].distance / seg);
+        if (!hit || t < hit.t) hit = { t, point: r[0].point.clone(), ctx: null };
+      }
+    }
+    if (!hit && ahead >= total) hit = { t: 1, point: _cB.clone(), ctx: null };
+    if (!hit) return;
+    if (!hit.ctx) {
+      const near = S.cineNearCar * S.blastRadius * len;
+      const rivals = getRivals ? getRivals(null) : [];
+      if (!rivals.some((c) => Math.hypot(c.x - hit.point.x, c.z - hit.point.z) < near)) return;
+    }
+    rk.cine = true;
+    onCinematic({ point: hit.point, dir: _cB.clone().sub(_cA).normalize(), rocket: rk.group });
+  }
 
   // ---- the curve
   function bez(rk, u, out) {
@@ -1082,6 +1133,12 @@ export function createMeetingRoomRockets(deps) {
     setFlame(rk, 0, 0);
     if (rk.L.busy === rk) rk.L.busy = null;
     spawnBlast(point, len);
+    if (rk.cine) {
+      rk.cine = false;
+      cine.since = 0;
+      cine.every = Math.round(rand(S.cineEvery));
+      onCinematicImpact(point);
+    } else cine.since++;
     try {
       onBlast(point, S.blastRadius * len, directCtx);
     } catch (e) {
@@ -1305,8 +1362,8 @@ export function createMeetingRoomRockets(deps) {
     fl.sprite.position.set(p.x, gy + len * 0.3, p.z);
     fl.sprite.visible = true;
     lightFlash.t = 0;
-    lightFlash.pos.set(p.x, gy + len * 0.5, p.z);
-    lightFlash.range = len * 8;
+    lightFlash.pos.set(p.x, gy + len * S.blastFlashLift, p.z);
+    lightFlash.range = len * S.blastFlashRange;
   }
   const lightFlash = { t: -1, pos: new THREE.Vector3(), range: 1 };
 
@@ -1520,6 +1577,7 @@ export function createMeetingRoomRockets(deps) {
         rk.group.updateMatrixWorld(true);
         setFlame(rk, 1, time);
         lightOn = 1;
+        checkCinematic(rk, L, len);
         // hits along this frame's way
         const segLen = rk.group.position.distanceTo(rk.prev);
         let hit = null;
@@ -1615,10 +1673,10 @@ export function createMeetingRoomRockets(deps) {
     let range = len * 4;
     if (lightFlash.t >= 0) {
       lightFlash.t += dt;
-      const k = lightFlash.t / 0.45;
+      const k = lightFlash.t / S.blastFlashSec;
       if (k >= 1) lightFlash.t = -1;
       else {
-        const fl = S.blastLight * (1 - k) * (1 - k);
+        const fl = S.blastFlashLight * (1 - k) * (1 - k);
         if (fl > li) {
           li = fl;
           range = lightFlash.range;

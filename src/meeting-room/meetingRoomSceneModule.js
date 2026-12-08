@@ -11638,7 +11638,7 @@ function updateArenaReplay(dt) {
   _recordArenaPoses(dt);
   if (_arenaGame.live) _detectPushOffFalls();
   const r = _replay;
-  if (!r.active && r.pending && clock.elapsedTime >= r.pending.t1 + 0.05) {
+  if (!r.active && r.pending && clock.elapsedTime >= r.pending.t1 + 0.05 && !_mrCine.on) {
     const p = r.pending;
     r.pending = null;
     _startReplay(p);
@@ -12572,6 +12572,217 @@ function mrRocketBlast(point, radius, directCtx) {
   }
   noteCameraImpact(SHAKE_FULL_IMPACT * MR_ROCKETS.blastShake);
 }
+// ---------------------------------------------------------------------------
+// The rocket hit's cinematic shot: now and then (MR_ROCKETS.cineEvery) a hit is
+// filmed in slow motion. The game slows down as the rocket comes in, a camera
+// low by the impact (from the side, a slow orbit and push in, a long lens,
+// letterboxed) watches it hit and the cloud rise, then the game speeds back up
+// and the camera eases back to the player's view. Real time (s) unless noted.
+// ---------------------------------------------------------------------------
+const MR_HIT_CINE = {
+  minGapSec: 12, // at least this long between two shots
+  slowScale: 0.16, // the game's speed in the shot (share of real time)
+  rampInSec: 0.25, // s to slow down
+  approachMaxSec: 2.6, // the rocket's way in at most this long (then the shot goes on as if it hit)
+  holdSec: 1.9, // the blast in slow motion this long …
+  rampOutSec: 0.85, // … then back to full speed over this long
+  blendInSec: 0.35, // the camera into the shot …
+  blendOutSec: 0.9, // … and back out
+  dist: 3.3, // the camera's distance from the impact (car lengths) …
+  pushIn: 0.22, // … closing in by this share over the shot
+  height: 0.65, // its height over the table (car lengths): a little over the cars
+  behind: 0.35, // a little back along the rocket's way (share of the distance): it comes in across the frame
+  orbitDeg: 32, // the slow turn round the impact over the shot
+  fov: 30, // a long lens
+  roll: 0.05, // a slight dutch tilt (rad)
+  lookLift: 0.55, // after the hit the aim rises with the cloud (car lengths)
+  letterbox: 0.1, // bars' height (share of the screen)
+  edgeMargin: 0.4, // the camera kept this far inside the table's edge (car lengths)
+};
+const _mrCine = {
+  on: false,
+  phase: "", // approach → hold → out
+  t: 0, // s in this phase
+  total: 0, // s since the shot began
+  scale: 1,
+  w: 0, // the camera's blend into the shot
+  lastEnd: -1e9,
+  point: new THREE.Vector3(),
+  side: new THREE.Vector3(),
+  rocket: null,
+  look: new THREE.Vector3(),
+  barsK: 0,
+  bars: null,
+  savedPos: new THREE.Vector3(),
+  savedQuat: new THREE.Quaternion(),
+  savedFov: 50,
+  overriding: false,
+};
+const _cineObj = new THREE.PerspectiveCamera(); // a camera's lookAt (it looks down its -z)
+const _cineV = new THREE.Vector3();
+const _cineV2 = new THREE.Vector3();
+function mrCineCanStart() {
+  return (
+    _meetingRoomSceneRendering &&
+    (!_mrIntro.enabled || _mrIntro.state === "done") &&
+    _arenaGame.live &&
+    !_replay.active &&
+    !_mrCine.on &&
+    clock.elapsedTime - _mrCine.lastEnd >= MR_HIT_CINE.minGapSec
+  );
+}
+function mrCineStart({ point, dir, rocket }) {
+  const C = _mrCine;
+  C.on = true;
+  C.phase = "approach";
+  C.t = 0;
+  C.total = 0;
+  C.point.copy(point);
+  C.point.y = Math.max(C.point.y, tableSurfaceY);
+  C.rocket = rocket;
+  // the camera at the rocket's side (the side the player's view is on), a little back along its way
+  const dh = _cineV.set(dir.x, 0, dir.z);
+  if (dh.lengthSq() < 1e-6) dh.set(1, 0, 0);
+  dh.normalize();
+  const side = C.side.set(-dh.z, 0, dh.x);
+  // the side toward the table's middle (room for the camera over the table)
+  if (_cineV2.set(tablePlateCenter.x - C.point.x, 0, tablePlateCenter.z - C.point.z).dot(side) < 0) side.negate();
+  side.addScaledVector(dh, -MR_HIT_CINE.behind).normalize();
+  C.look.copy(rocket ? rocket.position : point).lerp(C.point, 0.5);
+}
+function mrCineImpact(point) {
+  const C = _mrCine;
+  if (!C.on || C.phase !== "approach") return;
+  C.point.copy(point);
+  C.point.y = Math.max(C.point.y, tableSurfaceY);
+  C.phase = "hold";
+  C.t = 0;
+  C.rocket = null;
+}
+/** The game's time scale this frame (1: real time), the shot's clock run on real time `dt`. */
+function updateMrCine(dt) {
+  const C = _mrCine;
+  const V = MR_HIT_CINE;
+  if (C.on && (_replay.active || !_arenaGame.live)) {
+    // the round over (or a replay up): the shot ends at once
+    C.on = false;
+    C.lastEnd = clock.elapsedTime;
+  }
+  if (C.on) {
+    C.t += dt;
+    C.total += dt;
+    if (C.phase === "approach") {
+      const k = Math.min(1, C.t / V.rampInSec);
+      C.scale = 1 + (V.slowScale - 1) * k * k * (3 - 2 * k);
+      if (C.t >= V.approachMaxSec) mrCineImpact(C.point);
+    } else if (C.phase === "hold") {
+      C.scale = V.slowScale;
+      if (C.t >= V.holdSec) {
+        C.phase = "out";
+        C.t = 0;
+      }
+    } else {
+      const k = Math.min(1, C.t / V.rampOutSec);
+      C.scale = V.slowScale + (1 - V.slowScale) * k * k * (3 - 2 * k);
+      if (k >= 1) {
+        C.on = false;
+        C.lastEnd = clock.elapsedTime;
+      }
+    }
+  }
+  if (!C.on) C.scale = 1;
+  // the camera's blend: in while the shot is on (until it speeds back up), out after
+  const into = C.on && C.phase !== "out";
+  C.w = into ? Math.min(1, C.w + dt / V.blendInSec) : Math.max(0, C.w - dt / V.blendOutSec);
+  _mrCineLetterbox(dt, into);
+  return C.scale;
+}
+function _mrCineLetterbox(dt, into) {
+  const C = _mrCine;
+  const mount = canvas.parentElement;
+  if (!C.bars) {
+    if (!into || !mount) return;
+    const bar = (top) => {
+      const el = document.createElement("div");
+      Object.assign(el.style, {
+        position: "absolute",
+        left: "0",
+        right: "0",
+        [top ? "top" : "bottom"]: "0",
+        height: `${MR_HIT_CINE.letterbox * 100}%`,
+        background: "#000",
+        zIndex: "4",
+        pointerEvents: "none",
+        transform: `translateY(${top ? -100 : 100}%)`,
+        willChange: "transform",
+      });
+      mount.appendChild(el);
+      return el;
+    };
+    C.bars = [bar(true), bar(false)];
+  }
+  const k0 = C.barsK;
+  C.barsK = into ? Math.min(1, k0 + dt / 0.3) : Math.max(0, k0 - dt / 0.6);
+  const e = C.barsK * C.barsK * (3 - 2 * C.barsK);
+  C.bars[0].style.transform = `translateY(${-100 * (1 - e)}%)`;
+  C.bars[1].style.transform = `translateY(${100 * (1 - e)}%)`;
+  if (C.barsK === 0 && !into) {
+    for (const el of C.bars) el.remove();
+    C.bars = null;
+  }
+}
+/** The shot's camera for this frame's render (blended from the player's view); restored after it. */
+function applyMrCineCamera(dt) {
+  const C = _mrCine;
+  if (C.w <= 0) return false;
+  const V = MR_HIT_CINE;
+  const len = mrPlayerCarLength();
+  const span = V.approachMaxSec * 0.5 + V.holdSec + V.rampOutSec;
+  const q = Math.min(1, C.total / span);
+  const qe = q * q * (3 - 2 * q);
+  // round the impact: a slow orbit, closing in
+  const d = V.dist * len * (1 - V.pushIn * qe);
+  const off = _cineV.copy(C.side).applyAxisAngle(_cineObj.up.set(0, 1, 0), THREE.MathUtils.degToRad(V.orbitDeg) * (qe - 0.5));
+  _cineObj.position.copy(C.point).addScaledVector(off, d);
+  _cineObj.position.y = tableSurfaceY + V.height * len;
+  // kept over the table (not among the chairs past its edge)
+  const m = V.edgeMargin * len;
+  _cineObj.position.x = THREE.MathUtils.clamp(_cineObj.position.x, tablePlateCenter.x - tablePlateHalfX + m, tablePlateCenter.x + tablePlateHalfX - m);
+  _cineObj.position.z = THREE.MathUtils.clamp(_cineObj.position.z, tablePlateCenter.z - tablePlateHalfZ + m, tablePlateCenter.z + tablePlateHalfZ - m);
+  // the aim: between the rocket and the impact as it comes in, then up with the cloud
+  if (C.rocket && C.phase === "approach") _cineV2.copy(C.rocket.position).lerp(C.point, 0.55);
+  else {
+    const rise = C.phase === "approach" ? 0 : Math.min(1, (C.phase === "hold" ? C.t : V.holdSec) / V.holdSec);
+    _cineV2.copy(C.point);
+    _cineV2.y += V.lookLift * len * (1 - Math.pow(1 - rise, 2));
+  }
+  C.look.lerp(_cineV2, Math.min(1, dt * 7));
+  _cineObj.up.set(0, 1, 0);
+  _cineObj.lookAt(C.look);
+  _cineObj.rotateZ(V.roll);
+  // blended with the player's view
+  const w = C.w * C.w * (3 - 2 * C.w);
+  C.savedPos.copy(camera.position);
+  C.savedQuat.copy(camera.quaternion);
+  C.savedFov = camera.fov;
+  camera.position.lerp(_cineObj.position, w);
+  camera.quaternion.slerp(_cineObj.quaternion, w);
+  camera.fov = C.savedFov + (V.fov - C.savedFov) * w;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  C.overriding = true;
+  return true;
+}
+function restoreMrCineCamera() {
+  const C = _mrCine;
+  if (!C.overriding) return;
+  camera.position.copy(C.savedPos);
+  camera.quaternion.copy(C.savedQuat);
+  camera.fov = C.savedFov;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  C.overriding = false;
+}
 const _mrRockets = createMeetingRoomRockets({
   THREE,
   scene,
@@ -12594,6 +12805,10 @@ const _mrRockets = createMeetingRoomRockets({
   getObstacles: mrRocketObstacles,
   hitCars: mrRocketHitCars,
   onBlast: mrRocketBlast,
+  // now and then a hit filmed in slow motion
+  canCinematic: mrCineCanStart,
+  onCinematic: mrCineStart,
+  onCinematicImpact: mrCineImpact,
   // a rival's launcher: the other cars on the table, and whether it can fire now (the round on, it driving on the table)
   getRivals: (ctx) => {
     _syncActiveCarCtx();
@@ -12729,10 +12944,12 @@ function animate() {
     }
     applyLightBlend(lightBlend);
   }
+  // a rocket hit's slow-motion shot: the game on its slowed time (sdt), the camera and the screens on real time
+  const sdt = dt * updateMrCine(dt);
   const carDt = 1 / 60;
-  let carTimeLeft = dt;
-  updateArenaGame(dt);
-  if (_arenaGame.live) updateArenaAi(dt);
+  let carTimeLeft = sdt;
+  updateArenaGame(sdt);
+  if (_arenaGame.live) updateArenaAi(sdt);
   for (let s = 0; s < 3 && carTimeLeft > 0; s++) {
     const step = Math.min(carDt, carTimeLeft);
     for (let i = 0; i < arenaCars.length; i++) {
@@ -12742,19 +12959,19 @@ function animate() {
     resolveArenaCarCollisions(step);
     carTimeLeft -= step;
   }
-  stepCarPhysics(dt);
+  stepCarPhysics(sdt);
   resolveArenaCarCollisions();
   updateMeetingRoomCarSound(dt);
-  updateArenaRound(dt);
+  updateArenaRound(sdt);
   syncCarCamera();
   updateCameraDirector(dt);
   updateArenaCarLights();
   updateCarShadowLight();
-  updateArenaCable(dt);
-  updateArenaCarEffects(dt);
-  updateMeetingRoomAirPlane(dt);
-  updateAirPlaneTrail(dt);
-  updateCabledObjects(dt);
+  updateArenaCable(sdt);
+  updateArenaCarEffects(sdt);
+  updateMeetingRoomAirPlane(sdt);
+  updateAirPlaneTrail(sdt);
+  updateCabledObjects(sdt);
   if (_fireSensorLightMat) {
     const pulse =
       0.16 + 0.84 * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 1.65));
@@ -12771,11 +12988,13 @@ function animate() {
   }
   meetingRoomCameraDrag.update(dt);
   if (!_carFollowCam) meetingRoomCameraDrag.apply(camera, controls.target);
-  _mrRockets.update(dt); // the rocket launcher (its marker on the view as seen: after the drag, before the shake)
+  _mrRockets.update(sdt); // the rocket launcher (its marker on the view as seen: after the drag, before the shake)
   applyCameraShake(dt);
   const introCam = applyMeetingRoomIntroCamera(dt);
+  const cineCam = !introCam && applyMrCineCamera(dt);
   renderer.render(scene, camera);
   if (introCam) _mrIntro.restoreCamera();
+  if (cineCam) restoreMrCineCamera();
   clearCameraShake();
   meetingRoomCameraDrag.restore(camera);
   if (MR_PERF) _perfEndFrame(dt);
