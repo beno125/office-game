@@ -10669,7 +10669,7 @@ const MR_INTRO_CABLE = {
 const MR_INTRO_CABLE_SPARKS = {
   max: 72,
   color: 0xcfeaff, // cold, bright white-blue
-  size: 0.012, // world units
+  size: 0.018, // world units (was 0.012: a bare square point; now a round glow, its bright core about the old size)
   rate: 34, // per second at full crackle
   strikeBurst: 22, // extra on the strike
   speedMin: 0.18,
@@ -11075,6 +11075,26 @@ function _mrIntroCableRelease(now) {
   if (now) _mrIntroCableFxDispose();
 }
 
+/** A spark's dot: a hot white core in a soft round glow (additive: its dark edge adds nothing). */
+let _mrSparkDotTex = null;
+function _mrSparkDotTexture() {
+  if (_mrSparkDotTex) return _mrSparkDotTex;
+  const n = 64;
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  const g = c.getContext("2d");
+  const r = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  r.addColorStop(0, "rgba(255,255,255,1)");
+  r.addColorStop(0.18, "rgba(255,255,255,0.95)");
+  r.addColorStop(0.4, "rgba(160,200,255,0.35)");
+  r.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = r;
+  g.fillRect(0, 0, n, n);
+  _mrSparkDotTex = new THREE.CanvasTexture(c);
+  _mrSparkDotTex.colorSpace = THREE.SRGBColorSpace;
+  return _mrSparkDotTex;
+}
+
 /** The spark particles' pool (all dark until the cable shot), in the scene. */
 function _mrIntroCableFxCreate() {
   if (_mrCableFx) return;
@@ -11084,6 +11104,7 @@ function _mrIntroCableFxCreate() {
   geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(S.max * 3), 3).setUsage(THREE.DynamicDrawUsage));
   const mat = new THREE.PointsMaterial({
     size: S.size,
+    map: _mrSparkDotTexture(), // a round glow (a bare point is a square, plain to see close up)
     vertexColors: true,
     transparent: true,
     depthWrite: false,
