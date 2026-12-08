@@ -34,7 +34,6 @@ import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
-import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "./meetingRoomRockets.js";
 
 /**
@@ -1443,7 +1442,6 @@ function applyRocketBlastToLoadedCar(from, share, len) {
   carPhysBody.velocity.set(_hitAway.x * lin, hop, _hitAway.z * lin);
   carPhysBody.angularVelocity.set(0, carImpactYaw0, 0);
   _activeCarCtx.blastHoldSec = Math.max(_activeCarCtx.blastHoldSec || 0, R.carRecoverSec * share);
-  triggerCarHitSparks();
 }
 
 const CABLE_EDGE_NAMES = ["freeCableEdge1", "freeCableEdge2", "freeCableEdge3"];
@@ -3076,9 +3074,8 @@ function buildArenaCar(carScene, opts = {}) {
           }
         }
       }
-      // The rocket launcher: the player's car's only (the rivals' taken off), set up before the car is measured.
-      if (isPlayer) _mrRockets.attachLauncher(carScene);
-      else stripCarRocketLauncher(carScene);
+      // The rocket launcher, every car its own (the player aims it, the rivals' AI theirs): set up before the car is measured.
+      _mrRockets.attachLauncher(carScene, _activeCarCtx, isPlayer);
       car.add(carScene);
       car.visible = true;
       setupExhaustEffects(carScene);
@@ -9407,6 +9404,31 @@ function _arenaAiThink(self, dt) {
     tz = b.wanderZ;
     if (Math.hypot(tx - px, tz - pz) < carLen * 1.2) b.modeT = 0;
   }
+  // A rocket coming down near it (meetingRoomRockets.js threatFor): get away from where it will land, on the
+  // side the car is already heading if that takes it away, else across its way.
+  const threat = _mrRockets.threatFor(self, px, pz);
+  const dodging = !!threat;
+  if (threat) {
+    let ax = px - threat.x;
+    let az = pz - threat.z;
+    const al = Math.hypot(ax, az);
+    if (al < carLen * 0.3) {
+      ax = fz;
+      az = -fx;
+    } else {
+      ax /= al;
+      az /= al;
+    }
+    if (fx * ax + fz * az < -0.3) {
+      // facing it: swerve to the side (the one nearer away) rather than turning round
+      const side = fz * ax - fx * az >= 0 ? 1 : -1;
+      ax = fz * side * 0.8 + ax * 0.2;
+      az = -fx * side * 0.8 + az * 0.2;
+    }
+    tx = px + ax * carLen * 5;
+    tz = pz + az * carLen * 5;
+    charge = false;
+  }
   tx = THREE.MathUtils.clamp(tx, cx - hxT * 0.92, cx + hxT * 0.92);
   tz = THREE.MathUtils.clamp(tz, cz - hzT * 0.92, cz + hzT * 0.92);
 
@@ -9435,7 +9457,7 @@ function _arenaAiThink(self, dt) {
     if (spd > carState.maxSpeed * 0.5) k.brake = true;
   }
 
-  if (b.mode === "feint" && !danger) {
+  if (b.mode === "feint" && !danger && !dodging) {
     if (b.feintDir < 0) k.left = true;
     else k.right = true;
     k.forward = true;
@@ -9462,7 +9484,7 @@ function _arenaAiThink(self, dt) {
     b.reverseSteer = Math.random() < 0.5 ? -1 : 1;
     b.stuckT = 0;
   }
-  if (!charge && !danger && b.brakeT <= 0 && Math.random() < dt * 0.15) {
+  if (!charge && !danger && !dodging && b.brakeT <= 0 && Math.random() < dt * 0.15) {
     b.brakeT = 0.12 + Math.random() * 0.2;
   }
   if (b.brakeT > 0) {
@@ -12501,12 +12523,12 @@ function mrRocketObstacles() {
 const _rkA = new THREE.Vector3();
 const _rkB = new THREE.Vector3();
 const _rkQ = new THREE.Quaternion();
-/** The nearest car a rocket crosses on a → b (its box, thickened by `radius`): { t (0..1 along it), point, ctx }. */
-function mrRocketHitCars(a, b, radius, ignorePlayer) {
+/** The nearest car a rocket crosses on a → b (its box, thickened by `radius`; not `ignoreCtx`): { t (0..1 along it), point, ctx }. */
+function mrRocketHitCars(a, b, radius, ignoreCtx) {
   let best = null;
   for (let i = 0; i < arenaCars.length; i++) {
     const c = arenaCars[i];
-    if (!c.ready || c.parked || (ignorePlayer && c === _playerCarCtx)) continue;
+    if (!c.ready || c.parked || c === ignoreCtx) continue;
     const t = withCar(c, () => {
       if (!carPhysBody) return null;
       _rkQ.set(carPhysBody.quaternion.x, carPhysBody.quaternion.y, carPhysBody.quaternion.z, carPhysBody.quaternion.w).invert();
@@ -12572,6 +12594,30 @@ const _mrRockets = createMeetingRoomRockets({
   getObstacles: mrRocketObstacles,
   hitCars: mrRocketHitCars,
   onBlast: mrRocketBlast,
+  // a rival's launcher: the other cars on the table, and whether it can fire now (the round on, it driving on the table)
+  getRivals: (ctx) => {
+    _syncActiveCarCtx();
+    const out = [];
+    for (let i = 0; i < arenaCars.length; i++) {
+      const c = arenaCars[i];
+      if (c === ctx || c.out || !_arenaCarOnTable(c)) continue;
+      out.push({ ctx: c, x: c.car.position.x, z: c.car.position.z });
+    }
+    return out;
+  },
+  canFire: (ctx) => {
+    _syncActiveCarCtx();
+    return (
+      _meetingRoomSceneRendering &&
+      (!_mrIntro.enabled || _mrIntro.state === "done") &&
+      _arenaGame.live &&
+      !_replay.active &&
+      ctx.ready &&
+      !ctx.out &&
+      !ctx.parked &&
+      ctx.carPhysState === CAR_PHYS.DRIVING
+    );
+  },
 });
 
 /**

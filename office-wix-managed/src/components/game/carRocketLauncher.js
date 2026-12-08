@@ -1,7 +1,7 @@
 /**
  * The rocket launcher on the car model (car-game20.glb, from car-game-20.gltf): a base, its screws and an axis
  * fixed to the car, and a turning top carrying three rockets (body, wings, nozzle each). It belongs to the meeting
- * room only (meetingRoomRockets.js); every other scene (and the meeting room's rival cars) takes it off the model
+ * room only (meetingRoomRockets.js: every car there, the rivals too); every other scene takes it off the model
  * with stripCarRocketLauncher() as soon as the model is in, before anything measures, lights or clones the car.
  * (The names are the model's own, "rockectBody" included.)
  */

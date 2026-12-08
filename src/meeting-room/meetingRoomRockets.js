@@ -1,6 +1,10 @@
 /**
- * The meeting room's rocket launcher, on the player's car (the launcher parts of car-game20.glb, by name in
- * game/carRocketLauncher.js; only here: every other scene takes them off the model).
+ * The meeting room's rocket launchers, one on every car (the launcher parts of car-game20.glb, by name in
+ * game/carRocketLauncher.js; only here: every other scene takes them off the model). The player's is aimed with
+ * the mouse (below); each rival's by its own gunner (updateAiLauncher: a car on the table, now and then), and the
+ * rival drivers try to get away from rockets
+ * coming down near them (threatFor, used by the scene's AI). A rocket loops on its way now and then (loop*).
+ * The rivals' aim isn't shown (only the player's own marker).
  *
  *  - Right-click shows the target marker (again: hides it). It follows the mouse on the table's driving surface
  *    only (the tablePlate's top, inside the area the cars drive on), flat on it; while it is on, the launcher's top
@@ -9,7 +13,8 @@
  *    hit. It rises out of the launcher, its engine lights (flame and glow at its rocketFireOut), then it flies a
  *    curve to the target, nose along its way, laying a smoke trail that fades; anything in its way (a car, an
  *    object, the table) and it blows up there.
- *  - The blast: a colourful mushroom cloud (rising column, rolling cap, a shockwave ring at its base), gone in a
+ *  - The blast: a glowing blue-violet mushroom cloud of puffs big, middling and very small (rising column, rolling
+ *    cap, a shockwave ring at its base), gone in a
  *    few seconds; cars are pushed away from it through the scene's physics (a direct hit hard, a near miss by its
  *    distance, none beyond the blast's radius): onBlast() in the scene does that.
  *  - After its blast a rocket grows back into its place in the launcher (what happens once all three are fired is
@@ -35,13 +40,18 @@ export const MR_ROCKETS = {
   riseTime: 0.34, // s
   igniteTime: 0.24, // s with the engine lit, still hovering, before it flies
   // Flight
-  flightSpeed: 6.5, // top speed (car lengths / s)
+  flightSpeed: 3.2, // top speed (car lengths / s): slow enough for the target to try to get away
   launchSpeedShare: 0.25, // its speed as it leaves (share of the top speed) …
   accelTime: 0.45, // … reaching the top speed in this time (s)
   arcShare: 0.24, // the curve's height: this share of the distance to the target …
   arcMin: 0.55, // … at least (car lengths) …
   arcMax: 2.4, // … at most
-  maxFlightSec: 6, // s: blows up wherever it is after this long
+  maxFlightSec: 12, // s: blows up wherever it is after this long
+  loopChance: 0.7, // a rocket's chance of a loop on its way (like in the films) …
+  loopRadius: 0.75, // … this big (car lengths; ±20% at random), …
+  loopAt: [0.25, 0.55], // … somewhere in this share of its way, …
+  loopTiltDeg: 75, // … its plane turned at random up to this far from upright (sideways loops too)
+  loopMinPath: 4, // only on a way at least this long (car lengths)
   hitRadius: 0.05, // the rocket's thickness for hits (car lengths)
   armDelay: 0.3, // s of flight before it can hit its own car
   spin: 5, // rad / s about its own axis in flight
@@ -63,22 +73,37 @@ export const MR_ROCKETS = {
   markerLift: 0.004, // over the table (world units: just off it)
   // Blast
   blastRadius: 2.2, // cars nearer than this are pushed (car lengths) …
-  blastForce: 7, // … a direct hit at this speed (car lengths / s), …
+  blastForce: 4, // … a direct hit at this speed (car lengths / s), …
   blastFalloff: 1.5, // … a near miss by (1 - distance / radius) ^ falloff of it
-  blastLift: 0.28, // a direct hit's hop (car lengths high; near misses less)
-  blastSpin: 4.5, // a direct hit's spin (rad / s; near misses less)
+  blastLift: 0.16, // a direct hit's hop (car lengths high; near misses less)
+  blastSpin: 3, // a direct hit's spin (rad / s; near misses less)
   carRecoverSec: 1.1, // s a directly hit car is out of control (near misses less); then it drives on
   blastDurationSec: 3.4, // the cloud's life (s)
   blastHeight: 2.1, // the mushroom's rise (car lengths)
   blastCapRadius: 0.75, // its cap's width (car lengths, the ring's own radius)
-  blastColors: [0xff2d75, 0xff8a00, 0xffd60a, 0x9b5cff, 0x22d3ee], // the cloud's colours (picked at random)
+  blastColors: [0x2f6bff, 0x4a5cff, 0x6e4dff, 0x9a4dff, 0x3fb4ff], // the cloud's colours (picked at random): glowing blue-violet
+  blastSmallShare: 0.4, // the cloud's puffs: this share very small, …
+  blastMidShare: 0.3, // … this share middling, the rest big
+  blastShrinkFrom: 0.45, // the cloud swells, then from this share of a puff's life shrinks as it fades …
+  blastShrinkTo: 0.2, // … to this share of its size at its end
+  blastContract: 0.35, // the mushroom's cap and column draw in by this share as the cloud dies away
+  maxGlow: 1400, // the clouds' glowing particles at once
   blastShake: 0.9, // the camera's jolt at a blast (share of the strongest)
   blastLight: 7, // the flash light's peak intensity
+  // The rivals' launchers (their cars fire at the other cars, the player's included)
+  aiFireEvery: [6, 11], // s between a rival's shots (at random in this range)
+  aiFirstShot: [4, 8], // s into the round before its first
+  aiRange: [2.5, 14], // it fires at cars this far away (car lengths)
+  aiAimDeg: 10, // … once its launcher points within this of the target
+  aiSpread: 0.35, // its aim's scatter round the target car (car lengths)
+  aiDodgeChance: 0.75, // a rival's chance of trying to get away from a rocket coming down on it …
+  aiReactSec: [0.4, 1.2], // … after this long (s) …
+  aiDodgeRadius: 1.4, // … when the rocket's target is this near it (blast radii)
   // Back in the launcher
   reloadDelaySec: 0.45, // s after its blast
   reloadSec: 0.5, // s growing back into its place
   // Caps
-  maxSmoke: 1100, // smoke particles at once (trail + clouds)
+  maxSmoke: 1100, // smoke particles at once (the trails, the launch puffs)
   maxFire: 360, // fire / spark particles at once
 };
 
@@ -239,6 +264,8 @@ function makeReticleTextures(THREE) {
 }
 
 /** A pool of camera-facing particles (one draw), each simulated on the CPU; swap-removed, so the live ones are packed. */
+const PUFF_FLOOR_RADIUS = 0.38; // the share of a puff's size (its sprite's visible radius) kept above its floor
+
 function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
   const pos = new Float32Array(max * 3);
   const col = new Float32Array(max * 3);
@@ -284,9 +311,12 @@ function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
   const pa = new Float32Array(max);
   const pb = new Float32Array(max);
   const pc = new Float32Array(max);
+  const shrK = new Float32Array(max); // from this share of its life the puff shrinks …
+  const shrTo = new Float32Array(max).fill(1); // … to this share of its size (1: never)
+  const flo = new Float32Array(max).fill(NaN); // a floor the puff's sprite stays above (NaN: none)
   const owner = new Array(max).fill(null);
   let n = 0;
-  const F1 = [alp, siz, rot, age, life, s0, s1, a0, rs, drag, buoy, hotK, fadePow, mode, pa, pb, pc];
+  const F1 = [alp, siz, rot, age, life, s0, s1, a0, rs, drag, buoy, hotK, fadePow, mode, pa, pb, pc, flo, shrK, shrTo];
   const F3 = [pos, col, vel, hot, base];
   function kill(i) {
     const j = --n;
@@ -335,6 +365,9 @@ function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
     pa[i] = o.a || 0;
     pb[i] = o.b || 0;
     pc[i] = o.c || 0;
+    flo[i] = o.floor == null ? NaN : o.floor;
+    shrK[i] = o.shrinkFrom == null ? 1 : o.shrinkFrom;
+    shrTo[i] = o.shrinkTo == null ? 1 : o.shrinkTo;
     owner[i] = o.owner || null;
     alp[i] = 0;
     siz[i] = s0[i];
@@ -360,9 +393,11 @@ function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
         const B = O;
         const t = B.age;
         const H = B.height * (1 - Math.exp(-t / 0.6));
+        const qd = Math.min(1, Math.max(0, (t / B.life - B.shrinkFrom) / (1 - B.shrinkFrom)));
+        const draw = 1 - B.contract * qd * qd * (3 - 2 * qd); // as it dies away the cloud draws in
         if (m === MODE_CAP) {
-          const R = B.capR * (0.3 + 0.7 * (1 - Math.exp(-t / 0.55)));
-          const r = B.capr * (0.45 + 0.55 * (1 - Math.exp(-t / 0.5)));
+          const R = B.capR * (0.3 + 0.7 * (1 - Math.exp(-t / 0.55))) * draw;
+          const r = B.capr * (0.45 + 0.55 * (1 - Math.exp(-t / 0.5))) * draw;
           const th = pa[i] + t * 0.18;
           const ph = pb[i] - t * 2.1; // the cap rolls: up in the middle, out over the top, down its outside
           const rr = R + r * Math.cos(ph) * pc[i];
@@ -372,7 +407,7 @@ function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
         } else {
           const sUp = Math.min(1, pa[i] + t * 0.28);
           const th = pb[i] + t * 0.9;
-          const rr = B.stemR * (0.55 + 0.45 * sUp) * pc[i];
+          const rr = B.stemR * (0.55 + 0.45 * sUp) * pc[i] * draw;
           pos[i3] = B.x + Math.cos(th) * rr;
           pos[i3 + 1] = B.y + H * sUp * 0.92;
           pos[i3 + 2] = B.z + Math.sin(th) * rr;
@@ -405,6 +440,12 @@ function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
       alp[i] = a0[i] * fin * Math.pow(1 - k, fadePow[i]) * cut;
       const g = 1 - (1 - k) * (1 - k);
       siz[i] = s0[i] + (s1[i] - s0[i]) * g;
+      if (k > shrK[i]) {
+        const q = (k - shrK[i]) / Math.max(1e-6, 1 - shrK[i]);
+        siz[i] *= 1 + (shrTo[i] - 1) * q * q * (3 - 2 * q);
+      }
+      // kept above its floor (the table): the sprite's visible radius stays out of it
+      if (flo[i] === flo[i]) pos[i3 + 1] = Math.max(pos[i3 + 1], flo[i] + siz[i] * PUFF_FLOOR_RADIUS);
       rot[i] += rs[i] * dt;
       i++;
     }
@@ -476,7 +517,9 @@ export function createMeetingRoomRockets(deps) {
     getCarLength, // the player's car's length (world units)
     getTable, // { mesh, y, cx, cz, hx, hz }: the table's driving surface
     getObstacles, // meshes a rocket can hit
-    hitCars, // (a, b, radius, ignorePlayer) → { t, point, ctx } | null: the nearest car on the segment a → b
+    hitCars, // (a, b, radius, ignoreCtx) → { t, point, ctx } | null: the nearest car on the segment a → b
+    getRivals, // (ctx) → [{ ctx, x, z }]: the other cars still on the table (targets for that car's launcher)
+    canFire, // (ctx) → that car can fire now (the round on, it on the table, driving)
     onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
   } = deps;
   const S = settings;
@@ -487,8 +530,11 @@ export function createMeetingRoomRockets(deps) {
   const reticleTex = makeReticleTextures(THREE);
   const smoke = createParticlePool(THREE, { max: S.maxSmoke, additive: false, map: puffTex, renderOrder: 8, name: "rocketSmoke" });
   const fire = createParticlePool(THREE, { max: S.maxFire, additive: true, map: glowTex, renderOrder: 9, name: "rocketFire" });
+  // the blasts' clouds: glowing (additive) puffs
+  const glow = createParticlePool(THREE, { max: S.maxGlow, additive: true, map: puffTex, renderOrder: 8.5, name: "rocketBlastGlow" });
   scene.add(smoke.points);
   scene.add(fire.points);
+  scene.add(glow.points);
   // One light for the flying rocket's engine and the blasts' flash (made once, so no material ever recompiles for it).
   const fxLight = new THREE.PointLight(0xff8a3a, 0, 1, 2);
   fxLight.name = "rocketFxLight";
@@ -500,6 +546,8 @@ export function createMeetingRoomRockets(deps) {
   const cTrail = new THREE.Color(S.trailColor);
   const cSpark = new THREE.Color(1, 0.85, 0.45);
   const cWhite = new THREE.Color(1, 1, 1);
+  const cHotCloud = new THREE.Color(0.85, 0.9, 1); // the cloud's first flash: blue-white
+  const cFireViolet = new THREE.Color(0.55, 0.32, 1);
 
   // Shockwave rings and flashes (a few, reused).
   const ringGeo = new THREE.PlaneGeometry(1, 1);
@@ -525,7 +573,7 @@ export function createMeetingRoomRockets(deps) {
     rings.push({ mesh: ring, t: -1, life: 0.6, maxR: 1 });
     const fm = new THREE.SpriteMaterial({
       map: glowTex,
-      color: 0xfff0d0,
+      color: 0xd8dcff,
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
@@ -611,7 +659,10 @@ export function createMeetingRoomRockets(deps) {
     const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
     if (moved > CLICK_MOVE_PX) return; // a drag (the camera), not a click
     if (e.button === 2) markerState.on = !markerState.on;
-    else if (e.button === 0 && performance.now() - d.t <= CLICK_MAX_MS && markerState.on) fire_();
+    else if (e.button === 0 && performance.now() - d.t <= CLICK_MAX_MS && markerState.on && markerState.valid) {
+      const P = launchers.find((l) => l.player);
+      if (P) fire_(P, markerState.pos);
+    }
   };
   const onContextMenu = (e) => {
     if (isActive()) e.preventDefault();
@@ -622,12 +673,15 @@ export function createMeetingRoomRockets(deps) {
   canvas.addEventListener("contextmenu", onContextMenu);
 
   // ---- the launcher (on the player's car)
-  let L = null; // { model, pivot, yaw, rockets: [...], next, modelLen }
+  /** One per car: { ctx, player, model, pivot, yaw, rockets, next, modelLen, busy, ai }. */
+  const launchers = [];
   const _v1 = new THREE.Vector3();
   const _v2 = new THREE.Vector3();
   const _v3 = new THREE.Vector3();
   const _m1 = new THREE.Matrix4();
   const _box = new THREE.Box3();
+  const _qTurn = new THREE.Quaternion();
+  const _axisZ = new THREE.Vector3(0, 0, 1);
   const _up = new THREE.Vector3(0, 1, 0);
 
   function metal(color, metalness, roughness, extra = {}) {
@@ -708,7 +762,7 @@ export function createMeetingRoomRockets(deps) {
    * Sets the launcher up on the player's car model (before the car is placed and measured): its materials, the
    * turning group (top + rockets) about rocketCarAxis, each rocket a unit; none of it counts in the car's bounds.
    */
-  function attachLauncher(model) {
+  function attachLauncher(model, ctx, isPlayer) {
     const parts = findCarRocketLauncherParts(model);
     const C = CAR_ROCKET_LAUNCHER;
     const missing = [
@@ -814,6 +868,7 @@ export function createMeetingRoomRockets(deps) {
       g.add(tail);
       return {
         index,
+        L: null,
         group: g,
         flame,
         tail,
@@ -840,9 +895,14 @@ export function createMeetingRoomRockets(deps) {
     });
     // None of it in the car's bounds (its collider, its size, its shadow).
     for (const name in parts) parts[name].traverse((n) => (n.userData.skipBounds = true));
-    L = { model, pivot, yaw: 0, rockets, next: 0, modelLen, busy: null };
+    const L = { ctx, player: !!isPlayer, model, pivot, yaw: 0, rockets, next: 0, modelLen, busy: null, ai: null };
+    for (const rk of rockets) rk.L = L;
+    if (!isPlayer) L.ai = { cool: rand(S.aiFirstShot), target: null, aim: new THREE.Vector3(), aimOn: false };
+    launchers.push(L);
     return true;
   }
+
+  const rand = (r) => r[0] + Math.random() * (r[1] - r[0]);
 
   // ---- the curve
   function bez(rk, u, out) {
@@ -895,15 +955,18 @@ export function createMeetingRoomRockets(deps) {
   }
 
   // ---- firing
-  function fire_() {
-    if (!L || L.busy || !markerState.valid) return;
+  /** L's next rocket at `target` (a point on the table); false if it can't fire now. */
+  function fire_(L, target) {
+    if (!L || L.busy) return false;
     const rk = L.rockets[L.next];
-    if (rk.state !== "ready") return;
+    if (rk.state !== "ready") return false;
     L.busy = rk;
     L.next = (L.next + 1) % L.rockets.length;
     rk.state = "rise";
     rk.t = 0;
-    rk.target = markerState.pos.clone();
+    rk.sinceFire = 0;
+    rk.target = target.clone();
+    rk.reacts = new Map(); // the rival cars' minds about getting away from it
     // a little cold-gas puff as it leaves its rail
     const len = getCarLength();
     rk.group.updateMatrixWorld(true);
@@ -926,6 +989,7 @@ export function createMeetingRoomRockets(deps) {
         base: cTrail,
       });
     }
+    return true;
   }
 
   function beginFlight(rk, len) {
@@ -955,6 +1019,43 @@ export function createMeetingRoomRockets(deps) {
     rk.nextPuff = 0;
     rk.prev.copy(rk.p0);
     rk.spinAngle = 0;
+    // its frame along the way (carried turn by turn, so a loop never flips it)
+    rk.baseQuat = (rk.baseQuat || new THREE.Quaternion()).copy(rk.group.quaternion);
+    rk.fwd = (rk.fwd || new THREE.Vector3()).set(0, 0, 1).applyQuaternion(rk.baseQuat).normalize();
+    // a loop on the way, now and then (where, how big and which way: at random)
+    rk.loop = null;
+    if (Math.random() < S.loopChance && rk.len > S.loopMinPath * len) {
+      const at = rk.len * rand(S.loopAt);
+      const R = S.loopRadius * len * (0.8 + Math.random() * 0.4);
+      const u = uAt(rk, at);
+      const base = bez(rk, u, new THREE.Vector3());
+      const T = bezTangent(rk, u, new THREE.Vector3()).normalize();
+      // its plane: the way and an "up" turned about the way by a random tilt
+      const W = new THREE.Vector3(0, 1, 0).addScaledVector(T, -T.y);
+      if (W.lengthSq() < 1e-6) W.set(1, 0, 0);
+      W.normalize();
+      const tilt = THREE.MathUtils.degToRad(S.loopTiltDeg) * (Math.random() * 2 - 1);
+      W.applyAxisAngle(T, tilt);
+      rk.loop = { at, R, base, T, W, len: 2 * Math.PI * R };
+    }
+  }
+
+  /** The way at path distance s (with its loop): position and direction. */
+  function wayAt(rk, s, outPos, outDir) {
+    const lp = rk.loop;
+    if (lp && s > lp.at) {
+      if (s < lp.at + lp.len) {
+        const th = (s - lp.at) / lp.R;
+        outPos.copy(lp.base).addScaledVector(lp.T, Math.sin(th) * lp.R).addScaledVector(lp.W, (1 - Math.cos(th)) * lp.R);
+        outDir.copy(lp.T).multiplyScalar(Math.cos(th)).addScaledVector(lp.W, Math.sin(th));
+        return 0.5;
+      }
+      s -= lp.len;
+    }
+    const u = uAt(rk, s);
+    bez(rk, u, outPos);
+    bezTangent(rk, u, outDir);
+    return u;
   }
 
   function explode(rk, point, directCtx, len) {
@@ -963,7 +1064,7 @@ export function createMeetingRoomRockets(deps) {
     rk.t = 0;
     rk.group.visible = false;
     setFlame(rk, 0, 0);
-    if (L && L.busy === rk) L.busy = null;
+    if (rk.L.busy === rk) rk.L.busy = null;
     spawnBlast(point, len);
     try {
       onBlast(point, S.blastRadius * len, directCtx);
@@ -974,7 +1075,7 @@ export function createMeetingRoomRockets(deps) {
 
   function reloadRocket(rk) {
     // back in its place in the launcher (in the turning group), grown in
-    L.pivot.add(rk.group);
+    rk.L.pivot.add(rk.group);
     rk.group.position.copy(rk.restPos);
     rk.group.quaternion.copy(rk.restQuat);
     rk.group.scale.setScalar(1e-3);
@@ -990,6 +1091,7 @@ export function createMeetingRoomRockets(deps) {
     const table = getTable();
     const onTable = table && p.y - table.y < len * 0.5;
     const gy = onTable ? table.y : p.y;
+    const floor = onTable ? table.y : undefined; // the cloud's puffs stay above the table, not sunk in it
     const B = {
       x: p.x,
       y: gy,
@@ -1000,13 +1102,26 @@ export function createMeetingRoomRockets(deps) {
       capR: S.blastCapRadius * len,
       capr: S.blastCapRadius * len * 0.55,
       stemR: S.blastCapRadius * len * 0.32,
+      shrinkFrom: S.blastShrinkFrom,
+      contract: S.blastContract,
     };
     blasts.push(B);
     const pick = () => blastColors[(Math.random() * blastColors.length) | 0];
     const life = S.blastDurationSec;
+    // a puff's size share (very small, middling or big) and its glow (small ones brighter: sparkles in the cloud)
+    const sizeK = () => {
+      const r = Math.random();
+      if (r < S.blastSmallShare) return 0.05 + Math.random() * 0.12;
+      if (r < S.blastSmallShare + S.blastMidShare) return 0.3 + Math.random() * 0.35;
+      return 0.8 + Math.random() * 0.45;
+    };
+    const glowAlpha = (k) => (k < 0.2 ? 0.95 : k < 0.7 ? 0.55 : 0.38);
+    const _bright = new THREE.Color();
+    const baseFor = (k) => (k < 0.2 ? _bright.copy(pick()).lerp(cWhite, 0.35).clone() : pick());
     // the cap: a rolling ring
-    for (let i = 0; i < 120; i++) {
-      smoke.spawn({
+    for (let i = 0; i < 190; i++) {
+      const k = sizeK();
+      glow.spawn({
         x: p.x,
         y: gy,
         z: p.z,
@@ -1014,20 +1129,24 @@ export function createMeetingRoomRockets(deps) {
         owner: B,
         a: Math.random() * Math.PI * 2,
         b: Math.random() * Math.PI * 2,
-        c: Math.sqrt(Math.random()),
+        c: Math.sqrt(Math.random()) * (k < 0.2 ? 1.25 : 1),
         life: life * (0.65 + Math.random() * 0.35),
-        size0: len * 0.32,
-        size1: len * (0.75 + Math.random() * 0.35),
-        alpha: 0.92,
-        hot: cHotFire,
-        base: pick(),
+        size0: len * 0.32 * k,
+        size1: len * (0.75 + Math.random() * 0.35) * k,
+        alpha: glowAlpha(k),
+        hot: cHotCloud,
+        floor,
+        shrinkFrom: S.blastShrinkFrom,
+        shrinkTo: S.blastShrinkTo,
+        base: baseFor(k),
         hotK: 0.16,
         fade: 1.6,
       });
     }
     // the column
-    for (let i = 0; i < 50; i++) {
-      smoke.spawn({
+    for (let i = 0; i < 80; i++) {
+      const k = sizeK();
+      glow.spawn({
         x: p.x,
         y: gy,
         z: p.z,
@@ -1035,22 +1154,26 @@ export function createMeetingRoomRockets(deps) {
         owner: B,
         a: Math.random(),
         b: Math.random() * Math.PI * 2,
-        c: Math.sqrt(Math.random()),
+        c: Math.sqrt(Math.random()) * (k < 0.2 ? 1.4 : 1),
         life: life * (0.55 + Math.random() * 0.35),
-        size0: len * 0.22,
-        size1: len * (0.45 + Math.random() * 0.2),
-        alpha: 0.85,
-        hot: cHotFire,
-        base: pick(),
+        size0: len * 0.22 * k,
+        size1: len * (0.45 + Math.random() * 0.2) * k,
+        alpha: glowAlpha(k),
+        hot: cHotCloud,
+        floor,
+        shrinkFrom: S.blastShrinkFrom,
+        shrinkTo: S.blastShrinkTo,
+        base: baseFor(k),
         hotK: 0.2,
         fade: 1.5,
       });
     }
     // dust rolling out along the table at its base
-    for (let i = 0; i < 46; i++) {
-      const a = (i / 46) * Math.PI * 2 + Math.random() * 0.2;
-      const sp = len * (2.6 + Math.random() * 1.6);
-      smoke.spawn({
+    for (let i = 0; i < 70; i++) {
+      const a = (i / 70) * Math.PI * 2 + Math.random() * 0.2;
+      const k = sizeK();
+      const sp = len * (2.6 + Math.random() * 1.6) * (k < 0.2 ? 1.3 : 1);
+      glow.spawn({
         x: p.x + Math.cos(a) * len * 0.1,
         y: gy + len * 0.05,
         z: p.z + Math.sin(a) * len * 0.1,
@@ -1060,11 +1183,14 @@ export function createMeetingRoomRockets(deps) {
         drag: 2.8,
         buoy: len * 0.06,
         life: 1.2 + Math.random() * 0.9,
-        size0: len * 0.18,
-        size1: len * (0.5 + Math.random() * 0.25),
-        alpha: 0.7,
-        hot: cHotFire,
-        base: pick(),
+        size0: len * 0.18 * k,
+        size1: len * (0.5 + Math.random() * 0.25) * k,
+        alpha: glowAlpha(k) * 0.85,
+        hot: cHotCloud,
+        floor,
+        shrinkFrom: S.blastShrinkFrom,
+        shrinkTo: S.blastShrinkTo,
+        base: baseFor(k),
         hotK: 0.12,
       });
     }
@@ -1085,8 +1211,11 @@ export function createMeetingRoomRockets(deps) {
         size0: len * 0.42,
         size1: len * (0.8 + Math.random() * 0.4),
         alpha: 0.9,
-        hot: cHotFire,
-        base: cFireOrange,
+        hot: cHotCloud,
+        floor,
+        shrinkFrom: S.blastShrinkFrom,
+        shrinkTo: S.blastShrinkTo,
+        base: cFireViolet,
         hotK: 0.4,
         fade: 1.2,
       });
@@ -1109,6 +1238,9 @@ export function createMeetingRoomRockets(deps) {
         size1: len * 0.03,
         alpha: 1,
         hot: cSpark,
+        floor,
+        shrinkFrom: S.blastShrinkFrom,
+        shrinkTo: S.blastShrinkTo,
         base: pick(),
         hotK: 0.5,
         fade: 1,
@@ -1159,7 +1291,8 @@ export function createMeetingRoomRockets(deps) {
     if (want === 0 && markerState.shown < 0.02) markerState.shown = 0;
     marker.visible = markerState.shown > 0;
     if (!marker.visible) return;
-    const locked = L && L.busy && L.busy.state !== "rise" ? 1 : 0;
+    const P = launchers.find((l) => l.player);
+    const locked = P && P.busy && P.busy.state !== "rise" ? 1 : 0;
     markerState.lock += (locked - markerState.lock) * Math.min(1, dt * 8);
     markerState.spin += dt * (0.9 + markerState.lock * 2.2);
     markerState.pulse = (markerState.pulse + dt * (1.1 + markerState.lock * 1.6)) % 1;
@@ -1180,13 +1313,14 @@ export function createMeetingRoomRockets(deps) {
     markerPulse.material.opacity = 0.7 * (1 - markerState.pulse) * markerState.shown;
   }
 
-  function updateLauncherAim(dt) {
-    if (!L) return;
+  /** The launcher's turn toward its aim (the marker, or its AI's target); back to straight ahead with none. Returns the turn left (rad). */
+  function updateLauncherAim(L, dt) {
     let target = 0;
-    if (markerState.on && markerState.valid) {
+    const on = L.player ? markerState.on && markerState.valid : L.ai.aimOn;
+    if (on) {
       const parent = L.pivot.parent;
       parent.updateWorldMatrix(true, false);
-      _v1.copy(markerState.pos);
+      _v1.copy(L.player ? markerState.pos : L.ai.aim);
       parent.worldToLocal(_v1);
       const dx = _v1.x - L.pivot.position.x;
       const dz = _v1.z - L.pivot.position.z;
@@ -1198,13 +1332,95 @@ export function createMeetingRoomRockets(deps) {
     const maxStep = THREE.MathUtils.degToRad(S.turnSpeedDeg) * dt;
     L.yaw += THREE.MathUtils.clamp(d * k, -maxStep, maxStep);
     L.pivot.rotation.set(0, L.yaw, 0);
+    return Math.abs(Math.atan2(Math.sin(target - L.yaw), Math.cos(target - L.yaw)));
+  }
+
+  /** A rival's gunner: picks a car, turns the launcher on it, fires now and then (scattered round it). */
+  function updateAiLauncher(L, dt, len) {
+    const A = L.ai;
+    const able = canFire(L.ctx);
+    if (!able) {
+      A.aimOn = false;
+      A.target = null;
+      if (A.cool < 1.5) A.cool = rand(S.aiFirstShot); // (a round's start, or back on the table: not at once)
+      updateLauncherAim(L, dt);
+      return;
+    }
+    A.cool -= dt;
+    const rivals = getRivals(L.ctx) || [];
+    const me = L.ctx.car.position;
+    if (A.target && !rivals.some((r) => r.ctx === A.target)) A.target = null;
+    if (!A.target && rivals.length && A.cool < 1.5) {
+      // the nearest in range, mostly; now and then any
+      const inRange = rivals.filter((r) => {
+        const d = Math.hypot(r.x - me.x, r.z - me.z) / len;
+        return d >= S.aiRange[0] && d <= S.aiRange[1];
+      });
+      const pool = inRange.length ? inRange : rivals;
+      A.target = (Math.random() < 0.6 ? pool.reduce((a, b) => (Math.hypot(a.x - me.x, a.z - me.z) <= Math.hypot(b.x - me.x, b.z - me.z) ? a : b)) : pool[(Math.random() * pool.length) | 0]).ctx;
+    }
+    const tr = A.target && rivals.find((r) => r.ctx === A.target);
+    A.aimOn = !!tr && A.cool < 1.5; // the launcher turns onto it shortly before the shot
+    if (tr) A.aim.set(tr.x, me.y, tr.z);
+    const off = updateLauncherAim(L, dt);
+    if (!tr || A.cool > 0 || L.busy) return;
+    const d = Math.hypot(tr.x - me.x, tr.z - me.z) / len;
+    if (d < S.aiRange[0] || d > S.aiRange[1]) {
+      A.target = null;
+      return;
+    }
+    if (off > THREE.MathUtils.degToRad(S.aiAimDeg)) return;
+    const table = getTable();
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * S.aiSpread * len;
+    let x = tr.x + Math.cos(a) * r;
+    let z = tr.z + Math.sin(a) * r;
+    if (table) {
+      x = THREE.MathUtils.clamp(x, table.cx - table.hx * 0.97, table.cx + table.hx * 0.97);
+      z = THREE.MathUtils.clamp(z, table.cz - table.hz * 0.97, table.cz + table.hz * 0.97);
+    }
+    _v2.set(x, table ? table.y : me.y, z);
+    if (fire_(L, _v2)) {
+      A.cool = rand(S.aiFireEvery);
+      A.target = null;
+    }
+  }
+
+  /**
+   * For a rival car's driver: where a rocket fired by another car is coming down near it (once it has made up its
+   * mind to get away: by chance, after a moment), or null.
+   */
+  function threatFor(ctx, x, z) {
+    const len = Math.max(1e-4, getCarLength() || 0);
+    const near = S.aiDodgeRadius * S.blastRadius * len;
+    let best = null;
+    let bestD = Infinity;
+    for (const L of launchers) {
+      if (L.ctx === ctx) continue;
+      for (const rk of L.rockets) {
+        if (rk.state !== "rise" && rk.state !== "ignite" && rk.state !== "fly") continue;
+        const d = Math.hypot(rk.target.x - x, rk.target.z - z);
+        if (d > near) continue;
+        let m = rk.reacts.get(ctx);
+        if (!m) {
+          m = { go: Math.random() < S.aiDodgeChance, at: rand(S.aiReactSec) };
+          rk.reacts.set(ctx, m);
+        }
+        if (!m.go || rk.sinceFire < m.at) continue;
+        if (d < bestD) {
+          bestD = d;
+          best = rk.target;
+        }
+      }
+    }
+    return best;
   }
 
   function updateRockets(dt, len) {
-    if (!L) return;
     let lightOn = 0;
-    for (const rk of L.rockets) {
+    for (const L of launchers) for (const rk of L.rockets) {
       rk.t += dt;
+      rk.sinceFire = (rk.sinceFire || 0) + dt;
       if (rk.state === "rise") {
         const u = Math.min(1, rk.t / S.riseTime);
         const e = u * u * (3 - 2 * u);
@@ -1248,16 +1464,16 @@ export function createMeetingRoomRockets(deps) {
         const share = S.launchSpeedShare + (1 - S.launchSpeedShare) * accel * accel * (3 - 2 * accel);
         rk.speed = S.flightSpeed * len * share;
         rk.dist += rk.speed * dt;
-        const u = uAt(rk, rk.dist);
         rk.prev.copy(rk.group.position);
-        bez(rk, u, rk.group.position);
-        bezTangent(rk, u, _v2);
+        const u = wayAt(rk, rk.dist, rk.group.position, _v2);
         if (_v2.lengthSq() < 1e-10) _v2.copy(rk.group.position).sub(rk.prev);
-        _v3.copy(rk.group.position).add(_v2);
-        rk.group.up.set(0, 1, 0);
-        rk.group.lookAt(_v3);
+        _v2.normalize();
+        // nose along the way: its frame turned from the last direction to this one
+        _qTurn.setFromUnitVectors(rk.fwd, _v2);
+        rk.baseQuat.premultiply(_qTurn);
+        rk.fwd.copy(_v2);
         rk.spinAngle += S.spin * dt;
-        rk.group.rotateZ(rk.spinAngle);
+        rk.group.quaternion.copy(rk.baseQuat).multiply(_qTurn.setFromAxisAngle(_axisZ, rk.spinAngle));
         rk.group.updateMatrixWorld(true);
         setFlame(rk, 1, time);
         lightOn = 1;
@@ -1266,7 +1482,7 @@ export function createMeetingRoomRockets(deps) {
         let hit = null;
         if (segLen > 1e-6) {
           const radius = S.hitRadius * len;
-          const carHit = hitCars(rk.prev, rk.group.position, radius, rk.t < S.armDelay);
+          const carHit = hitCars(rk.prev, rk.group.position, radius, rk.t < S.armDelay ? L.ctx : null);
           if (carHit) hit = { t: carHit.t, point: carHit.point, ctx: carHit.ctx };
           const obs = getObstacles();
           if (obs && obs.length) {
@@ -1410,16 +1626,21 @@ export function createMeetingRoomRockets(deps) {
     time += dt;
     const len = Math.max(1e-4, getCarLength() || 0);
     updateMarker(dt, len);
-    updateLauncherAim(dt);
+    for (const L of launchers) {
+      if (L.player) updateLauncherAim(L, dt);
+      else updateAiLauncher(L, dt, len);
+    }
     updateRockets(dt, len);
     updateBlasts(dt);
     smoke.update(dt);
     fire.update(dt);
+    glow.update(dt);
     const cam = getCamera();
     if (cam && cam.isPerspectiveCamera) {
       const s = canvas.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5));
       smoke.uniforms.uScale.value = s;
       fire.uniforms.uScale.value = s;
+      glow.uniforms.uScale.value = s;
     }
   }
 
@@ -1427,6 +1648,7 @@ export function createMeetingRoomRockets(deps) {
     attachLauncher,
     update,
     isTargeting: () => markerState.on,
+    threatFor,
     settings: S,
     dispose() {
       canvas.removeEventListener("pointerdown", onPointerDown);
@@ -1435,6 +1657,7 @@ export function createMeetingRoomRockets(deps) {
       canvas.removeEventListener("contextmenu", onContextMenu);
       smoke.dispose();
       fire.dispose();
+      glow.dispose();
     },
   };
 }
