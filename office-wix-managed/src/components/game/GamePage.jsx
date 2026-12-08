@@ -31,9 +31,13 @@ function pathIsPlay() {
   return DIRECT_PLAY_PATHS.includes(window.location.pathname.replace(/\/$/, ""));
 }
 
-/** Intro → loader → play, all on one URL (no navigation). */
-export default function GamePage() {
-  const [started, setStarted] = useState(pathIsPlay);
+/**
+ * Intro → loader → play, all on one URL (no navigation).
+ *   directPlay  this page goes straight to the office (the server's pages say so: the server has no window to read
+ *               the path from, and must render what the browser will, or React redraws the whole page on load)
+ */
+export default function GamePage({ directPlay } = {}) {
+  const [started, setStarted] = useState(() => (directPlay != null ? directPlay : pathIsPlay()));
   const [bundleReady, setBundleReady] = useState(false);
   const [gumsSettled, setGumsSettled] = useState(false);
   const [progress, setProgress] = useState(0);
