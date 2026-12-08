@@ -40,6 +40,9 @@ export const GAME_XR = {
   fullDuty: 0.97, // a duty above this holds the key down
   buttonOn: 0.5, // a button counts as pressed past this
   foveation: 1, // fixed foveation (0..1: more = faster, blurrier edges)
+  msaaSamples: 4, // the headset's own anti-aliasing (the levels draw with none: they smooth edges in a pass that VR
+  // skips; without it every thin edge shimmers). 0 = none
+  shadowEvery: 2, // shadows drawn again every this many frames (they're the scene drawn again for each light)
   // In VR (each is undone on the way out):
   glassOpacity: 0.3, // glass (transmission) drawn as plain see-through at this opacity: transmission draws the
   // scene again for each eye
@@ -474,9 +477,9 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
   }
 
   /**
-   * The headset camera's culling frustum (the two eyes' union), done again in one unit. three.js works it out with
-   * the eyes' distance in world units but the eyes' own projection in theirs: with the rig scaled (the level's units
-   * per metre) its near plane landed ~1 m out in front, and everything nearer (most of a desk) wasn't drawn.
+   * The headset camera's culling frustum (the two eyes' union), done again (three.js's own mixes the scaled and the
+   * unscaled: its near plane landed ~1 m out in front, and everything nearer wasn't drawn). After unscaleEyes, so all
+   * in world units.
    */
   const _pL = new THREE.Vector3();
   const _pR = new THREE.Vector3();
@@ -487,9 +490,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     const R = cams[1];
     _pL.setFromMatrixPosition(L.matrixWorld);
     _pR.setFromMatrixPosition(R.matrixWorld);
-    const k = st.scale;
-    const ipdW = _pL.distanceTo(_pR); // world
-    const ipd = ipdW / k; // the eyes' own (metres)
+    const ipd = _pL.distanceTo(_pR); // world units
     const pl = L.projectionMatrix.elements;
     const pr = R.projectionMatrix.elements;
     const near = pl[14] / (pl[10] - 1);
@@ -501,8 +502,8 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     const zOffset = ipd / (-leftFov + rightFov);
     const xOffset = zOffset * -leftFov;
     L.matrixWorld.decompose(camXR.position, camXR.quaternion, camXR.scale);
-    camXR.translateX(xOffset * k); // a translation isn't scaled: in world units
-    camXR.translateZ(zOffset * k);
+    camXR.translateX(xOffset);
+    camXR.translateZ(zOffset);
     camXR.matrixWorld.compose(camXR.position, camXR.quaternion, camXR.scale);
     camXR.matrixWorldInverse.copy(camXR.matrixWorld).invert();
     const near2 = near + zOffset;
@@ -513,6 +514,68 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     const bottom2 = ((bottomFov * far) / far2) * near2;
     camXR.projectionMatrix.makePerspective(left2, right2, top2, bottom2, near2, far2);
     camXR.projectionMatrixInverse.copy(camXR.projectionMatrix).invert();
+    camXR.near = near2;
+    camXR.far = far2;
+  }
+
+  /**
+   * The eyes' view without the rig's scale, their depth range in world units instead (the same picture). With the
+   * scale in the view, everything the shaders work out in view space was in metres against the level's units: the
+   * lights' reach (wrong colours), fog, and the particles' size (sparks, smoke, glow drawn as huge squares — heavy).
+   */
+  const _ep = new THREE.Vector3();
+  const _eq = new THREE.Quaternion();
+  const _es = new THREE.Vector3();
+  function unscaleEyes(camXR) {
+    const k = st.scale;
+    for (const c of camXR.cameras || []) {
+      c.matrixWorld.decompose(_ep, _eq, _es);
+      _es.set(1, 1, 1);
+      c.matrixWorld.compose(_ep, _eq, _es);
+      c.matrixWorldInverse.copy(c.matrixWorld).invert();
+      c.projectionMatrix.elements[14] *= k; // near and far × k (the rest of a projection is angles only)
+      c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+      c.near = S.nearM * k;
+      c.far = S.farM * k;
+    }
+  }
+
+  /**
+   * The headset's anti-aliasing: three.js gives the headset's frame 4× MSAA only when the level's canvas has it, and
+   * then turns it off again when the headset hands over its own depth. Here: MSAA on (the GPU's own, nearly free
+   * on a Quest), with three's own depth buffer (as when the headset says it ignores depth).
+   */
+  let _origSetRTT = null;
+  function patchXrAntialias() {
+    if (!(S.msaaSamples > 0) || !renderer.extensions.has("WEBGL_multisampled_render_to_texture")) return;
+    _origSetRTT = renderer.setRenderTargetTextures;
+    renderer.setRenderTargetTextures = function (rt, color, depth) {
+      if (rt && rt.isXRRenderTarget) {
+        rt.samples = S.msaaSamples;
+        depth = undefined;
+      }
+      return _origSetRTT.call(this, rt, color, depth);
+    };
+  }
+  function unpatchXrAntialias() {
+    if (_origSetRTT) renderer.setRenderTargetTextures = _origSetRTT;
+    _origSetRTT = null;
+  }
+
+  /** Shadows every S.shadowEvery frames (only when the level leaves them to update on their own). */
+  const _shadow = { owned: false, n: 0 };
+  function startShadowPacing() {
+    _shadow.owned = S.shadowEvery > 1 && renderer.shadowMap.autoUpdate;
+    _shadow.n = 0;
+    if (_shadow.owned) renderer.shadowMap.autoUpdate = false;
+  }
+  function paceShadows() {
+    if (!_shadow.owned) return;
+    if (_shadow.n++ % S.shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
+  }
+  function stopShadowPacing() {
+    if (_shadow.owned) renderer.shadowMap.autoUpdate = true;
+    _shadow.owned = false;
   }
 
   // --- Rendering in VR: only the level's scene, once a frame, from the rig's camera ---
@@ -553,7 +616,9 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     renderer.clear(true, true, true); // a clean frame each time (whatever the level left autoClear at)
     renderer.xr.updateCamera(eye); // the eyes from this frame's pose (auto update is off: the frustum is fixed after)
     const camXR = renderer.xr.getCamera();
+    unscaleEyes(camXR);
     fixCullingFrustum(camXR);
+    paceShadows();
     syncLayers(camXR, mask);
     origRender(scene, eye);
   }
@@ -572,7 +637,15 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     if (renderer.xr.setFramebufferScaleFactor) renderer.xr.setFramebufferScaleFactor(S.framebufferScale);
     renderer.xr.cameraAutoUpdate = false; // updated in onXrFrame, then its frustum fixed
     renderer.xr.setReferenceSpaceType("local-floor");
-    await renderer.xr.setSession(session);
+    patchXrAntialias();
+    startShadowPacing();
+    try {
+      await renderer.xr.setSession(session);
+    } catch (e) {
+      unpatchXrAntialias();
+      stopShadowPacing();
+      throw e;
+    }
     if (renderer.xr.setFoveation) renderer.xr.setFoveation(S.foveation);
     origRender = renderer.render.bind(renderer);
     renderer.render = patchedRender;
@@ -592,6 +665,8 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     renderer.xr.enabled = false;
     renderer.xr.cameraAutoUpdate = true;
     undoLevelAdapt();
+    unpatchXrAntialias();
+    stopShadowPacing();
     _presenting = false;
     _raf.fromXr();
     _view = XR_VIEW.ROOM;
