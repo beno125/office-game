@@ -12570,7 +12570,44 @@ function mrRocketBlast(point, radius, directCtx) {
       if (share > 0.02) applyRocketBlastToLoadedCar(point, share, len);
     });
   }
+  mrRocketBlastCabled(point, radius, len);
   noteCameraImpact(SHAKE_FULL_IMPACT * MR_ROCKETS.blastShake);
+}
+/**
+ * The blast on the tablet and the table microphone (their own physics): pushed
+ * away and up by their distance like a car (blastForce / blastLift / blastSpin),
+ * heavier than a car so moved less (× CAR_MASS / their mass); their speed caps
+ * and cords hold as for a car's knock.
+ */
+function mrRocketBlastCabled(point, radius, len) {
+  if (!_cabled || !_cabledObjects.length) return;
+  const g = Math.abs(_cabled.world.gravity.y);
+  for (const O of _cabledObjects) {
+    const b = O.body;
+    const dx = b.position.x - point.x;
+    const dz = b.position.z - point.z;
+    // from the blast to the object's nearest side (its footprint's radius off its middle)
+    const d = Math.max(0, Math.hypot(dx, dz, b.position.y - point.y) - Math.hypot(O.he.x, O.he.z));
+    if (d >= radius) continue;
+    const share = Math.pow(1 - d / radius, MR_ROCKETS.blastFalloff);
+    if (share < 0.02) continue;
+    const massK = Math.min(1, CAR_MASS / O.cfg.mass);
+    const h = Math.hypot(dx, dz);
+    const nx = h > 1e-6 ? dx / h : Math.random() - 0.5;
+    const nz = h > 1e-6 ? dz / h : Math.random() - 0.5;
+    const nl = Math.hypot(nx, nz) || 1;
+    const push = MR_ROCKETS.blastForce * len * share * massK;
+    const hop = Math.sqrt(2 * g * MR_ROCKETS.blastLift * len * share) * massK;
+    b.wakeUp();
+    b.velocity.x += (nx / nl) * push;
+    b.velocity.z += (nz / nl) * push;
+    b.velocity.y += hop;
+    const spin = MR_ROCKETS.blastSpin * share * massK;
+    b.angularVelocity.x += (Math.random() - 0.5) * spin;
+    b.angularVelocity.y += (Math.random() - 0.5) * spin * 2;
+    b.angularVelocity.z += (Math.random() - 0.5) * spin;
+    if (O.cable) O.cable.active = true;
+  }
 }
 // ---------------------------------------------------------------------------
 // The rocket hit's cinematic shot: now and then (MR_ROCKETS.cineEvery) a hit on a

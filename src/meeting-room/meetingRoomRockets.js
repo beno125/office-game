@@ -40,7 +40,7 @@ export const MR_ROCKETS = {
   riseTime: 0.34, // s
   igniteTime: 0.24, // s with the engine lit, still hovering, before it flies
   // Flight
-  flightSpeed: 3.2, // top speed (car lengths / s): slow enough for the target to try to get away
+  flightSpeed: 4, // top speed (car lengths / s; was 3.2): still slow enough for the target to try to get away
   launchSpeedShare: 0.25, // its speed as it leaves (share of the top speed) …
   accelTime: 0.45, // … reaching the top speed in this time (s)
   arcShare: 0.24, // the curve's height: this share of the distance to the target …
