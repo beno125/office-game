@@ -75,6 +75,8 @@
   gap: var(--wx-space-5);
 }
 .wx-cmenu-row-text { grid-template-columns: 1fr; }
+.wx-cmenu-list-text { gap: var(--wx-space-3); }
+.wx-cmenu-row-xr { grid-template-columns: var(--wx-cmenu-draw-w) 1fr; } /* VR (Quest only): the control, what it does */
 .wx-cmenu-draw { display: flex; justify-content: center; }
 .wx-cmenu-svg { display: block; height: auto; overflow: visible; }
 .wx-cmenu-what { display: grid; gap: var(--wx-space-1); }

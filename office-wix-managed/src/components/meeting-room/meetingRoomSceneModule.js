@@ -27,6 +27,7 @@ import {
 import { KnockoutHud, RaceResultsPopup, formatRaceTime } from "../kitchen/kitchenRace.js";
 import { COUNTDOWN_GO_TEXT, COUNTDOWN_STEP_TONE, drawCountdown } from "../game/ui/countdown.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
+import { createGameXR } from "../game/xr/gameXR.js";
 import { SCENE_ROUTES, nextLevelPath, goToLevelWithTransition } from "../game/sceneRoutes.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
@@ -886,6 +887,22 @@ function onKeyUp(e) {
 window.addEventListener("keydown", onKeyDown, true);
 window.addEventListener("keyup", onKeyUp, true);
 // Touch driving (phones / tablets): writes the same player keys as the keyboard.
+// VR on a Meta Quest (gameXR.js): nothing at all anywhere else.
+createGameXR({
+  THREE,
+  renderer,
+  scene,
+  getCamera: () => camera,
+  getCar: () => (_playerCarCtx && _playerCarCtx.car) || car,
+  getAngle: () => ((_playerCarCtx && _playerCarCtx.carState) || carState).angle,
+  getCarLength: () => {
+    const c = _activeCarCtx === _playerCarCtx || !_playerCarCtx.car ? null : _playerCarCtx;
+    return 2 * (c ? c.halfL : halfL) * (c ? c.storedCarScale : storedCarScale);
+  },
+  getTableY: () => tableSurfaceY,
+  getRoot: () => _model,
+  isActive: () => _meetingRoomSceneRendering,
+});
 createTouchDrive({
   THREE,
   mount: getMeetingRoomSceneMount(),

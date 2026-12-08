@@ -1,0 +1,12 @@
+/* "Enter VR" (XrButton.jsx, Meta Quest only): bottom right, as the bottom left buttons. */
+.wx-xr-btn {
+  position: absolute;
+  right: max(var(--wx-mute-inset), env(safe-area-inset-right));
+  bottom: var(--wx-mute-bottom);
+  z-index: 7;
+  font-weight: 400;
+  color: var(--wx-text-2);
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--wx-hairline-strong);
+}
+.wx-xr-btn:hover { color: var(--wx-text); }

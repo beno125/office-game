@@ -34,6 +34,7 @@ import { createPortalRing, portalGlowTexture } from "../game/portalRing.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
 import { addBloomGroup, addThresholdBloom, keepBelowBloomThreshold, setBloomWeight } from "../game/thresholdBloom.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
+      import { createGameXR, isXrPresenting } from "../game/xr/gameXR.js";
 import { createKitchenFood, trayFromMesh, addTrayShapes, KITCHEN_FOOD } from "./kitchenFood.js";
 import { createMilkCartons } from "./kitchenMilkCartons.js";
 import { createShelfJars } from "./kitchenShelfJars.js";
@@ -3042,6 +3043,19 @@ let _worldSwitched = false;
       window.addEventListener("keydown", onKeyDown, true);
       window.addEventListener("keyup", onKeyUp, true);
       // Touch driving (phones / tablets): writes the same `keys` as the keyboard.
+      // VR on a Meta Quest (gameXR.js): nothing at all anywhere else.
+      createGameXR({
+        THREE,
+        renderer,
+        scene,
+        getCamera: () => camera,
+        getCar: () => car,
+        getAngle: () => carState.angle,
+        getCarLength: () => 2 * halfL * storedCarScale,
+        getTableY: () => tableSurfaceY,
+        getRoot: () => _kitchenDragRoot,
+        isActive: () => _kitchenSceneRendering,
+      });
       createTouchDrive({
         THREE,
         mount: getKitchenSceneMount(),
@@ -14972,7 +14986,7 @@ let _worldSwitched = false;
           return;
         }
         _kitchenSceneAnimationFrame = requestAnimationFrame(animate);
-        if (!_tabVisible) return;
+        if (!_tabVisible && !isXrPresenting()) return; // in VR the page counts as hidden
         // Loaded but not warmed up yet: nothing is drawn (the loader covers it).
         if (_kitchenSceneReady && _kitchenWarmup.state !== "done") {
           if (_kitchenWarmup.state === "idle") runKitchenWarmup();

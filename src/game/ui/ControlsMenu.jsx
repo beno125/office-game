@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SCENE_ROUTES } from "../sceneRoutes.js";
 import { RACE_LAPS } from "../../kitchen/kitchenRace.js";
 import { isTouchDevice } from "../touch/touchDrive.js";
+import { isQuestBrowser } from "../xr/gameXR.js";
 import "./ui.css";
 import "./gameMenu.css";
 import "./controlsMenu.css";
@@ -32,6 +33,16 @@ const R = 6;
 const DRAW_SCALE = 1.4;
 const NEON_FROM = "#9b4dff";
 const NEON_TO = "#ff2fb3";
+
+/** In VR (a Meta Quest only, gameXR.js): the controllers, as rows of text. */
+const XR_ROWS = [
+  ["Left stick", "Drive"],
+  ["Right / left trigger", "Forward / back"],
+  ["A", "Brake"],
+  ["B", "Switch view: the room · behind the car"],
+  ["Y", "Back to the game camera's place"],
+  ["Right stick", "Turn (room view)"],
+];
 
 /** Each level: its name, what it's about, and its controls (rows: a drawing and what it does). */
 const LEVELS = {
@@ -201,6 +212,7 @@ export default function ControlsMenu({ level, onPause }) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [touch] = useState(isTouchDevice);
+  const [quest] = useState(isQuestBrowser);
   const buttonRef = useRef(null);
   const panelRef = useRef(null);
   const onPauseRef = useRef(onPause);
@@ -303,6 +315,22 @@ export default function ControlsMenu({ level, onPause }) {
                 </ul>
               )}
             </section>
+            {quest ? (
+              <>
+                <hr className="wx-divider" />
+                <section className="wx-cmenu-group" aria-label="VR controls">
+                  <p className="wx-label">VR · Meta Quest</p>
+                  <ul className="wx-cmenu-list wx-cmenu-list-text">
+                    {XR_ROWS.map(([what, does]) => (
+                      <li key={what} className="wx-cmenu-row wx-cmenu-row-xr">
+                        <span className="wx-cmenu-text">{what}</span>
+                        <span className="wx-cmenu-sub">{does}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </>
+            ) : null}
           </div>
         </div>
       )}

@@ -4,6 +4,7 @@
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
       import { createOfficeFreeCamera } from "./officeFreeCamera.js";
       import { createOfficeChaseCamera } from "./officeChaseCamera.js";
+      import { createGameXR, isXrPresenting } from "../game/xr/gameXR.js";
       import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
       import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
       import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -4625,6 +4626,27 @@ let _officeSceneAnimationFrame = 0;
       window.addEventListener("keydown", onKeyDown, true);
       window.addEventListener("keyup", onKeyUp, true);
       // Touch driving (phones / tablets): writes the same `keys` as the keyboard.
+      /** The office in VR: its laptop's screen, as wide as a real laptop's (metres). */
+      const OFFICE_XR_LAPTOP_SCREEN_M = 0.3;
+      // VR on a Meta Quest (gameXR.js): nothing at all anywhere else.
+      createGameXR({
+        THREE,
+        renderer,
+        scene,
+        getCamera: () => camera,
+        getCar: () => car,
+        getAngle: () => carState.angle,
+        getCarLength: () => 2 * halfL * storedCarScale,
+        getTableY: () => tableSurfaceY,
+        getRoot: () => _officeWorldRoot,
+        isActive: () => _officeSceneRendering,
+        // A standing desk (its top ~1.2 m up): the scale from the laptop's screen instead, a real one's width.
+        getUnitsPerMetre: () => {
+          if (!macScreenMesh) return null;
+          const w = new THREE.Box3().setFromObject(macScreenMesh).getSize(new THREE.Vector3()).x;
+          return w > 0 ? w / OFFICE_XR_LAPTOP_SCREEN_M : null;
+        },
+      });
       createTouchDrive({
         THREE,
         mount: getOfficeSceneMount(),
@@ -19348,7 +19370,7 @@ diffuseColor.a = 1.0;
           return;
         }
         _officeSceneAnimationFrame = requestAnimationFrame(animate);
-        if (!_tabVisible) return;
+        if (!_tabVisible && !isXrPresenting()) return; // in VR the page counts as hidden
         try {
           const rawDt = clock.getDelta();
           updateHandWalkCarFall(Math.min(rawDt, 0.1)); // the car pushed off by the hand: its slow motion's clock
