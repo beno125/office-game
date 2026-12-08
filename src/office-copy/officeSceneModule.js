@@ -23,6 +23,7 @@ import {
   introLerp,
 } from "../game/cinematicIntro.js";
 import { createCameraDrag } from "../game/cameraDrag.js";
+import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
 import { wheelEdgeDrop } from "../game/carGroundTilt.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
@@ -3548,7 +3549,7 @@ let _officeSceneAnimationFrame = 0;
         }
       });
 
-      // --- Car from car-game16.glb (loaded when table is ready) ---
+      // --- Car from car-game20.glb (loaded when table is ready) ---
       // GLTF wheel names: wheelFl=front left, wheelFr=front right, wheelRl=rear left, wheelRr=rear right
       // Wheel covers (wheelCoverFl etc.) are parented to their wheel so they follow steer + roll.
       const WHEEL_RADIUS = 0.28;
@@ -17348,10 +17349,11 @@ diffuseColor.a = 1.0;
             } catch (e) {
               console.warn("Prop table placement failed:", e);
             }
-            const carGltfPath = "./car-game16.glb";
+            const carGltfPath = "./car-game20.glb";
             const installCarFromGltf = (carGltf) => {
                 car.visible = false;
                 const carScene = carGltf.scene;
+                stripCarRocketLauncher(carScene); // the rocket launcher is the meeting room's only
                 const carAirInChromeMat = new THREE.MeshPhysicalMaterial({
                   color: 0xc8ccd0,
                   metalness: 0.9,

@@ -28,6 +28,7 @@ import {
   raceAiMaxOutward,
 } from "./kitchenRace.js";
 import { SCENE_ROUTES, nextLevelPath } from "../game/sceneRoutes.js";
+import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createPortalRing, portalGlowTexture } from "../game/portalRing.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
@@ -14084,10 +14085,11 @@ let _worldSwitched = false;
         tableSurfaceY = 0;
         loader.setResourcePath(_OFFICE_BASE);
         loader.load(
-          officeAsset("car-game16.glb"),
+          officeAsset("car-game20.glb"),
           (carGltf) => {
 
         const carScene = carGltf.scene;
+        stripCarRocketLauncher(carScene); // the rocket launcher is the meeting room's only
         const carAirInChromeMat = new THREE.MeshPhysicalMaterial({
           color: 0xc8ccd0,
           metalness: 0.9,

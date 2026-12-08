@@ -1,0 +1,1440 @@
+/**
+ * The meeting room's rocket launcher, on the player's car (the launcher parts of car-game20.glb, by name in
+ * game/carRocketLauncher.js; only here: every other scene takes them off the model).
+ *
+ *  - Right-click shows the target marker (again: hides it). It follows the mouse on the table's driving surface
+ *    only (the tablePlate's top, inside the area the cars drive on), flat on it; while it is on, the launcher's top
+ *    and its three rockets turn about rocketCarAxis to face it (base, screws and axis stay fixed to the car).
+ *  - Left-click (marker on) fires the next rocket, 1, 2, 3 in turn, one at a time: the next only after this one has
+ *    hit. It rises out of the launcher, its engine lights (flame and glow at its rocketFireOut), then it flies a
+ *    curve to the target, nose along its way, laying a smoke trail that fades; anything in its way (a car, an
+ *    object, the table) and it blows up there.
+ *  - The blast: a colourful mushroom cloud (rising column, rolling cap, a shockwave ring at its base), gone in a
+ *    few seconds; cars are pushed away from it through the scene's physics (a direct hit hard, a near miss by its
+ *    distance, none beyond the blast's radius): onBlast() in the scene does that.
+ *  - After its blast a rocket grows back into its place in the launcher (what happens once all three are fired is
+ *    not decided yet).
+ *
+ * Lengths are in car lengths (the player's car's own length), so it all reads the same at any car size; times in
+ * seconds. Pooled: the rockets are the model's own three, the smoke / fire particles two fixed pools (their caps
+ * below), the shockwave rings and flashes a few meshes reused. Drawn in the scene as it is (layer 0: every camera
+ * sees them); flames and blast are additive and unaffected by tone mapping, so they glow without a bloom pass
+ * (the meeting room has none).
+ *
+ * createMeetingRoomRockets(deps) → { attachLauncher(carScene), update(dt), isTargeting(), dispose() }
+ */
+import { CAR_ROCKET_LAUNCHER, findCarRocketLauncherParts } from "../game/carRocketLauncher.js";
+
+/** Tuning. */
+export const MR_ROCKETS = {
+  // The launcher
+  turnSpeedDeg: 300, // the top's fastest turn toward the target (degrees / s)
+  turnSmooth: 0.07, // s: how softly it settles onto its aim
+  // Launch
+  riseHeight: 0.32, // the rocket's rise out of the launcher before its engine lights (car lengths)
+  riseTime: 0.34, // s
+  igniteTime: 0.24, // s with the engine lit, still hovering, before it flies
+  // Flight
+  flightSpeed: 6.5, // top speed (car lengths / s)
+  launchSpeedShare: 0.25, // its speed as it leaves (share of the top speed) …
+  accelTime: 0.45, // … reaching the top speed in this time (s)
+  arcShare: 0.24, // the curve's height: this share of the distance to the target …
+  arcMin: 0.55, // … at least (car lengths) …
+  arcMax: 2.4, // … at most
+  maxFlightSec: 6, // s: blows up wherever it is after this long
+  hitRadius: 0.05, // the rocket's thickness for hits (car lengths)
+  armDelay: 0.3, // s of flight before it can hit its own car
+  spin: 5, // rad / s about its own axis in flight
+  // Trail
+  trailSpacing: 0.06, // a smoke puff every this far along its way (car lengths)
+  trailLength: 7, // the trail behind a flying rocket at most this long (car lengths), …
+  trailFadeSec: 1.8, // … each puff fading out over this time (s)
+  trailSize: [0.07, 0.42], // a puff's size as it's laid and as it's gone (car lengths)
+  trailColor: 0xd8dce4,
+  trailOpacity: 0.5,
+  // Flame (in the model's own units at the nozzle: the size of rocketFireOut)
+  flameLength: 6, // nozzle radii
+  flameColor: 0xff8a2a,
+  flameCoreColor: 0xfff1c4,
+  // Target marker
+  markerSize: 0.85, // its width (car lengths)
+  markerColor: 0xff2d55,
+  markerLockColor: 0xffd60a, // while a rocket flies to it
+  markerLift: 0.004, // over the table (world units: just off it)
+  // Blast
+  blastRadius: 2.2, // cars nearer than this are pushed (car lengths) …
+  blastForce: 7, // … a direct hit at this speed (car lengths / s), …
+  blastFalloff: 1.5, // … a near miss by (1 - distance / radius) ^ falloff of it
+  blastLift: 0.28, // a direct hit's hop (car lengths high; near misses less)
+  blastSpin: 4.5, // a direct hit's spin (rad / s; near misses less)
+  carRecoverSec: 1.1, // s a directly hit car is out of control (near misses less); then it drives on
+  blastDurationSec: 3.4, // the cloud's life (s)
+  blastHeight: 2.1, // the mushroom's rise (car lengths)
+  blastCapRadius: 0.75, // its cap's width (car lengths, the ring's own radius)
+  blastColors: [0xff2d75, 0xff8a00, 0xffd60a, 0x9b5cff, 0x22d3ee], // the cloud's colours (picked at random)
+  blastShake: 0.9, // the camera's jolt at a blast (share of the strongest)
+  blastLight: 7, // the flash light's peak intensity
+  // Back in the launcher
+  reloadDelaySec: 0.45, // s after its blast
+  reloadSec: 0.5, // s growing back into its place
+  // Caps
+  maxSmoke: 1100, // smoke particles at once (trail + clouds)
+  maxFire: 360, // fire / spark particles at once
+};
+
+const MODE_FREE = 0;
+const MODE_CAP = 1;
+const MODE_STEM = 2;
+const MODE_TRAIL = 3;
+
+const POINT_VERT = /* glsl */ `
+attribute vec3 color;
+attribute float alpha;
+attribute float size;
+attribute float rot;
+uniform float uScale;
+varying vec3 vColor;
+varying float vAlpha;
+varying float vRot;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(size * uScale / max(0.001, -mv.z), 0.0, 640.0);
+  vColor = color;
+  vAlpha = alpha;
+  vRot = rot;
+}`;
+const POINT_FRAG = /* glsl */ `
+uniform sampler2D uMap;
+varying vec3 vColor;
+varying float vAlpha;
+varying float vRot;
+void main() {
+  vec2 p = gl_PointCoord - 0.5;
+  float c = cos(vRot), s = sin(vRot);
+  p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  float a = texture2D(uMap, p + 0.5).a * vAlpha;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(vColor, a);
+}`;
+
+/** A soft, lumpy puff (white, its shape in alpha). */
+function makePuffTexture(THREE) {
+  const N = 128;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * Math.PI * 2;
+    const d = i === 0 ? 0 : 10 + rnd() * 18;
+    const x = N / 2 + Math.cos(a) * d;
+    const y = N / 2 + Math.sin(a) * d;
+    const r = i === 0 ? 46 : 24 + rnd() * 16;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, "rgba(255,255,255,0.55)");
+    gr.addColorStop(0.6, "rgba(255,255,255,0.22)");
+    gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, N, N);
+  }
+  // keep it inside its square: a soft round edge
+  g.globalCompositeOperation = "destination-in";
+  const edge = g.createRadialGradient(N / 2, N / 2, N * 0.3, N / 2, N / 2, N * 0.5);
+  edge.addColorStop(0, "rgba(255,255,255,1)");
+  edge.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = edge;
+  g.fillRect(0, 0, N, N);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+/** A round glow (white, falling off to nothing). */
+function makeGlowTexture(THREE) {
+  const N = 128;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  const gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  gr.addColorStop(0, "rgba(255,255,255,1)");
+  gr.addColorStop(0.25, "rgba(255,255,255,0.55)");
+  gr.addColorStop(0.6, "rgba(255,255,255,0.12)");
+  gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, N, N);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+/** The target reticle: an outer ring broken in four with ticks, an inner ring and a dot (white; tinted). */
+function makeReticleTextures(THREE) {
+  const N = 512;
+  const c = N / 2;
+  const mk = (draw) => {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = N;
+    const g = cv.getContext("2d");
+    g.strokeStyle = g.fillStyle = "#fff";
+    g.lineCap = "round";
+    draw(g);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const outer = mk((g) => {
+    g.lineWidth = 26;
+    for (let q = 0; q < 4; q++) {
+      const a0 = q * (Math.PI / 2) + 0.2;
+      g.beginPath();
+      g.arc(c, c, 214, a0, a0 + Math.PI / 2 - 0.4);
+      g.stroke();
+    }
+    // ticks pointing in, in the gaps
+    for (let q = 0; q < 4; q++) {
+      const a = q * (Math.PI / 2);
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      g.beginPath();
+      g.moveTo(c + ca * 246, c + sa * 246);
+      g.lineTo(c + ca * 170 - sa * 18, c + sa * 170 + ca * 18);
+      g.lineTo(c + ca * 170 + sa * 18, c + sa * 170 - ca * 18);
+      g.closePath();
+      g.fill();
+    }
+  });
+  const inner = mk((g) => {
+    g.lineWidth = 12;
+    const seg = 12;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2;
+      g.beginPath();
+      g.arc(c, c, 118, a0, a0 + (Math.PI * 2) / seg - 0.16);
+      g.stroke();
+    }
+    g.lineWidth = 9;
+    for (let q = 0; q < 4; q++) {
+      const a = q * (Math.PI / 2) + Math.PI / 4;
+      g.beginPath();
+      g.moveTo(c + Math.cos(a) * 44, c + Math.sin(a) * 44);
+      g.lineTo(c + Math.cos(a) * 88, c + Math.sin(a) * 88);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(c, c, 16, 0, Math.PI * 2);
+    g.fill();
+  });
+  const glow = mk((g) => {
+    const gr = g.createRadialGradient(c, c, 150, c, c, 250);
+    gr.addColorStop(0, "rgba(255,255,255,0)");
+    gr.addColorStop(0.55, "rgba(255,255,255,0.35)");
+    gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, N, N);
+  });
+  return { outer, inner, glow };
+}
+
+/** A pool of camera-facing particles (one draw), each simulated on the CPU; swap-removed, so the live ones are packed. */
+function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
+  const pos = new Float32Array(max * 3);
+  const col = new Float32Array(max * 3);
+  const alp = new Float32Array(max);
+  const siz = new Float32Array(max);
+  const rot = new Float32Array(max);
+  const geo = new THREE.BufferGeometry();
+  const attr = (arr, n) => new THREE.BufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute("position", attr(pos, 3));
+  geo.setAttribute("color", attr(col, 3));
+  geo.setAttribute("alpha", attr(alp, 1));
+  geo.setAttribute("size", attr(siz, 1));
+  geo.setAttribute("rot", attr(rot, 1));
+  geo.setDrawRange(0, 0);
+  const uniforms = { uMap: { value: map }, uScale: { value: 600 } };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: POINT_VERT,
+    fragmentShader: POINT_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+  const points = new THREE.Points(geo, material);
+  points.name = name;
+  points.frustumCulled = false;
+  points.renderOrder = renderOrder;
+  // simulation
+  const vel = new Float32Array(max * 3);
+  const age = new Float32Array(max);
+  const life = new Float32Array(max);
+  const s0 = new Float32Array(max);
+  const s1 = new Float32Array(max);
+  const a0 = new Float32Array(max);
+  const rs = new Float32Array(max);
+  const drag = new Float32Array(max);
+  const buoy = new Float32Array(max);
+  const hot = new Float32Array(max * 3);
+  const base = new Float32Array(max * 3);
+  const hotK = new Float32Array(max);
+  const fadePow = new Float32Array(max);
+  const mode = new Uint8Array(max);
+  const pa = new Float32Array(max);
+  const pb = new Float32Array(max);
+  const pc = new Float32Array(max);
+  const owner = new Array(max).fill(null);
+  let n = 0;
+  const F1 = [alp, siz, rot, age, life, s0, s1, a0, rs, drag, buoy, hotK, fadePow, mode, pa, pb, pc];
+  const F3 = [pos, col, vel, hot, base];
+  function kill(i) {
+    const j = --n;
+    if (i === j) {
+      owner[j] = null;
+      return;
+    }
+    for (const a of F1) a[i] = a[j];
+    for (const a of F3) {
+      a[i * 3] = a[j * 3];
+      a[i * 3 + 1] = a[j * 3 + 1];
+      a[i * 3 + 2] = a[j * 3 + 2];
+    }
+    owner[i] = owner[j];
+    owner[j] = null;
+  }
+  /** One particle (o: { x, y, z, vx, vy, vz, life, size0, size1, alpha, hot: Color, base: Color, hotK, fade, drag, buoy, mode, a, b, c, owner }). */
+  function spawn(o) {
+    if (n >= max) return -1;
+    const i = n++;
+    pos[i * 3] = o.x;
+    pos[i * 3 + 1] = o.y;
+    pos[i * 3 + 2] = o.z;
+    vel[i * 3] = o.vx || 0;
+    vel[i * 3 + 1] = o.vy || 0;
+    vel[i * 3 + 2] = o.vz || 0;
+    age[i] = 0;
+    life[i] = Math.max(0.02, o.life);
+    s0[i] = o.size0;
+    s1[i] = o.size1 == null ? o.size0 : o.size1;
+    a0[i] = o.alpha == null ? 1 : o.alpha;
+    rot[i] = Math.random() * Math.PI * 2;
+    rs[i] = (Math.random() - 0.5) * (o.spin == null ? 1.2 : o.spin);
+    drag[i] = o.drag || 0;
+    buoy[i] = o.buoy || 0;
+    hot[i * 3] = o.hot.r;
+    hot[i * 3 + 1] = o.hot.g;
+    hot[i * 3 + 2] = o.hot.b;
+    const b = o.base || o.hot;
+    base[i * 3] = b.r;
+    base[i * 3 + 1] = b.g;
+    base[i * 3 + 2] = b.b;
+    hotK[i] = o.hotK == null ? 0.2 : o.hotK;
+    fadePow[i] = o.fade == null ? 1.4 : o.fade;
+    mode[i] = o.mode || MODE_FREE;
+    pa[i] = o.a || 0;
+    pb[i] = o.b || 0;
+    pc[i] = o.c || 0;
+    owner[i] = o.owner || null;
+    alp[i] = 0;
+    siz[i] = s0[i];
+    col[i * 3] = hot[i * 3];
+    col[i * 3 + 1] = hot[i * 3 + 1];
+    col[i * 3 + 2] = hot[i * 3 + 2];
+    return i;
+  }
+  function update(dt) {
+    let i = 0;
+    while (i < n) {
+      age[i] += dt;
+      if (age[i] >= life[i]) {
+        kill(i);
+        continue;
+      }
+      const k = age[i] / life[i];
+      const i3 = i * 3;
+      const m = mode[i];
+      const O = owner[i];
+      let cut = 1;
+      if (m === MODE_CAP || m === MODE_STEM) {
+        const B = O;
+        const t = B.age;
+        const H = B.height * (1 - Math.exp(-t / 0.6));
+        if (m === MODE_CAP) {
+          const R = B.capR * (0.3 + 0.7 * (1 - Math.exp(-t / 0.55)));
+          const r = B.capr * (0.45 + 0.55 * (1 - Math.exp(-t / 0.5)));
+          const th = pa[i] + t * 0.18;
+          const ph = pb[i] - t * 2.1; // the cap rolls: up in the middle, out over the top, down its outside
+          const rr = R + r * Math.cos(ph) * pc[i];
+          pos[i3] = B.x + Math.cos(th) * rr;
+          pos[i3 + 1] = B.y + H + r * Math.sin(ph) * pc[i] * 0.85;
+          pos[i3 + 2] = B.z + Math.sin(th) * rr;
+        } else {
+          const sUp = Math.min(1, pa[i] + t * 0.28);
+          const th = pb[i] + t * 0.9;
+          const rr = B.stemR * (0.55 + 0.45 * sUp) * pc[i];
+          pos[i3] = B.x + Math.cos(th) * rr;
+          pos[i3 + 1] = B.y + H * sUp * 0.92;
+          pos[i3 + 2] = B.z + Math.sin(th) * rr;
+        }
+      } else {
+        const d = Math.exp(-drag[i] * dt);
+        vel[i3] *= d;
+        vel[i3 + 1] = vel[i3 + 1] * d + buoy[i] * dt;
+        vel[i3 + 2] *= d;
+        pos[i3] += vel[i3] * dt;
+        pos[i3 + 1] += vel[i3 + 1] * dt;
+        pos[i3 + 2] += vel[i3 + 2] * dt;
+        if (m === MODE_TRAIL && O && O.flying) {
+          // a flying rocket keeps its trail at most trailLength long: puffs farther back go
+          const behind = (O.pathDist - pa[i]) / Math.max(1e-6, O.trailLen);
+          if (behind >= 1) {
+            kill(i);
+            continue;
+          }
+          cut = behind > 0.6 ? 1 - (behind - 0.6) / 0.4 : 1;
+        }
+      }
+      const ks = k < hotK[i] ? k / Math.max(1e-6, hotK[i]) : 1;
+      const e = ks * ks * (3 - 2 * ks);
+      const dim = 1 - 0.35 * k;
+      col[i3] = (hot[i3] + (base[i3] - hot[i3]) * e) * dim;
+      col[i3 + 1] = (hot[i3 + 1] + (base[i3 + 1] - hot[i3 + 1]) * e) * dim;
+      col[i3 + 2] = (hot[i3 + 2] + (base[i3 + 2] - hot[i3 + 2]) * e) * dim;
+      const fin = Math.min(1, age[i] / 0.06);
+      alp[i] = a0[i] * fin * Math.pow(1 - k, fadePow[i]) * cut;
+      const g = 1 - (1 - k) * (1 - k);
+      siz[i] = s0[i] + (s1[i] - s0[i]) * g;
+      rot[i] += rs[i] * dt;
+      i++;
+    }
+    geo.setDrawRange(0, n);
+    if (n > 0) {
+      for (const name of ["position", "color", "alpha", "size", "rot"]) {
+        const a = geo.attributes[name];
+        a.clearUpdateRanges?.();
+        a.addUpdateRange?.(0, n * a.itemSize);
+        a.needsUpdate = true;
+      }
+    }
+  }
+  return {
+    points,
+    uniforms,
+    spawn,
+    update,
+    count: () => n,
+    dispose() {
+      geo.dispose();
+      material.dispose();
+    },
+  };
+}
+
+const FLAME_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+// A flame along the cone: hot at the nozzle (v = 1 at the base), fading down its length, flickering.
+const FLAME_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform vec3 uCore;
+uniform float uTime;
+uniform float uPower;
+varying vec2 vUv;
+void main() {
+  float along = 1.0 - vUv.y; // 0 at the nozzle, 1 at the tip
+  float flick = 0.82 + 0.18 * sin(uTime * 61.0 + vUv.x * 37.7) * sin(uTime * 23.0 - along * 9.0);
+  float body = pow(max(0.0, 1.0 - along), 1.6) * flick;
+  vec3 c = mix(uColor, uCore, pow(max(0.0, 1.0 - along * 1.6), 2.0));
+  float a = body * uPower;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(c * a, a);
+}`;
+
+const RING_FRAG = /* glsl */ `
+uniform vec3 uColor;
+uniform float uFade;
+uniform float uWidth;
+varying vec2 vUv;
+void main() {
+  float d = length(vUv - 0.5) * 2.0;
+  float band = smoothstep(1.0 - uWidth, 1.0 - uWidth * 0.35, d) * (1.0 - smoothstep(1.0 - uWidth * 0.35, 1.0, d));
+  float a = band * uFade;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(uColor * a, a);
+}`;
+
+export function createMeetingRoomRockets(deps) {
+  const {
+    THREE,
+    scene,
+    canvas,
+    getCamera,
+    settings = MR_ROCKETS,
+    applyEnvironment = () => {},
+    isActive, // the launcher can be used now (the round on, the player in it)
+    getCarLength, // the player's car's length (world units)
+    getTable, // { mesh, y, cx, cz, hx, hz }: the table's driving surface
+    getObstacles, // meshes a rocket can hit
+    hitCars, // (a, b, radius, ignorePlayer) → { t, point, ctx } | null: the nearest car on the segment a → b
+    onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
+  } = deps;
+  const S = settings;
+
+  // ---- shared resources
+  const puffTex = makePuffTexture(THREE);
+  const glowTex = makeGlowTexture(THREE);
+  const reticleTex = makeReticleTextures(THREE);
+  const smoke = createParticlePool(THREE, { max: S.maxSmoke, additive: false, map: puffTex, renderOrder: 8, name: "rocketSmoke" });
+  const fire = createParticlePool(THREE, { max: S.maxFire, additive: true, map: glowTex, renderOrder: 9, name: "rocketFire" });
+  scene.add(smoke.points);
+  scene.add(fire.points);
+  // One light for the flying rocket's engine and the blasts' flash (made once, so no material ever recompiles for it).
+  const fxLight = new THREE.PointLight(0xff8a3a, 0, 1, 2);
+  fxLight.name = "rocketFxLight";
+  scene.add(fxLight);
+  const blastColors = S.blastColors.map((c) => new THREE.Color(c));
+  const cHotFire = new THREE.Color(1, 0.92, 0.62);
+  const cFireOrange = new THREE.Color(1, 0.42, 0.08);
+  const cTrailHot = new THREE.Color(1, 0.72, 0.38);
+  const cTrail = new THREE.Color(S.trailColor);
+  const cSpark = new THREE.Color(1, 0.85, 0.45);
+  const cWhite = new THREE.Color(1, 1, 1);
+
+  // Shockwave rings and flashes (a few, reused).
+  const ringGeo = new THREE.PlaneGeometry(1, 1);
+  ringGeo.rotateX(-Math.PI / 2);
+  const rings = [];
+  const flashes = [];
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color() }, uFade: { value: 0 }, uWidth: { value: 0.3 } },
+      vertexShader: FLAME_VERT,
+      fragmentShader: RING_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(ringGeo, m);
+    ring.name = "rocketShockwave";
+    ring.visible = false;
+    ring.renderOrder = 7;
+    ring.frustumCulled = false;
+    scene.add(ring);
+    rings.push({ mesh: ring, t: -1, life: 0.6, maxR: 1 });
+    const fm = new THREE.SpriteMaterial({
+      map: glowTex,
+      color: 0xfff0d0,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const fl = new THREE.Sprite(fm);
+    fl.name = "rocketFlash";
+    fl.visible = false;
+    fl.renderOrder = 10;
+    scene.add(fl);
+    flashes.push({ sprite: fl, t: -1, life: 0.3, size: 1 });
+  }
+
+  // ---- the target marker
+  const marker = new THREE.Group();
+  marker.name = "rocketTargetMarker";
+  marker.visible = false;
+  const markerGeo = new THREE.PlaneGeometry(1, 1);
+  markerGeo.rotateX(-Math.PI / 2);
+  const mkMarkerMat = (map, opacity, additive) =>
+    new THREE.MeshBasicMaterial({
+      map,
+      color: S.markerColor,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      toneMapped: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+  const markerGlow = new THREE.Mesh(markerGeo, mkMarkerMat(reticleTex.glow, 0.9, true));
+  const markerOuter = new THREE.Mesh(markerGeo, mkMarkerMat(reticleTex.outer, 1, false));
+  const markerInner = new THREE.Mesh(markerGeo, mkMarkerMat(reticleTex.inner, 0.95, false));
+  const markerPulse = new THREE.Mesh(markerGeo, mkMarkerMat(reticleTex.glow, 0, true));
+  markerGlow.scale.setScalar(1.25);
+  markerInner.position.y = 0.0004;
+  markerOuter.position.y = 0.0002;
+  [markerGlow, markerOuter, markerInner, markerPulse].forEach((m, i) => {
+    m.renderOrder = 4 + i * 0.01;
+    m.frustumCulled = false;
+    marker.add(m);
+  });
+  scene.add(marker);
+  const markerState = {
+    on: false, // toggled by right-click
+    shown: 0, // 0..1: its pop in / out
+    valid: false, // it has a place on the table
+    pos: new THREE.Vector3(),
+    spin: 0,
+    pulse: 0,
+    lock: 0,
+  };
+  const cMarker = new THREE.Color(S.markerColor);
+  const cLock = new THREE.Color(S.markerLockColor);
+
+  // ---- input
+  const mouse = { ndc: new THREE.Vector2(), has: false, down: [null, null, null] };
+  const raycaster = new THREE.Raycaster();
+  function updateMouse(e) {
+    const r = canvas.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    mouse.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    mouse.has = true;
+  }
+  const onPointerMove = (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    updateMouse(e);
+  };
+  const onPointerDown = (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    updateMouse(e);
+    if (e.button === 0 || e.button === 2) mouse.down[e.button] = { x: e.clientX, y: e.clientY, t: performance.now() };
+  };
+  const CLICK_MOVE_PX = 6;
+  const CLICK_MAX_MS = 450;
+  const onPointerUp = (e) => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    const d = mouse.down[e.button];
+    mouse.down[e.button] = null;
+    if (!d || !isActive()) return;
+    const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (moved > CLICK_MOVE_PX) return; // a drag (the camera), not a click
+    if (e.button === 2) markerState.on = !markerState.on;
+    else if (e.button === 0 && performance.now() - d.t <= CLICK_MAX_MS && markerState.on) fire_();
+  };
+  const onContextMenu = (e) => {
+    if (isActive()) e.preventDefault();
+  };
+  canvas.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("contextmenu", onContextMenu);
+
+  // ---- the launcher (on the player's car)
+  let L = null; // { model, pivot, yaw, rockets: [...], next, modelLen }
+  const _v1 = new THREE.Vector3();
+  const _v2 = new THREE.Vector3();
+  const _v3 = new THREE.Vector3();
+  const _m1 = new THREE.Matrix4();
+  const _box = new THREE.Box3();
+  const _up = new THREE.Vector3(0, 1, 0);
+
+  function metal(color, metalness, roughness, extra = {}) {
+    const m = new THREE.MeshPhysicalMaterial({ color, metalness, roughness, envMapIntensity: 1, ...extra });
+    applyEnvironment(m);
+    return m;
+  }
+
+  function makeFlame(nozzleRadius) {
+    const g = new THREE.Group();
+    g.name = "rocketFlame";
+    const mk = (color, core, r, len, power) => {
+      const geo = new THREE.ConeGeometry(r, len, 18, 1, true);
+      geo.translate(0, -len / 2, 0); // base at the nozzle (y = 0), the tip down -y
+      geo.rotateX(Math.PI / 2); // … along -z (out of the nozzle, behind the rocket); +y: the base
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(color) },
+          uCore: { value: new THREE.Color(core) },
+          uTime: { value: 0 },
+          uPower: { value: power },
+        },
+        vertexShader: FLAME_VERT,
+        fragmentShader: FLAME_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 9;
+      mesh.userData.skipBounds = true;
+      mesh.userData.basePower = power;
+      return mesh;
+    };
+    const len = nozzleRadius * S.flameLength;
+    const outer = mk(S.flameColor, 0xffc070, nozzleRadius * 1.25, len, 0.75);
+    const core = mk(0xffb060, S.flameCoreColor, nozzleRadius * 0.7, len * 0.55, 1.2);
+    g.add(outer, core);
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color: S.flameColor,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    glow.scale.setScalar(nozzleRadius * 7);
+    glow.position.z = -nozzleRadius * 0.6;
+    glow.renderOrder = 9;
+    glow.userData.skipBounds = true;
+    g.add(glow);
+    g.userData.parts = { outer, core, glow, len, r: nozzleRadius };
+    g.visible = false;
+    return g;
+  }
+
+  function setFlame(rk, power, time) {
+    const f = rk.flame;
+    f.visible = power > 0.002;
+    if (!f.visible) return;
+    const p = f.userData.parts;
+    const flick = 0.85 + 0.15 * Math.sin(time * 47 + rk.index) * Math.sin(time * 19.3);
+    for (const m of [p.outer, p.core]) {
+      m.material.uniforms.uTime.value = time;
+      m.material.uniforms.uPower.value = m.userData.basePower * power;
+      m.scale.set(1, 1, 0.4 + 0.6 * power * flick);
+    }
+    p.glow.material.opacity = Math.min(1, power) * (0.75 + 0.25 * flick);
+    p.glow.scale.setScalar(p.r * 7 * (0.6 + 0.4 * power) * flick);
+    rk.nozzleMat.emissiveIntensity = 1.6 * power;
+  }
+
+  /**
+   * Sets the launcher up on the player's car model (before the car is placed and measured): its materials, the
+   * turning group (top + rockets) about rocketCarAxis, each rocket a unit; none of it counts in the car's bounds.
+   */
+  function attachLauncher(model) {
+    const parts = findCarRocketLauncherParts(model);
+    const C = CAR_ROCKET_LAUNCHER;
+    const missing = [
+      ...C.staticParts,
+      C.top,
+      ...C.rockets.flatMap((r) => [r.body, r.wings, r.nozzle]),
+    ].filter((n) => !parts[n]);
+    if (missing.length) {
+      console.warn("[MeetingRoom] rocket launcher parts missing in the car model:", missing);
+      return false;
+    }
+    model.updateMatrixWorld(true);
+    // The model's length (no launcher): lengths in car lengths → model units.
+    _box.makeEmpty();
+    model.traverse((o) => {
+      if (!o.isMesh || parts[o.name] || /^canon-|physic|collider/i.test(o.name)) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      _box.union(new THREE.Box3().copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+    });
+    const modelLen = Math.max(1e-3, _box.max.z - _box.min.z);
+
+    // Materials
+    const blackMatte = metal(0x1b1c1f, 0.75, 0.62);
+    const blackDarker = metal(0x07080a, 0.8, 0.5);
+    const silver = metal(0xd9dde2, 1.0, 0.16, { envMapIntensity: 1.6, clearcoat: 0.4, clearcoatRoughness: 0.12 });
+    const whiteMatte = metal(0xe9eaec, 0.35, 0.58);
+    const redMatte = metal(0xc8141e, 0.4, 0.55);
+    const setMat = (o, m) => {
+      o.traverse((n) => {
+        if (n.isMesh) n.material = m;
+      });
+    };
+    setMat(parts.rocketCarBase, blackMatte);
+    setMat(parts.rocketCarTop, blackMatte);
+    setMat(parts.rocketCarAxis, silver);
+    setMat(parts.rocketCarScrews, blackDarker);
+
+    // The turning group, on the axis (turning about its up).
+    const axisBox = new THREE.Box3().setFromObject(parts.rocketCarAxis);
+    const axisCenter = axisBox.getCenter(new THREE.Vector3());
+    const pivot = new THREE.Group();
+    pivot.name = "rocketLauncherTurret";
+    pivot.position.copy(model.worldToLocal(axisCenter.clone()));
+    model.add(pivot);
+    pivot.updateMatrixWorld(true);
+    pivot.attach(parts.rocketCarTop);
+
+    const rockets = C.rockets.map((names, index) => {
+      const body = parts[names.body];
+      const wings = parts[names.wings];
+      const nozzle = parts[names.nozzle];
+      setMat(body, whiteMatte);
+      setMat(wings, redMatte);
+      // A jet nozzle: dark heat-tinted metal, bronze / blue tones (its own copy: it glows while the engine burns).
+      const nozzleMat = metal(0x3a3430, 0.95, 0.32, {
+        sheen: 1,
+        sheenColor: new THREE.Color(0x3c5a9a),
+        sheenRoughness: 0.4,
+        iridescence: 0.55,
+        iridescenceIOR: 1.6,
+        iridescenceThicknessRange: [260, 520],
+        emissive: new THREE.Color(0xff5a1a),
+        emissiveIntensity: 0,
+        envMapIntensity: 1.3,
+      });
+      setMat(nozzle, nozzleMat);
+      const bc = new THREE.Box3().setFromObject(body).getCenter(new THREE.Vector3());
+      const nc = new THREE.Box3().setFromObject(nozzle).getCenter(new THREE.Vector3());
+      // Its frame: +z its nose (nozzle → body), +y up-ish.
+      const fwd = _v1.copy(bc).sub(nc).normalize().clone();
+      const right = _v2.crossVectors(_up, fwd).normalize().clone();
+      const upv = _v3.crossVectors(fwd, right).normalize().clone();
+      const g = new THREE.Group();
+      g.name = "rocket" + (index + 1);
+      _m1.makeBasis(right, upv, fwd);
+      g.quaternion.setFromRotationMatrix(_m1);
+      g.position.copy(bc);
+      model.add(g);
+      g.updateMatrixWorld(true);
+      g.attach(body);
+      g.attach(wings);
+      g.attach(nozzle);
+      pivot.attach(g);
+      // The flame at the nozzle's back: the nozzle's box in the rocket's own frame (its nose +z).
+      g.updateMatrixWorld(true);
+      const nb = new THREE.Box3();
+      _m1.copy(g.matrixWorld).invert();
+      nozzle.traverse((n) => {
+        if (!n.isMesh) return;
+        if (!n.geometry.boundingBox) n.geometry.computeBoundingBox();
+        nb.union(new THREE.Box3().copy(n.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(_m1, n.matrixWorld)));
+      });
+      const nbSize = nb.getSize(new THREE.Vector3());
+      const nozzleR = Math.max(1e-3, Math.max(nbSize.x, nbSize.y) * 0.5);
+      const back = nb.getCenter(new THREE.Vector3());
+      back.z = nb.min.z;
+      const flame = makeFlame(nozzleR);
+      flame.position.copy(back);
+      g.add(flame);
+      const tail = new THREE.Object3D(); // where the smoke comes out
+      tail.position.copy(back);
+      tail.position.z -= nozzleR * 1.2;
+      g.add(tail);
+      return {
+        index,
+        group: g,
+        flame,
+        tail,
+        nozzleMat,
+        restPos: g.position.clone(),
+        restQuat: g.quaternion.clone(),
+        state: "ready", // ready | rise | ignite | fly | gone | reload
+        t: 0,
+        // flight
+        p0: new THREE.Vector3(),
+        p1: new THREE.Vector3(),
+        p2: new THREE.Vector3(),
+        p3: new THREE.Vector3(),
+        lut: new Float32Array(33),
+        len: 1,
+        dist: 0,
+        speed: 0,
+        prev: new THREE.Vector3(),
+        flying: false,
+        pathDist: 0,
+        trailLen: 1,
+        nextPuff: 0,
+      };
+    });
+    // None of it in the car's bounds (its collider, its size, its shadow).
+    for (const name in parts) parts[name].traverse((n) => (n.userData.skipBounds = true));
+    L = { model, pivot, yaw: 0, rockets, next: 0, modelLen, busy: null };
+    return true;
+  }
+
+  // ---- the curve
+  function bez(rk, u, out) {
+    const a = 1 - u;
+    const b0 = a * a * a;
+    const b1 = 3 * a * a * u;
+    const b2 = 3 * a * u * u;
+    const b3 = u * u * u;
+    return out
+      .copy(rk.p0)
+      .multiplyScalar(b0)
+      .addScaledVector(rk.p1, b1)
+      .addScaledVector(rk.p2, b2)
+      .addScaledVector(rk.p3, b3);
+  }
+  function bezTangent(rk, u, out) {
+    const a = 1 - u;
+    out.copy(rk.p1).sub(rk.p0).multiplyScalar(3 * a * a);
+    out.addScaledVector(_v3.copy(rk.p2).sub(rk.p1), 6 * a * u);
+    out.addScaledVector(_v3.copy(rk.p3).sub(rk.p2), 3 * u * u);
+    return out;
+  }
+  function buildLut(rk) {
+    const N = 32;
+    let acc = 0;
+    bez(rk, 0, _v1);
+    rk.lut[0] = 0;
+    for (let i = 1; i <= N; i++) {
+      bez(rk, i / N, _v2);
+      acc += _v2.distanceTo(_v1);
+      rk.lut[i] = acc;
+      _v1.copy(_v2);
+    }
+    rk.len = Math.max(1e-4, acc);
+  }
+  function uAt(rk, s) {
+    const N = 32;
+    if (s <= 0) return 0;
+    if (s >= rk.len) return 1;
+    let lo = 0;
+    let hi = N;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (rk.lut[mid] < s) lo = mid;
+      else hi = mid;
+    }
+    const a = rk.lut[lo];
+    const b = rk.lut[hi];
+    return (lo + (b > a ? (s - a) / (b - a) : 0)) / N;
+  }
+
+  // ---- firing
+  function fire_() {
+    if (!L || L.busy || !markerState.valid) return;
+    const rk = L.rockets[L.next];
+    if (rk.state !== "ready") return;
+    L.busy = rk;
+    L.next = (L.next + 1) % L.rockets.length;
+    rk.state = "rise";
+    rk.t = 0;
+    rk.target = markerState.pos.clone();
+    // a little cold-gas puff as it leaves its rail
+    const len = getCarLength();
+    rk.group.updateMatrixWorld(true);
+    rk.tail.getWorldPosition(_v1);
+    for (let i = 0; i < 6; i++) {
+      smoke.spawn({
+        x: _v1.x,
+        y: _v1.y,
+        z: _v1.z,
+        vx: (Math.random() - 0.5) * len * 0.6,
+        vy: Math.random() * len * 0.3,
+        vz: (Math.random() - 0.5) * len * 0.6,
+        drag: 3,
+        buoy: len * 0.1,
+        life: 0.7 + Math.random() * 0.4,
+        size0: len * 0.06,
+        size1: len * 0.22,
+        alpha: 0.35,
+        hot: cWhite,
+        base: cTrail,
+      });
+    }
+  }
+
+  function beginFlight(rk, len) {
+    // out of the launcher, into the world (same place, size and turn)
+    scene.attach(rk.group);
+    rk.group.updateMatrixWorld(true);
+    rk.p0.copy(rk.group.position);
+    const fwd = _v1.set(0, 0, 1).applyQuaternion(rk.group.quaternion).normalize();
+    const T = rk.target;
+    const D = Math.hypot(T.x - rk.p0.x, T.z - rk.p0.z);
+    const h = THREE.MathUtils.clamp(D * S.arcShare, S.arcMin * len, S.arcMax * len);
+    rk.p1.copy(rk.p0).addScaledVector(fwd, Math.max(0.5 * len, D * 0.3));
+    rk.p1.y = Math.max(rk.p1.y, rk.p0.y + h * 0.6);
+    // come down onto the target from above, a little from the launch side
+    const back = _v2.set(rk.p0.x - T.x, 0, rk.p0.z - T.z);
+    if (back.lengthSq() > 1e-8) back.normalize();
+    rk.p2.copy(T).addScaledVector(back, D * 0.18);
+    rk.p2.y = Math.max(T.y, rk.p0.y) + h;
+    rk.p3.copy(T);
+    buildLut(rk);
+    rk.dist = 0;
+    rk.state = "fly";
+    rk.t = 0;
+    rk.flying = true;
+    rk.pathDist = 0;
+    rk.trailLen = S.trailLength * len;
+    rk.nextPuff = 0;
+    rk.prev.copy(rk.p0);
+    rk.spinAngle = 0;
+  }
+
+  function explode(rk, point, directCtx, len) {
+    rk.flying = false;
+    rk.state = "gone";
+    rk.t = 0;
+    rk.group.visible = false;
+    setFlame(rk, 0, 0);
+    if (L && L.busy === rk) L.busy = null;
+    spawnBlast(point, len);
+    try {
+      onBlast(point, S.blastRadius * len, directCtx);
+    } catch (e) {
+      console.warn("[MeetingRoom] rocket blast:", e);
+    }
+  }
+
+  function reloadRocket(rk) {
+    // back in its place in the launcher (in the turning group), grown in
+    L.pivot.add(rk.group);
+    rk.group.position.copy(rk.restPos);
+    rk.group.quaternion.copy(rk.restQuat);
+    rk.group.scale.setScalar(1e-3);
+    rk.group.visible = true;
+    rk.nozzleMat.emissiveIntensity = 0;
+    rk.state = "reload";
+    rk.t = 0;
+  }
+
+  // ---- the blast
+  const blasts = [];
+  function spawnBlast(p, len) {
+    const table = getTable();
+    const onTable = table && p.y - table.y < len * 0.5;
+    const gy = onTable ? table.y : p.y;
+    const B = {
+      x: p.x,
+      y: gy,
+      z: p.z,
+      age: 0,
+      life: S.blastDurationSec,
+      height: S.blastHeight * len,
+      capR: S.blastCapRadius * len,
+      capr: S.blastCapRadius * len * 0.55,
+      stemR: S.blastCapRadius * len * 0.32,
+    };
+    blasts.push(B);
+    const pick = () => blastColors[(Math.random() * blastColors.length) | 0];
+    const life = S.blastDurationSec;
+    // the cap: a rolling ring
+    for (let i = 0; i < 120; i++) {
+      smoke.spawn({
+        x: p.x,
+        y: gy,
+        z: p.z,
+        mode: MODE_CAP,
+        owner: B,
+        a: Math.random() * Math.PI * 2,
+        b: Math.random() * Math.PI * 2,
+        c: Math.sqrt(Math.random()),
+        life: life * (0.65 + Math.random() * 0.35),
+        size0: len * 0.32,
+        size1: len * (0.75 + Math.random() * 0.35),
+        alpha: 0.92,
+        hot: cHotFire,
+        base: pick(),
+        hotK: 0.16,
+        fade: 1.6,
+      });
+    }
+    // the column
+    for (let i = 0; i < 50; i++) {
+      smoke.spawn({
+        x: p.x,
+        y: gy,
+        z: p.z,
+        mode: MODE_STEM,
+        owner: B,
+        a: Math.random(),
+        b: Math.random() * Math.PI * 2,
+        c: Math.sqrt(Math.random()),
+        life: life * (0.55 + Math.random() * 0.35),
+        size0: len * 0.22,
+        size1: len * (0.45 + Math.random() * 0.2),
+        alpha: 0.85,
+        hot: cHotFire,
+        base: pick(),
+        hotK: 0.2,
+        fade: 1.5,
+      });
+    }
+    // dust rolling out along the table at its base
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * Math.PI * 2 + Math.random() * 0.2;
+      const sp = len * (2.6 + Math.random() * 1.6);
+      smoke.spawn({
+        x: p.x + Math.cos(a) * len * 0.1,
+        y: gy + len * 0.05,
+        z: p.z + Math.sin(a) * len * 0.1,
+        vx: Math.cos(a) * sp,
+        vy: len * (0.05 + Math.random() * 0.2),
+        vz: Math.sin(a) * sp,
+        drag: 2.8,
+        buoy: len * 0.06,
+        life: 1.2 + Math.random() * 0.9,
+        size0: len * 0.18,
+        size1: len * (0.5 + Math.random() * 0.25),
+        alpha: 0.7,
+        hot: cHotFire,
+        base: pick(),
+        hotK: 0.12,
+      });
+    }
+    // the fireball
+    for (let i = 0; i < 42; i++) {
+      _v1.set(Math.random() - 0.5, Math.random() * 0.8 + 0.1, Math.random() - 0.5).normalize();
+      const sp = len * (1 + Math.random() * 2.4);
+      fire.spawn({
+        x: p.x,
+        y: gy + len * 0.08,
+        z: p.z,
+        vx: _v1.x * sp,
+        vy: _v1.y * sp,
+        vz: _v1.z * sp,
+        drag: 3.4,
+        buoy: len * 0.8,
+        life: 0.35 + Math.random() * 0.45,
+        size0: len * 0.42,
+        size1: len * (0.8 + Math.random() * 0.4),
+        alpha: 0.9,
+        hot: cHotFire,
+        base: cFireOrange,
+        hotK: 0.4,
+        fade: 1.2,
+      });
+    }
+    // sparks
+    for (let i = 0; i < 26; i++) {
+      _v1.set(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize();
+      const sp = len * (3 + Math.random() * 3);
+      fire.spawn({
+        x: p.x,
+        y: gy + len * 0.08,
+        z: p.z,
+        vx: _v1.x * sp,
+        vy: _v1.y * sp,
+        vz: _v1.z * sp,
+        drag: 1.2,
+        buoy: -len * 9,
+        life: 0.5 + Math.random() * 0.5,
+        size0: len * 0.07,
+        size1: len * 0.03,
+        alpha: 1,
+        hot: cSpark,
+        base: pick(),
+        hotK: 0.5,
+        fade: 1,
+        spin: 0,
+      });
+    }
+    // shockwave ring
+    const ring = rings.find((r) => r.t < 0) || rings[0];
+    ring.t = 0;
+    ring.life = 0.6;
+    ring.maxR = S.blastRadius * len * 1.1;
+    ring.mesh.position.set(p.x, gy + 0.002, p.z);
+    ring.mesh.material.uniforms.uColor.value.copy(pick()).lerp(cWhite, 0.15);
+    ring.mesh.visible = true;
+    // flash
+    const fl = flashes.find((f) => f.t < 0) || flashes[0];
+    fl.t = 0;
+    fl.size = len * 2.2;
+    fl.sprite.position.set(p.x, gy + len * 0.3, p.z);
+    fl.sprite.visible = true;
+    lightFlash.t = 0;
+    lightFlash.pos.set(p.x, gy + len * 0.5, p.z);
+    lightFlash.range = len * 8;
+  }
+  const lightFlash = { t: -1, pos: new THREE.Vector3(), range: 1 };
+
+  // ---- per frame
+  let time = 0;
+  function updateMarker(dt, len) {
+    const active = isActive();
+    if (!active) markerState.on = false;
+    const table = getTable();
+    const cam = getCamera();
+    if (markerState.on && mouse.has && table && table.mesh && cam) {
+      raycaster.setFromCamera(mouse.ndc, cam);
+      const hits = raycaster.intersectObject(table.mesh, true);
+      for (const h of hits) {
+        // the table's top only (where the cars drive), within the area they drive on
+        if (Math.abs(h.point.y - table.y) > len * 0.05) continue;
+        if (Math.abs(h.point.x - table.cx) > table.hx || Math.abs(h.point.z - table.cz) > table.hz) continue;
+        markerState.pos.set(h.point.x, table.y, h.point.z);
+        markerState.valid = true;
+        break;
+      }
+    }
+    const want = markerState.on && markerState.valid ? 1 : 0;
+    markerState.shown += (want - markerState.shown) * Math.min(1, dt * 14);
+    if (want === 0 && markerState.shown < 0.02) markerState.shown = 0;
+    marker.visible = markerState.shown > 0;
+    if (!marker.visible) return;
+    const locked = L && L.busy && L.busy.state !== "rise" ? 1 : 0;
+    markerState.lock += (locked - markerState.lock) * Math.min(1, dt * 8);
+    markerState.spin += dt * (0.9 + markerState.lock * 2.2);
+    markerState.pulse = (markerState.pulse + dt * (1.1 + markerState.lock * 1.6)) % 1;
+    const size = S.markerSize * len * (1.5 - 0.5 * markerState.shown);
+    marker.position.set(markerState.pos.x, markerState.pos.y + S.markerLift, markerState.pos.z);
+    marker.scale.setScalar(size);
+    markerOuter.rotation.y = markerState.spin * 0.6;
+    markerInner.rotation.y = -markerState.spin;
+    const tint = markerOuter.material.color.copy(cMarker).lerp(cLock, markerState.lock);
+    markerInner.material.color.copy(tint);
+    markerGlow.material.color.copy(tint);
+    markerPulse.material.color.copy(tint);
+    const breathe = 0.9 + 0.1 * Math.sin(time * 6);
+    markerOuter.material.opacity = markerState.shown;
+    markerInner.material.opacity = 0.95 * markerState.shown * breathe;
+    markerGlow.material.opacity = 0.75 * markerState.shown * breathe;
+    markerPulse.scale.setScalar(0.4 + markerState.pulse * 1.1);
+    markerPulse.material.opacity = 0.7 * (1 - markerState.pulse) * markerState.shown;
+  }
+
+  function updateLauncherAim(dt) {
+    if (!L) return;
+    let target = 0;
+    if (markerState.on && markerState.valid) {
+      const parent = L.pivot.parent;
+      parent.updateWorldMatrix(true, false);
+      _v1.copy(markerState.pos);
+      parent.worldToLocal(_v1);
+      const dx = _v1.x - L.pivot.position.x;
+      const dz = _v1.z - L.pivot.position.z;
+      if (dx * dx + dz * dz > 1e-8) target = Math.atan2(dx, dz);
+    }
+    let d = target - L.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const k = 1 - Math.exp(-dt / Math.max(1e-3, S.turnSmooth));
+    const maxStep = THREE.MathUtils.degToRad(S.turnSpeedDeg) * dt;
+    L.yaw += THREE.MathUtils.clamp(d * k, -maxStep, maxStep);
+    L.pivot.rotation.set(0, L.yaw, 0);
+  }
+
+  function updateRockets(dt, len) {
+    if (!L) return;
+    let lightOn = 0;
+    for (const rk of L.rockets) {
+      rk.t += dt;
+      if (rk.state === "rise") {
+        const u = Math.min(1, rk.t / S.riseTime);
+        const e = u * u * (3 - 2 * u);
+        // up out of its rail (the launcher's up, in model units)
+        rk.group.position.copy(rk.restPos);
+        rk.group.position.y += S.riseHeight * L.modelLen * e;
+        if (u >= 1) {
+          rk.state = "ignite";
+          rk.t = 0;
+        }
+      } else if (rk.state === "ignite") {
+        const u = Math.min(1, rk.t / S.igniteTime);
+        rk.group.position.copy(rk.restPos);
+        rk.group.position.y += S.riseHeight * L.modelLen + Math.sin(time * 60) * L.modelLen * 0.002;
+        setFlame(rk, 0.25 + 0.75 * u, time);
+        lightOn = Math.max(lightOn, 0.6 * u);
+        rk.group.updateMatrixWorld(true);
+        rk.tail.getWorldPosition(_v1);
+        if (Math.random() < 0.6) {
+          smoke.spawn({
+            x: _v1.x,
+            y: _v1.y,
+            z: _v1.z,
+            vx: (Math.random() - 0.5) * len * 0.5,
+            vy: len * 0.1,
+            vz: (Math.random() - 0.5) * len * 0.5,
+            drag: 2.5,
+            buoy: len * 0.15,
+            life: 0.9,
+            size0: len * 0.08,
+            size1: len * 0.3,
+            alpha: S.trailOpacity * 0.7,
+            hot: cTrailHot,
+            base: cTrail,
+            hotK: 0.1,
+          });
+        }
+        if (u >= 1) beginFlight(rk, len);
+      } else if (rk.state === "fly") {
+        const accel = Math.min(1, rk.t / Math.max(1e-3, S.accelTime));
+        const share = S.launchSpeedShare + (1 - S.launchSpeedShare) * accel * accel * (3 - 2 * accel);
+        rk.speed = S.flightSpeed * len * share;
+        rk.dist += rk.speed * dt;
+        const u = uAt(rk, rk.dist);
+        rk.prev.copy(rk.group.position);
+        bez(rk, u, rk.group.position);
+        bezTangent(rk, u, _v2);
+        if (_v2.lengthSq() < 1e-10) _v2.copy(rk.group.position).sub(rk.prev);
+        _v3.copy(rk.group.position).add(_v2);
+        rk.group.up.set(0, 1, 0);
+        rk.group.lookAt(_v3);
+        rk.spinAngle += S.spin * dt;
+        rk.group.rotateZ(rk.spinAngle);
+        rk.group.updateMatrixWorld(true);
+        setFlame(rk, 1, time);
+        lightOn = 1;
+        // hits along this frame's way
+        const segLen = rk.group.position.distanceTo(rk.prev);
+        let hit = null;
+        if (segLen > 1e-6) {
+          const radius = S.hitRadius * len;
+          const carHit = hitCars(rk.prev, rk.group.position, radius, rk.t < S.armDelay);
+          if (carHit) hit = { t: carHit.t, point: carHit.point, ctx: carHit.ctx };
+          const obs = getObstacles();
+          if (obs && obs.length) {
+            _v1.copy(rk.group.position).sub(rk.prev).normalize();
+            raycaster.set(rk.prev, _v1);
+            raycaster.near = 0;
+            raycaster.far = segLen + radius;
+            const r = raycaster.intersectObjects(obs, false);
+            if (r.length) {
+              const t = Math.min(1, r[0].distance / segLen);
+              if (!hit || t < hit.t) hit = { t, point: r[0].point.clone(), ctx: null };
+            }
+            raycaster.far = Infinity;
+          }
+        }
+        // smoke along the way
+        const travelled = rk.pathDist + segLen;
+        while (rk.nextPuff <= travelled) {
+          const f = segLen > 1e-6 ? (rk.nextPuff - rk.pathDist) / segLen : 1;
+          rk.tail.getWorldPosition(_v1);
+          _v1.addScaledVector(_v3.copy(rk.prev).sub(rk.group.position), 1 - Math.min(1, Math.max(0, f)));
+          smoke.spawn({
+            x: _v1.x,
+            y: _v1.y,
+            z: _v1.z,
+            vx: (Math.random() - 0.5) * len * 0.12,
+            vy: (Math.random() - 0.3) * len * 0.12,
+            vz: (Math.random() - 0.5) * len * 0.12,
+            drag: 1.4,
+            buoy: len * 0.12,
+            life: S.trailFadeSec * (0.8 + Math.random() * 0.4),
+            size0: S.trailSize[0] * len,
+            size1: S.trailSize[1] * len * (0.8 + Math.random() * 0.4),
+            alpha: S.trailOpacity,
+            hot: cTrailHot,
+            base: cTrail,
+            hotK: 0.06,
+            fade: 1.2,
+            mode: MODE_TRAIL,
+            owner: rk,
+            a: rk.nextPuff,
+          });
+          // a few embers just behind the nozzle
+          if (Math.random() < 0.5) {
+            fire.spawn({
+              x: _v1.x,
+              y: _v1.y,
+              z: _v1.z,
+              vx: (Math.random() - 0.5) * len * 0.3,
+              vy: (Math.random() - 0.5) * len * 0.3,
+              vz: (Math.random() - 0.5) * len * 0.3,
+              drag: 4,
+              life: 0.12 + Math.random() * 0.12,
+              size0: len * 0.1,
+              size1: len * 0.04,
+              alpha: 0.8,
+              hot: cHotFire,
+              base: cFireOrange,
+              hotK: 0.5,
+              fade: 1,
+            });
+          }
+          rk.nextPuff += S.trailSpacing * len;
+        }
+        rk.pathDist = travelled;
+        fxLight.position.copy(rk.group.position);
+        if (hit) {
+          _v1.copy(rk.prev).lerp(rk.group.position, hit.t);
+          explode(rk, hit.point || _v1, hit.ctx, len);
+        } else if (u >= 1 || rk.t > S.maxFlightSec) {
+          explode(rk, rk.group.position.clone(), null, len);
+        }
+      } else if (rk.state === "gone") {
+        if (rk.t >= S.reloadDelaySec) reloadRocket(rk);
+      } else if (rk.state === "reload") {
+        const u = Math.min(1, rk.t / Math.max(1e-3, S.reloadSec));
+        const e = 1 - Math.pow(1 - u, 3);
+        rk.group.scale.setScalar(Math.max(1e-3, e * (1 + 0.12 * Math.sin(u * Math.PI))));
+        if (u >= 1) {
+          rk.group.scale.setScalar(1);
+          rk.state = "ready";
+        }
+      }
+    }
+    // the one light: the flying engine's glow, or a blast's flash
+    let li = lightOn * S.blastLight * 0.3;
+    let range = len * 4;
+    if (lightFlash.t >= 0) {
+      lightFlash.t += dt;
+      const k = lightFlash.t / 0.45;
+      if (k >= 1) lightFlash.t = -1;
+      else {
+        const fl = S.blastLight * (1 - k) * (1 - k);
+        if (fl > li) {
+          li = fl;
+          range = lightFlash.range;
+          fxLight.position.copy(lightFlash.pos);
+        }
+      }
+    }
+    fxLight.intensity = li;
+    fxLight.distance = range;
+  }
+
+  function updateBlasts(dt) {
+    for (let i = blasts.length - 1; i >= 0; i--) {
+      const B = blasts[i];
+      B.age += dt;
+      if (B.age > B.life + 0.5) blasts.splice(i, 1);
+    }
+    for (const r of rings) {
+      if (r.t < 0) continue;
+      r.t += dt;
+      const k = r.t / r.life;
+      if (k >= 1) {
+        r.t = -1;
+        r.mesh.visible = false;
+        continue;
+      }
+      const e = 1 - Math.pow(1 - k, 3);
+      const d = r.maxR * 2 * (0.08 + 0.92 * e);
+      r.mesh.scale.set(d, 1, d);
+      r.mesh.material.uniforms.uFade.value = (1 - k) * (1 - k) * 0.9;
+      r.mesh.material.uniforms.uWidth.value = 0.35 - 0.2 * k;
+    }
+    for (const f of flashes) {
+      if (f.t < 0) continue;
+      f.t += dt;
+      const k = f.t / f.life;
+      if (k >= 1) {
+        f.t = -1;
+        f.sprite.visible = false;
+        continue;
+      }
+      f.sprite.scale.setScalar(f.size * (0.6 + 0.6 * k));
+      f.sprite.material.opacity = 0.85 * (1 - k) * (1 - k);
+    }
+  }
+
+  function update(dt) {
+    time += dt;
+    const len = Math.max(1e-4, getCarLength() || 0);
+    updateMarker(dt, len);
+    updateLauncherAim(dt);
+    updateRockets(dt, len);
+    updateBlasts(dt);
+    smoke.update(dt);
+    fire.update(dt);
+    const cam = getCamera();
+    if (cam && cam.isPerspectiveCamera) {
+      const s = canvas.height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5));
+      smoke.uniforms.uScale.value = s;
+      fire.uniforms.uScale.value = s;
+    }
+  }
+
+  return {
+    attachLauncher,
+    update,
+    isTargeting: () => markerState.on,
+    settings: S,
+    dispose() {
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+      smoke.dispose();
+      fire.dispose();
+    },
+  };
+}

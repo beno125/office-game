@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Label, Panel, Snap } from "./ui/ui.jsx";
 import "./ui/loaders.css";
 import { createCameraDrag } from "./cameraDrag.js";
+import { stripCarRocketLauncher } from "./carRocketLauncher.js";
 import { startTransitionStrips, stripSequenceAt, STRIP_SEQUENCE, TRANSITION_STRIPS } from "./transitionStrips.js";
 
 const TRANSITION_DURATION = 8600;
@@ -369,13 +370,14 @@ export default function WorldTransition({ onComplete, description }) {
 
       const loader = new GLTFLoader();
       loader.load(
-        `${import.meta.env.BASE_URL}office-scene-optimized/car-game16.glb`,
+        `${import.meta.env.BASE_URL}office-scene-optimized/car-game20.glb`,
         (gltf) => {
           if (disposed) {
             disposeObject(gltf.scene);
             return;
           }
           const car = gltf.scene;
+          stripCarRocketLauncher(car); // the rocket launcher is the meeting room's only
           const chromeMaterial = new THREE.MeshPhysicalMaterial({
             color: 0xc8ccd0,
             metalness: 0.9,

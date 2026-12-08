@@ -34,6 +34,8 @@ import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
 import { createCarSuspension } from "../game/carSuspension.js";
+import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
+import { createMeetingRoomRockets, MR_ROCKETS } from "./meetingRoomRockets.js";
 
 /**
  * Dev-only perf tooling (both false in production builds):
@@ -1326,6 +1328,7 @@ function restoreDrivingFromImpact() {
   carImpactLin0 = 0;
   carImpactYaw0 = 0;
   carImpactSpinShare = 0.5;
+  _activeCarCtx.blastHoldSec = 0;
   carPhysState = CAR_PHYS.DRIVING;
 }
 
@@ -1394,6 +1397,52 @@ function applyCableTipImpulse(contact, impulseDir, linMag, yawMag, bounceY, spin
     physicsWorld.step(PHYS_FIXED_DT);
     applyImpactYawHeading(PHYS_FIXED_DT);
   }
+  triggerCarHitSparks();
+}
+
+/**
+ * A rocket's blast on the loaded car (meetingRoomRockets.js): kicked away from `from` through the physics world
+ * (the cable hit's IMPACT: dynamic, coasting, then driving again), by `share` (1: a direct hit; less with distance)
+ * of MR_ROCKETS' force, hop and spin, out of control for MR_ROCKETS.carRecoverSec × share at least.
+ */
+function applyRocketBlastToLoadedCar(from, share, len) {
+  if (!carPhysBody || _activeCarCtx.parked) return;
+  if (carPhysState === CAR_PHYS.LANDED || carPhysState === CAR_PHYS.RESPAWNING) return;
+  const R = MR_ROCKETS;
+  _hitAway.set(carPhysBody.position.x - from.x, 0, carPhysBody.position.z - from.z);
+  if (_hitAway.lengthSq() < 1e-8) _hitAway.set(Math.sin(carState.angle), 0, Math.cos(carState.angle)); // right under it
+  _hitAway.normalize();
+  const lin = R.blastForce * len * share;
+  const hop = Math.sqrt(2 * Math.abs(PHYS_GRAVITY_Y) * R.blastLift * len * share);
+  _activeCarCtx.lastCableHitT = clock.elapsedTime; // not a car's push (no push-off replay)
+  if (carPhysState === CAR_PHYS.FALLING) {
+    carPhysBody.velocity.x += _hitAway.x * lin;
+    carPhysBody.velocity.z += _hitAway.z * lin;
+    carPhysBody.velocity.y += hop;
+    carPhysBody.wakeUp();
+    return;
+  }
+  if (carPhysState === CAR_PHYS.DRIVING) {
+    makeCarDynamicFromDrive();
+    carPhysState = CAR_PHYS.IMPACT;
+    carPhysBody.linearDamping = 0;
+    carPhysBody.angularDamping = 0;
+    carPhysBody.linearFactor.set(1, 1, 1);
+    carPhysBody.angularFactor.set(0, 1, 0);
+    carPhysBody.collisionFilterMask = PHYS_GROUP_FLOOR;
+  }
+  carPhysBody.wakeUp();
+  carImpactSettle = 0;
+  carImpactAge = 0;
+  carImpactSpinShare = 0.5;
+  carPhysBody.force.set(0, 0, 0);
+  carPhysBody.torque.set(0, 0, 0);
+  _impactKickDir.copy(_hitAway);
+  carImpactLin0 = lin;
+  carImpactYaw0 = (Math.random() < 0.5 ? -1 : 1) * R.blastSpin * share;
+  carPhysBody.velocity.set(_hitAway.x * lin, hop, _hitAway.z * lin);
+  carPhysBody.angularVelocity.set(0, carImpactYaw0, 0);
+  _activeCarCtx.blastHoldSec = Math.max(_activeCarCtx.blastHoldSec || 0, R.carRecoverSec * share);
   triggerCarHitSparks();
 }
 
@@ -1548,6 +1597,7 @@ function respawnCarOnTable() {
   carSpawnGrace = 0.4;
   _physAcc = 0;
   stopCarHitSparks();
+  _activeCarCtx.blastHoldSec = 0;
   carPhysState = CAR_PHYS.DRIVING;
 }
 
@@ -1613,7 +1663,9 @@ function stepCarPhysicsPost(dt) {
     } else if (spd >= 0.16 || yaw >= 0.18 || hopping) {
       carImpactSettle = 0;
     }
-    if (carImpactSettle > 0.22 || carImpactAge > 1.85) {
+    // a rocket's blast holds the car out of control a while (blastHoldSec; 0 otherwise)
+    const hold = _activeCarCtx.blastHoldSec || 0;
+    if ((carImpactSettle > 0.22 && carImpactAge >= hold) || carImpactAge > Math.max(1.85, hold)) {
       restoreDrivingFromImpact();
     } else if (carSpawnGrace <= 0 && isCarOffTablePlate()) {
       beginCarFall();
@@ -2827,7 +2879,7 @@ function loadKitchenCarOnTable() {
   const loader = new GLTFLoader();
   loader.setResourcePath(_OFFICE_BASE);
   loader.load(
-    officeAsset("car-game16.glb"),
+    officeAsset("car-game20.glb"),
     (carGltf) => {
       const pristineCarScene = carGltf.scene;
       // Clone before the player build mutates materials / hierarchy so every
@@ -3024,6 +3076,9 @@ function buildArenaCar(carScene, opts = {}) {
           }
         }
       }
+      // The rocket launcher: the player's car's only (the rivals' taken off), set up before the car is measured.
+      if (isPlayer) _mrRockets.attachLauncher(carScene);
+      else stripCarRocketLauncher(carScene);
       car.add(carScene);
       car.visible = true;
       setupExhaustEffects(carScene);
@@ -12411,6 +12466,114 @@ function _perfEndFrame(dt) {
   p.acc = 0;
 }
 
+/** The player's car's length (world units; its own context while another car's is loaded). */
+function mrPlayerCarLength() {
+  const c = _activeCarCtx === _playerCarCtx || !_playerCarCtx.car ? null : _playerCarCtx;
+  return 2 * (c ? c.halfL : halfL) * (c ? c.storedCarScale : storedCarScale);
+}
+let _mrTablePlateMesh = null;
+let _mrRocketObstacleList = null;
+/** What a rocket can hit besides the cars: the room's meshes in and over the table's area (seen ones, solid). */
+function mrRocketObstacles() {
+  if (_mrRocketObstacleList) return _mrRocketObstacleList;
+  if (!_model || !Number.isFinite(tablePlateHalfX) || tablePlateHalfX > 100) return null;
+  const reach = Math.max(tablePlateHalfX, tablePlateHalfZ);
+  const region = new THREE.Box3(
+    new THREE.Vector3(tablePlateCenter.x - tablePlateHalfX * 1.3, tableSurfaceY - 0.02, tablePlateCenter.z - tablePlateHalfZ * 1.3),
+    new THREE.Vector3(tablePlateCenter.x + tablePlateHalfX * 1.3, tableSurfaceY + reach * 1.5, tablePlateCenter.z + tablePlateHalfZ * 1.3),
+  );
+  const list = [];
+  const b = new THREE.Box3();
+  _model.updateMatrixWorld(true);
+  _model.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (/physic|collider/i.test(o.name || "")) return;
+    for (let x = o; x; x = x.parent) if (!x.visible) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    // glows, light cones and the like (see-through) are not in the way
+    if (mats.every((m) => !m || m.blending === THREE.AdditiveBlending || (m.transparent && m.opacity < 0.35))) return;
+    b.setFromObject(o);
+    if (b.intersectsBox(region)) list.push(o);
+  });
+  _mrRocketObstacleList = list;
+  return list;
+}
+const _rkA = new THREE.Vector3();
+const _rkB = new THREE.Vector3();
+const _rkQ = new THREE.Quaternion();
+/** The nearest car a rocket crosses on a → b (its box, thickened by `radius`): { t (0..1 along it), point, ctx }. */
+function mrRocketHitCars(a, b, radius, ignorePlayer) {
+  let best = null;
+  for (let i = 0; i < arenaCars.length; i++) {
+    const c = arenaCars[i];
+    if (!c.ready || c.parked || (ignorePlayer && c === _playerCarCtx)) continue;
+    const t = withCar(c, () => {
+      if (!carPhysBody) return null;
+      _rkQ.set(carPhysBody.quaternion.x, carPhysBody.quaternion.y, carPhysBody.quaternion.z, carPhysBody.quaternion.w).invert();
+      _rkA.copy(a).sub(carPhysBody.position).applyQuaternion(_rkQ);
+      _rkB.copy(b).sub(carPhysBody.position).applyQuaternion(_rkQ);
+      let t0 = 0;
+      let t1 = 1;
+      for (const k of ["x", "y", "z"]) {
+        const h = carPhysHalf[k] + radius;
+        const d = _rkB[k] - _rkA[k];
+        if (Math.abs(d) < 1e-9) {
+          if (Math.abs(_rkA[k]) > h) return null;
+          continue;
+        }
+        let ta = (-h - _rkA[k]) / d;
+        let tb = (h - _rkA[k]) / d;
+        if (ta > tb) [ta, tb] = [tb, ta];
+        t0 = Math.max(t0, ta);
+        t1 = Math.min(t1, tb);
+        if (t0 > t1) return null;
+      }
+      return t0;
+    });
+    if (t != null && (!best || t < best.t)) best = { t, ctx: c, point: a.clone().lerp(b, t) };
+  }
+  return best;
+}
+/** A rocket's blast: every car near it pushed away (a direct hit fully, others by their distance), the camera jolted. */
+function mrRocketBlast(point, radius, directCtx) {
+  const len = mrPlayerCarLength();
+  for (let i = 0; i < arenaCars.length; i++) {
+    const c = arenaCars[i];
+    if (!c.ready || c.parked) continue;
+    withCar(c, () => {
+      if (!carPhysBody) return;
+      closestPointOnCarObb(point, _rkA);
+      const d = _rkA.distanceTo(point);
+      const share = c === directCtx ? 1 : d < radius ? Math.pow(1 - d / radius, MR_ROCKETS.blastFalloff) : 0;
+      if (share > 0.02) applyRocketBlastToLoadedCar(point, share, len);
+    });
+  }
+  noteCameraImpact(SHAKE_FULL_IMPACT * MR_ROCKETS.blastShake);
+}
+const _mrRockets = createMeetingRoomRockets({
+  THREE,
+  scene,
+  canvas,
+  getCamera: () => camera,
+  applyEnvironment: applySceneEnvironmentToMaterial,
+  isActive: () =>
+    _meetingRoomSceneRendering &&
+    (!_mrIntro.enabled || _mrIntro.state === "done") &&
+    _arenaGame.live &&
+    _carReady &&
+    !_playerCarCtx.out &&
+    !_replay.active,
+  getCarLength: mrPlayerCarLength,
+  getTable: () => {
+    if (!_mrTablePlateMesh && _model) _mrTablePlateMesh = _model.getObjectByName("tablePlate");
+    if (!_mrTablePlateMesh) return null;
+    return { mesh: _mrTablePlateMesh, y: tableSurfaceY, cx: tablePlateCenter.x, cz: tablePlateCenter.z, hx: tablePlateHalfX, hz: tablePlateHalfZ };
+  },
+  getObstacles: mrRocketObstacles,
+  hitCars: mrRocketHitCars,
+  onBlast: mrRocketBlast,
+});
+
 /**
  * Drag the camera with the mouse (shared, cameraDrag.js): an offset round the
  * arena view's target, springing back on release; only while the round is
@@ -12562,6 +12725,7 @@ function animate() {
   }
   meetingRoomCameraDrag.update(dt);
   if (!_carFollowCam) meetingRoomCameraDrag.apply(camera, controls.target);
+  _mrRockets.update(dt); // the rocket launcher (its marker on the view as seen: after the drag, before the shake)
   applyCameraShake(dt);
   const introCam = applyMeetingRoomIntroCamera(dt);
   renderer.render(scene, camera);
