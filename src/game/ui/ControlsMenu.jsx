@@ -272,32 +272,37 @@ export default function ControlsMenu({ level, onPause }) {
                 </svg>
               </button>
             </div>
-            <p className="wx-label wx-menu-section">{info.name}</p>
-            <p className="wx-text wx-cmenu-about">{info.about}</p>
+            <section className="wx-cmenu-group" aria-label="About the level">
+              <p className="wx-label">{info.name}</p>
+              <p className="wx-text wx-cmenu-about">{info.about}</p>
+            </section>
             <hr className="wx-divider" />
-            {touch ? (
-              <ul className="wx-cmenu-list">
-                {info.touch.map((t) => (
-                  <li key={t} className="wx-cmenu-row wx-cmenu-row-text">
-                    <span className="wx-cmenu-text">{t}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <ul className="wx-cmenu-list">
-                {info.keys.map((row, i) => (
-                  <li key={i} className="wx-cmenu-row">
-                    <span className="wx-cmenu-draw">
-                      <Drawing row={row} i={i} />
-                    </span>
-                    <span className="wx-cmenu-what">
-                      <span className="wx-cmenu-text">{row.text}</span>
-                      {row.sub ? <span className="wx-cmenu-sub">{row.sub}</span> : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <section className="wx-cmenu-group" aria-label={touch ? "Touch controls" : "Keys"}>
+              <p className="wx-label">{touch ? "Touch" : "Keys"}</p>
+              {touch ? (
+                <ul className="wx-cmenu-list">
+                  {info.touch.map((t) => (
+                    <li key={t} className="wx-cmenu-row wx-cmenu-row-text">
+                      <span className="wx-cmenu-text">{t}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <ul className="wx-cmenu-list">
+                  {info.keys.map((row, i) => (
+                    <li key={i} className="wx-cmenu-row">
+                      <span className="wx-cmenu-draw">
+                        <Drawing row={row} i={i} />
+                      </span>
+                      <span className="wx-cmenu-what">
+                        <span className="wx-cmenu-text">{row.text}</span>
+                        {row.sub ? <span className="wx-cmenu-sub">{row.sub}</span> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
         </div>
       )}
