@@ -28,6 +28,8 @@ const LINE = 1.5;
 const K = 30;
 const GAP = 5;
 const R = 6;
+/** The drawings' size on screen: × their SVG units (the lines stay 1.5px). */
+const DRAW_SCALE = 1.4;
 const NEON_FROM = "#9b4dff";
 const NEON_TO = "#ff2fb3";
 
@@ -121,7 +123,7 @@ function ArrowsDrawing() {
   const H = 2 * K + GAP + 2;
   const keys = { up: [1 + K + GAP, 1], left: [1, 1 + K + GAP], down: [1 + K + GAP, 1 + K + GAP], right: [1 + 2 * (K + GAP), 1 + K + GAP] };
   return (
-    <svg className="wx-cmenu-svg" viewBox={`0 0 ${W} ${H}`} style={{ width: W }} aria-hidden="true">
+    <svg className="wx-cmenu-svg" viewBox={`0 0 ${W} ${H}`} style={{ width: W * DRAW_SCALE }} aria-hidden="true">
       {Object.entries(keys).map(([dir, [x, y]]) => (
         <g key={dir}>
           <Key x={x} y={y} />
@@ -135,7 +137,7 @@ function ArrowsDrawing() {
 function SpaceDrawing() {
   const w = 3 * K + 2 * GAP;
   return (
-    <svg className="wx-cmenu-svg" viewBox={`0 0 ${w + 2} ${K + 2}`} style={{ width: w + 2 }} aria-hidden="true">
+    <svg className="wx-cmenu-svg" viewBox={`0 0 ${w + 2} ${K + 2}`} style={{ width: (w + 2) * DRAW_SCALE }} aria-hidden="true">
       <Key x={1} y={1} w={w} label="Space" />
     </svg>
   );
@@ -144,7 +146,7 @@ function SpaceDrawing() {
 function KeysDrawing({ labels, id, neon }) {
   const W = labels.length * K + (labels.length - 1) * GAP + 2;
   return (
-    <svg className="wx-cmenu-svg" viewBox={`0 0 ${W} ${K + 2}`} style={{ width: W }} aria-hidden="true">
+    <svg className="wx-cmenu-svg" viewBox={`0 0 ${W} ${K + 2}`} style={{ width: W * DRAW_SCALE }} aria-hidden="true">
       {neon ? <NeonDefs id={id} /> : null}
       {labels.map((l, i) => (
         <Key key={l} x={1 + i * (K + GAP)} y={1} label={l} neon={neon ? `url(#${id}-neon)` : null} />
@@ -168,7 +170,7 @@ function MouseDrawing({ button, id }) {
   const left = `M ${mid} ${y0} L ${mid} ${split} L ${x0} ${split} L ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${mid} ${y0}`;
   const right = `M ${mid} ${y0} A ${r} ${r} 0 0 1 ${x0 + w} ${y0 + r} L ${x0 + w} ${split} L ${mid} ${split} Z`;
   return (
-    <svg className="wx-cmenu-svg" viewBox={`0 0 ${W} ${H}`} style={{ width: W }} aria-hidden="true">
+    <svg className="wx-cmenu-svg" viewBox={`0 0 ${W} ${H}`} style={{ width: W * DRAW_SCALE }} aria-hidden="true">
       <NeonDefs id={id} />
       <rect x={x0} y={y0} width={w} height={h} rx={r} ry={r} stroke="#fff" {...stroke} />
       <path d={`M ${x0} ${split} L ${x0 + w} ${split} M ${mid} ${y0} L ${mid} ${split}`} stroke="#fff" {...stroke} />
