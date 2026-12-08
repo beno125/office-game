@@ -3,6 +3,7 @@
       import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
       import { createOfficeFreeCamera } from "./officeFreeCamera.js";
+      import { createOfficeChaseCamera } from "./officeChaseCamera.js";
       import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
       import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
       import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -1928,6 +1929,17 @@ let _officeSceneAnimationFrame = 0;
         isAvailable: () => _officeSceneRendering,
         getPivot: (out) => (car ? getCarCameraLookAtPoint(out) : null),
       });
+      // The chase camera ("2" on, "1" off; officeChaseCamera.js, as the kitchen's): behind the car, its way.
+      const officeChaseCam = createOfficeChaseCamera({
+        THREE,
+        getCar: () => car,
+        getCarLength: () => 2 * halfL * storedCarScale,
+        getAngle: () => carState.angle,
+        getDrift: () => carState.driftAngle,
+        getRoot: () => _officeWorldRoot,
+        canEnter: () => _officeSceneRendering && officeIntro.state === "done",
+        isSuspended: () => officeFreeCam.active || _handWalkCamState.active,
+      });
 
       // Drag the camera with the mouse (shared, cameraDrag.js): an offset round the car,
       // springing back on release; not during the intro or the ramp jump's camera.
@@ -1937,7 +1949,7 @@ let _officeSceneAnimationFrame = 0;
         element: renderer.domElement,
         scene: "office",
         isEnabled: () =>
-          _officeSceneRendering && !officeFreeCam.active && officeIntro.state === "done" && !isCarCameraJumpEffectActive() && getRampJumpSlowMoScale() >= 1,
+          _officeSceneRendering && !officeFreeCam.active && !officeChaseCam.active && officeIntro.state === "done" && !isCarCameraJumpEffectActive() && getRampJumpSlowMoScale() >= 1,
         collisionObjects: () => (_officeWorldRoot ? [_officeWorldRoot] : []),
         ignore: (obj) => {
           for (let x = obj; x; x = x.parent) if (x === car) return true;
@@ -20834,6 +20846,7 @@ diffuseColor.a = 1.0;
           const introPose = updateOfficeIntro(rawDt);
           if (introPose) officeIntro.applyCamera(introPose);
           applyHandWalkCamera(rawDt); // the hand's walk: a close side shot of it
+          officeChaseCam.apply(camera, rawDt); // "2": the chase camera, this frame's render only
           officeFreeCam.apply(camera); // "3": the free camera, this frame's render only
           updateDeskRestore(camera);
           updateDeskSurfaceFill(camera);
@@ -20860,12 +20873,14 @@ diffuseColor.a = 1.0;
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           if (sceneBloomEnabled) setCarLightsEmissiveForMainPass(false);
           officeFreeCam.restore(camera);
+          officeChaseCam.restore(camera);
           handWalkCamera.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);
         } catch (e) {
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           officeFreeCam.restore(camera);
+          officeChaseCam.restore(camera);
           handWalkCamera.restore(camera);
           officeIntro.restoreCamera();
           officeCameraDrag.restore(camera);

@@ -872,13 +872,6 @@ function onKeyDown(e) {
       controls.update();
     }
   }
-  if (e.code === "Digit2") {
-    e.preventDefault();
-    _carFollowCam = false;
-    controls.enabled = true;
-    cancelCameraDirector();
-    if (_model) frameMeetingRoomInterior(_model);
-  }
 }
 
 function onKeyUp(e) {
