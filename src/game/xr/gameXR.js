@@ -25,7 +25,7 @@ export const GAME_XR = {
   carLengthM: 0.35, // …or, if there's no floor to measure from, the car's real length
   nearM: 0.03, // the headset camera's near / far planes (metres)
   farM: 60, // was 400: a room is far smaller (more depth precision: no surfaces fighting)
-  framebufferScale: 0.85, // the headset's resolution (× its own): fewer pixels, a steady frame rate
+  framebufferScale: 0.7, // the headset's resolution (× its own; was 0.85): fewer pixels, a steadier frame rate
   // CAR view: behind the car, as the chase camera ("2"), in its length; a little softer (in a headset).
   carDistance: 2.35, // behind (× its length)
   carHeight: 0.85, // eye height above the car's base (× its length)
@@ -42,7 +42,18 @@ export const GAME_XR = {
   foveation: 1, // fixed foveation (0..1: more = faster, blurrier edges)
   msaaSamples: 4, // the headset's own anti-aliasing (the levels draw with none: they smooth edges in a pass that VR
   // skips; without it every thin edge shimmers). 0 = none
-  shadowEvery: 2, // shadows drawn again every this many frames (they're the scene drawn again for each light)
+  shadowEvery: 2, // shadows drawn again every this many frames (they're the scene drawn again for each light)…
+  shadowEveryMax: 8, // …up to this, while the frame rate is short (back down once it holds)
+  slowFrac: 0.85, // "short": under this × the headset's rate…
+  slowSec: 1, // …for this long (s); and "holds": over okFrac for okSec
+  okFrac: 0.97,
+  okSec: 4,
+  screenEvery: 3, // the level's screens (other scenes drawn into a picture) every this many frames
+  // The frame-rate meter (X on the left controller shows / hides it), in front of you, a little down:
+  meterOn: true, // shown when VR starts
+  meterAheadM: 0.6,
+  meterDownM: 0.16,
+  meterWidthM: 0.16,
   // In VR (each is undone on the way out):
   glassOpacity: 0.3, // glass (transmission) drawn as plain see-through at this opacity: transmission draws the
   // scene again for each eye
@@ -248,6 +259,8 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     head: new THREE.Vector3(0, 1.2, 0), // the head in the rig (metres: the headset's own floor space), this frame
     headQ: new THREE.Quaternion(),
     bWas: false,
+    xWas: false,
+    hidden: [], // the mirrors VR hides
     yWas: false,
   };
   const _v = new THREE.Vector3();
@@ -372,7 +385,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
   function pollControllers() {
     const session = st.session;
     if (!session) return;
-    let sx = 0, sy = 0, a = false, b = false, y = false;
+    let sx = 0, sy = 0, a = false, b = false, y = false, x = false;
     for (const src of session.inputSources) {
       const gp = src.gamepad;
       if (!gp) continue;
@@ -384,7 +397,10 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
         sy = z;
       }
       const btn = (i) => (gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0);
-      if (src.handedness === "left") y = btn(5) > S.buttonOn;
+      if (src.handedness === "left") {
+        x = btn(4) > S.buttonOn;
+        y = btn(5) > S.buttonOn;
+      }
       else if (src.handedness === "right") {
         a = btn(4) > S.buttonOn;
         b = btn(5) > S.buttonOn;
@@ -394,6 +410,8 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     st.bWas = b;
     if (y && !st.yWas) setView(XR_VIEW.ROOM);
     st.yWas = y;
+    if (x && !st.xWas && meter) meter.mesh.visible = !meter.mesh.visible;
+    st.xWas = x;
 
     const D = st.drive;
     const push = Math.min(1, Math.hypot(sx, sy));
@@ -428,8 +446,10 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
   /** Mirrors hidden (they'd need the scene drawn again for each eye; an old picture swims), glass made plain. */
   function adaptLevelForXr() {
     st.undo.length = 0;
+    st.hidden.length = 0;
     scene.traverse((o) => {
       if (o.isReflector) {
+        st.hidden.push(o);
         st.undo.push(() => (o.visible = o.userData.__xrWasVisible));
         o.userData.__xrWasVisible = o.visible;
         o.userData.__xrHide = true;
@@ -454,14 +474,11 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
   }
   /** Every frame: the mirrors stay hidden (the level may show them again). */
   function keepAdapted() {
-    scene.traverse((o) => {
-      if (o.userData.__xrHide) o.visible = false;
-    });
+    for (const o of st.hidden) o.visible = false;
   }
   function undoLevelAdapt() {
-    scene.traverse((o) => {
-      if (o.userData.__xrHide) delete o.userData.__xrHide;
-    });
+    for (const o of st.hidden) delete o.userData.__xrHide;
+    st.hidden.length = 0;
     for (let i = st.undo.length - 1; i >= 0; i--) st.undo[i]();
     st.undo.length = 0;
   }
@@ -562,16 +579,92 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     _origSetRTT = null;
   }
 
-  /** Shadows every S.shadowEvery frames (only when the level leaves them to update on their own). */
-  const _shadow = { owned: false, n: 0 };
+  /**
+   * Shadows every _shadow.every frames (only when the level leaves them to update on their own): from
+   * S.shadowEvery, doubled while the frame rate is short, halved back once it holds.
+   */
+  const _shadow = { owned: false, n: 0, every: 1 };
   function startShadowPacing() {
     _shadow.owned = S.shadowEvery > 1 && renderer.shadowMap.autoUpdate;
     _shadow.n = 0;
+    _shadow.every = S.shadowEvery;
     if (_shadow.owned) renderer.shadowMap.autoUpdate = false;
   }
   function paceShadows() {
     if (!_shadow.owned) return;
-    if (_shadow.n++ % S.shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
+    if (_shadow.n++ % _shadow.every === 0) renderer.shadowMap.needsUpdate = true;
+  }
+
+  // --- The frame rate: measured, shown (the meter), and the shadows paced by it ---
+  let meter = null; // made on the first VR start (nothing of it outside VR)
+  function makeMeter() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 96;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, canvas.height / canvas.width), mat);
+    mesh.renderOrder = 1e6;
+    mesh.frustumCulled = false;
+    mesh.layers.enableAll();
+    mesh.visible = S.meterOn;
+    return { canvas, tex, mesh, frames: 0, t0: null, fps: 0, slowFor: 0, okFor: 0, text: "" };
+  }
+  function drawMeter(rate) {
+    const text = `${meter.fps} fps / ${rate || "?"} Hz · shadows 1/${_shadow.owned ? _shadow.every : 1}`;
+    if (text === meter.text) return;
+    meter.text = text;
+    const c = meter.canvas.getContext("2d");
+    c.clearRect(0, 0, meter.canvas.width, meter.canvas.height);
+    c.fillStyle = "rgba(0,0,0,0.6)";
+    c.fillRect(0, 0, meter.canvas.width, meter.canvas.height);
+    c.fillStyle = !rate || meter.fps >= rate * S.slowFrac ? "#7CFC9A" : "#FF7A7A";
+    c.font = "bold 44px system-ui, sans-serif";
+    c.textBaseline = "middle";
+    c.fillText(text, 18, meter.canvas.height / 2);
+    meter.tex.needsUpdate = true;
+  }
+  /** Counts this frame; twice a second: the rate, the meter, and the shadows' pace. */
+  function measureFrame(t) {
+    if (!meter) return;
+    meter.frames++;
+    if (meter.t0 == null) meter.t0 = t;
+    const span = (t - meter.t0) / 1000;
+    if (span < 0.5) return;
+    meter.fps = Math.round(meter.frames / span);
+    meter.frames = 0;
+    meter.t0 = t;
+    const rate = st.session && st.session.frameRate ? Math.round(st.session.frameRate) : 72;
+    if (meter.fps < rate * S.slowFrac) {
+      meter.slowFor += span;
+      meter.okFor = 0;
+    } else if (meter.fps >= rate * S.okFrac) {
+      meter.okFor += span;
+      meter.slowFor = 0;
+    } else meter.slowFor = meter.okFor = 0;
+    if (_shadow.owned && meter.slowFor >= S.slowSec && _shadow.every < S.shadowEveryMax) {
+      _shadow.every *= 2;
+      meter.slowFor = 0;
+    } else if (_shadow.owned && meter.okFor >= S.okSec && _shadow.every > S.shadowEvery) {
+      _shadow.every /= 2;
+      meter.okFor = 0;
+    }
+    drawMeter(st.session && st.session.frameRate ? rate : 0);
+  }
+  /** The meter in front of the eyes (between them), a little down, facing you. */
+  function placeMeter(camXR) {
+    const cams = camXR.cameras || [];
+    if (!meter || !meter.mesh.visible || cams.length < 1) return;
+    const k = st.scale;
+    _ep.setFromMatrixPosition(cams[0].matrixWorld);
+    if (cams[1]) _es.setFromMatrixPosition(cams[1].matrixWorld), _ep.add(_es).multiplyScalar(0.5);
+    _eq.setFromRotationMatrix(cams[0].matrixWorld);
+    _es.set(0, -S.meterDownM * k, -S.meterAheadM * k).applyQuaternion(_eq);
+    meter.mesh.position.copy(_ep).add(_es);
+    meter.mesh.quaternion.copy(_eq);
+    meter.mesh.scale.setScalar(S.meterWidthM * k);
+    meter.mesh.updateMatrixWorld(true);
   }
   function stopShadowPacing() {
     if (_shadow.owned) renderer.shadowMap.autoUpdate = true;
@@ -580,24 +673,44 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
 
   // --- Rendering in VR: only the level's scene, once a frame, from the rig's camera ---
   let _xrTarget = null;
+  let _inLevelFrame = false; // inside the level's own frame (its passes run, their drawing skipped)
+  let _allowClear = false;
+  let origClear = null;
+  const _screenFrames = new Map(); // each picture target: frames since it was drawn
   function patchedRender(sc, cam) {
     const rt = renderer.getRenderTarget();
     if (sc && sc.isMesh) return; // a post-processing pass (a full-screen quad): skipped in VR
     if (sc === scene) return; // the level's own passes (post-processing, screen feeds, mirrors): skipped in VR
     if (rt && !rt.isXRRenderTarget) {
-      // another scene into a texture (a screen's picture): as it always is, not in stereo
+      // another scene into a texture (a screen's picture): as it always is, not in stereo, every S.screenEvery frames
+      const n = _screenFrames.get(rt) || 0;
+      _screenFrames.set(rt, n + 1);
+      if (n % S.screenEvery !== 0) return;
       const xrOn = renderer.xr.enabled;
       renderer.xr.enabled = false;
+      _allowClear = true;
       try {
         origRender(sc, cam);
       } finally {
         renderer.xr.enabled = xrOn;
+        _allowClear = false;
       }
     }
   }
+  /** The level's passes clear their (unused in VR) targets each frame: skipped (on a Quest each costs a full pass). */
+  function patchedClear(color, depth, stencil) {
+    if (_inLevelFrame && !_allowClear) return;
+    return origClear(color, depth, stencil);
+  }
   function onXrFrame(t) {
     _xrTarget = renderer.getRenderTarget(); // the headset's (three sets it for this frame)
-    _raf.flush(t); // the level's own frame (its game, its camera, its passes — those skipped)
+    _inLevelFrame = true;
+    try {
+      _raf.flush(t); // the level's own frame (its game, its camera, its passes — those skipped)
+    } finally {
+      _inLevelFrame = false;
+    }
+    measureFrame(t);
     const dt = st.lastT != null ? (t - st.lastT) / 1000 : 0;
     st.lastT = t;
     readHead();
@@ -620,6 +733,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     fixCullingFrustum(camXR);
     paceShadows();
     syncLayers(camXR, mask);
+    placeMeter(camXR);
     origRender(scene, eye);
   }
 
@@ -648,6 +762,15 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     }
     if (renderer.xr.setFoveation) renderer.xr.setFoveation(S.foveation);
     origRender = renderer.render.bind(renderer);
+    origClear = renderer.clear.bind(renderer);
+    renderer.clear = patchedClear;
+    _screenFrames.clear();
+    if (!meter) meter = makeMeter();
+    meter.frames = 0;
+    meter.t0 = null;
+    meter.text = "";
+    meter.mesh.visible = S.meterOn;
+    scene.add(meter.mesh);
     renderer.render = patchedRender;
     _raf.toXr();
     _presenting = true;
@@ -661,6 +784,9 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     renderer.xr.setAnimationLoop(null);
     releaseKeys();
     if (origRender) renderer.render = origRender;
+    if (origClear) renderer.clear = origClear;
+    origClear = null;
+    if (meter) scene.remove(meter.mesh);
     origRender = null;
     renderer.xr.enabled = false;
     renderer.xr.cameraAutoUpdate = true;

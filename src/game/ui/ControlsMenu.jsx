@@ -41,6 +41,7 @@ const XR_ROWS = [
   ["A", "Brake"],
   ["B", "Switch view: the room · behind the car"],
   ["Y", "Back to the game camera's place"],
+  ["X", "Frame-rate meter on / off"],
 ];
 
 /** Each level: its name, what it's about, and its controls (rows: a drawing and what it does). */
