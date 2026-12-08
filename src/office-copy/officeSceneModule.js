@@ -4,7 +4,7 @@
       import { OrbitControls } from "three/addons/controls/OrbitControls.js";
       import { createOfficeFreeCamera } from "./officeFreeCamera.js";
       import { createOfficeChaseCamera } from "./officeChaseCamera.js";
-      import { createGameXR, isXrPresenting } from "../game/xr/gameXR.js";
+      import { createGameXR, isXrPresenting, isQuestBrowser } from "../game/xr/gameXR.js";
       import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
       import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
       import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -2115,18 +2115,22 @@ let _officeSceneAnimationFrame = 0;
        * stays on the drawer at 0 while closed. The last step is bright, for the
        * intro's opening.
        */
-      const OFFICE_READY_WARMUP = [
-        { blend: 0 },
-        { blend: 0.5 },
-        { blend: 0, portal: true },
-        { blend: 1, portal: true },
-        { blend: 1 },
-      ];
+      // A Meta Quest: only the light set it starts with (the last one: bright). Compiling the scene is slow there,
+      // and VR draws with programs of its own anyway (straight to the headset), so the others only cost loading time.
+      const OFFICE_READY_WARMUP = isQuestBrowser()
+        ? [{ blend: 1 }]
+        : [
+            { blend: 0 },
+            { blend: 0.5 },
+            { blend: 0, portal: true },
+            { blend: 1, portal: true },
+            { blend: 1 },
+          ];
       const OFFICE_READY_WARMUP_STEP_FRAMES = 2;
       /** Frames rendered behind the loader before the scene reports ready. */
       const OFFICE_READY_WARMUP_FRAMES = OFFICE_READY_WARMUP.length * OFFICE_READY_WARMUP_STEP_FRAMES + 1;
       /** Seconds after the car loads to stop waiting for the gums to settle. */
-      const OFFICE_READY_MAX_WAIT_SEC = 12;
+      const OFFICE_READY_MAX_WAIT_SEC = isQuestBrowser() ? 5 : 12; // a Meta Quest: 5 (loading there is slow already)
 
       let _officeIntroRig = null;
       let _officeIntroDarkened = false;
@@ -4628,7 +4632,7 @@ let _officeSceneAnimationFrame = 0;
       window.addEventListener("keyup", onKeyUp, true);
       // Touch driving (phones / tablets): writes the same `keys` as the keyboard.
       /** The office in VR: its laptop's screen, as wide as a real laptop's (metres). */
-      const OFFICE_XR_LAPTOP_SCREEN_M = 0.3;
+      const OFFICE_XR_LAPTOP_SCREEN_M = 0.36; // was 0.3: the office a little bigger
       // VR on a Meta Quest (gameXR.js): nothing at all anywhere else.
       createGameXR({
         THREE,

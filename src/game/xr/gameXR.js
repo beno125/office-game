@@ -40,12 +40,18 @@ export const GAME_XR = {
 
 export const XR_VIEW = { ROOM: "room", CAR: "car" };
 
-const IS_QUEST = typeof navigator !== "undefined" && /OculusBrowser|Quest/i.test(navigator.userAgent || "");
+/** A headset's browser (by its user agent), or "?vr" in the address (to switch VR on where that isn't recognised). */
+const XR_UA = /OculusBrowser|Quest|Oculus|Pico|Wolvic/i;
+const XR_FORCE_PARAM = "vr";
+const IS_QUEST =
+  (typeof navigator !== "undefined" && XR_UA.test(navigator.userAgent || "")) ||
+  (typeof location !== "undefined" && new URLSearchParams(location.search).has(XR_FORCE_PARAM));
 
 /** The levels that can go into VR (each registers itself, see createGameXR); the one shown now is used. */
 const _levels = new Set();
 const _listeners = new Set();
 let _supported = false;
+let _checked = false; // the browser has answered whether it can do VR
 let _presenting = false;
 let _view = XR_VIEW.ROOM;
 
@@ -58,10 +64,14 @@ if (IS_QUEST && navigator.xr && navigator.xr.isSessionSupported) {
     .isSessionSupported("immersive-vr")
     .then((ok) => {
       _supported = !!ok;
+      _checked = true;
       notify();
     })
-    .catch(() => {});
-}
+    .catch(() => {
+      _checked = true;
+      notify();
+    });
+} else if (IS_QUEST) _checked = true; // no WebXR here at all
 
 // ---------------------------------------------------------------------------------------------------------------
 // On the Quest only: its errors shown on the page (bottom, small), so they can be read without a debugger.
@@ -154,6 +164,18 @@ if (IS_QUEST && typeof window !== "undefined" && window.requestAnimationFrame) {
 /** VR can be offered here (the Quest's browser, VR supported, a level shown). */
 export function isXrAvailable() {
   return IS_QUEST && _supported && !!activeLevel();
+}
+/**
+ * For the button (headset browsers only; "off" anywhere else):
+ *   "ready"        VR can start
+ *   "loading"      still checking, or the level isn't loaded yet
+ *   "unsupported"  this browser can't do VR (no WebXR, or not on a secure https page)
+ */
+export function getXrStatus() {
+  if (!IS_QUEST) return "off";
+  if (_checked && !_supported) return "unsupported";
+  if (!_checked || !activeLevel()) return "loading";
+  return "ready";
 }
 export function isXrPresenting() {
   return _presenting;
@@ -361,6 +383,48 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     }
   }
 
+  /**
+   * The headset camera's culling frustum (the two eyes' union), done again in one unit. three.js works it out with
+   * the eyes' distance in world units but the eyes' own projection in theirs: with the rig scaled (the level's units
+   * per metre) its near plane landed ~1 m out in front, and everything nearer (most of a desk) wasn't drawn.
+   */
+  const _pL = new THREE.Vector3();
+  const _pR = new THREE.Vector3();
+  function fixCullingFrustum(camXR) {
+    const cams = camXR.cameras;
+    if (!cams || cams.length < 2) return;
+    const L = cams[0];
+    const R = cams[1];
+    _pL.setFromMatrixPosition(L.matrixWorld);
+    _pR.setFromMatrixPosition(R.matrixWorld);
+    const k = st.scale;
+    const ipdW = _pL.distanceTo(_pR); // world
+    const ipd = ipdW / k; // the eyes' own (metres)
+    const pl = L.projectionMatrix.elements;
+    const pr = R.projectionMatrix.elements;
+    const near = pl[14] / (pl[10] - 1);
+    const far = pl[14] / (pl[10] + 1);
+    const topFov = (pl[9] + 1) / pl[5];
+    const bottomFov = (pl[9] - 1) / pl[5];
+    const leftFov = (pl[8] - 1) / pl[0];
+    const rightFov = (pr[8] + 1) / pr[0];
+    const zOffset = ipd / (-leftFov + rightFov);
+    const xOffset = zOffset * -leftFov;
+    L.matrixWorld.decompose(camXR.position, camXR.quaternion, camXR.scale);
+    camXR.translateX(xOffset * k); // a translation isn't scaled: in world units
+    camXR.translateZ(zOffset * k);
+    camXR.matrixWorld.compose(camXR.position, camXR.quaternion, camXR.scale);
+    camXR.matrixWorldInverse.copy(camXR.matrixWorld).invert();
+    const near2 = near + zOffset;
+    const far2 = far + zOffset;
+    const left2 = near * leftFov - xOffset;
+    const right2 = near * rightFov + (ipd - xOffset);
+    const top2 = ((topFov * far) / far2) * near2;
+    const bottom2 = ((bottomFov * far) / far2) * near2;
+    camXR.projectionMatrix.makePerspective(left2, right2, top2, bottom2, near2, far2);
+    camXR.projectionMatrixInverse.copy(camXR.projectionMatrix).invert();
+  }
+
   // --- Rendering in VR: only the level's scene, once a frame, from the rig's camera ---
   let _xrTarget = null;
   function patchedRender(sc, cam) {
@@ -394,6 +458,8 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     const cam = getCamera();
     if (cam) eye.layers.mask = cam.layers.mask;
     renderer.setRenderTarget(_xrTarget);
+    renderer.xr.updateCamera(eye); // the eyes from this frame's pose (auto update is off: the frustum is fixed after)
+    fixCullingFrustum(renderer.xr.getCamera());
     origRender(scene, eye);
   }
 
@@ -407,6 +473,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     eye.far = S.farM;
     rig.scale.setScalar(st.scale);
     renderer.xr.enabled = true;
+    renderer.xr.cameraAutoUpdate = false; // updated in onXrFrame, then its frustum fixed
     renderer.xr.setReferenceSpaceType("local-floor");
     await renderer.xr.setSession(session);
     if (renderer.xr.setFoveation) renderer.xr.setFoveation(S.foveation);
@@ -426,6 +493,7 @@ export function createGameXR({ THREE, renderer, scene, getCamera, getCar, getAng
     if (origRender) renderer.render = origRender;
     origRender = null;
     renderer.xr.enabled = false;
+    renderer.xr.cameraAutoUpdate = true;
     _presenting = false;
     _raf.fromXr();
     _view = XR_VIEW.ROOM;

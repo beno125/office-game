@@ -1,12 +1,11 @@
-/* "Enter VR" (XrButton.jsx, Meta Quest only): bottom right, as the bottom left buttons. */
+/* "Enter VR" (XrButton.jsx, headset browsers only): top centre, clear of the corners (the menu, the HUD, the
+   Wix badge bottom right). */
 .wx-xr-btn {
   position: absolute;
-  right: max(var(--wx-mute-inset), env(safe-area-inset-right));
-  bottom: var(--wx-mute-bottom);
-  z-index: 7;
-  font-weight: 400;
-  color: var(--wx-text-2);
-  background: rgba(255, 255, 255, 0.04);
-  border-color: var(--wx-hairline-strong);
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
 }
-.wx-xr-btn:hover { color: var(--wx-text); }
+.wx-xr-btn:disabled { opacity: 0.7; cursor: default; }
+.wx-cmenu-xr-enter { justify-self: start; }

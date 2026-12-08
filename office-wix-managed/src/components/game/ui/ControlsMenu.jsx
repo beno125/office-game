@@ -13,6 +13,7 @@ import { SCENE_ROUTES } from "../sceneRoutes.js";
 import { RACE_LAPS } from "../../kitchen/kitchenRace.js";
 import { isTouchDevice } from "../touch/touchDrive.js";
 import { isQuestBrowser } from "../xr/gameXR.js";
+import { XrEnterButton } from "./XrButton.jsx";
 import "./ui.css";
 import "./gameMenu.css";
 import "./controlsMenu.css";
@@ -320,6 +321,7 @@ export default function ControlsMenu({ level, onPause }) {
                 <hr className="wx-divider" />
                 <section className="wx-cmenu-group" aria-label="VR controls">
                   <p className="wx-label">VR · Meta Quest</p>
+                  <XrEnterButton className="wx-cmenu-xr-enter" onBeforeEnter={closePanel} />
                   <ul className="wx-cmenu-list wx-cmenu-list-text">
                     {XR_ROWS.map(([what, does]) => (
                       <li key={what} className="wx-cmenu-row wx-cmenu-row-xr">
