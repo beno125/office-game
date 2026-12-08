@@ -12573,8 +12573,8 @@ function mrRocketBlast(point, radius, directCtx) {
   noteCameraImpact(SHAKE_FULL_IMPACT * MR_ROCKETS.blastShake);
 }
 // ---------------------------------------------------------------------------
-// The rocket hit's cinematic shot: now and then (MR_ROCKETS.cineEvery) a hit is
-// filmed in slow motion. The game slows down as the rocket comes in, a camera
+// The rocket hit's cinematic shot: now and then (MR_ROCKETS.cineEvery) a hit on a
+// car is filmed in slow motion. The game slows down as the rocket comes in, a camera
 // low by the impact (from the side, a slow orbit and push in, a long lens,
 // letterboxed) watches it hit and the cloud rise, then the game speeds back up
 // and the camera eases back to the player's view. Real time (s) unless noted.
@@ -12583,7 +12583,7 @@ const MR_HIT_CINE = {
   minGapSec: 12, // at least this long between two shots
   slowScale: 0.16, // the game's speed in the shot (share of real time)
   rampInSec: 0.25, // s to slow down
-  approachMaxSec: 2.6, // the rocket's way in at most this long (then the shot goes on as if it hit)
+  approachMaxSec: 2.6, // the rocket's way in at most this long (then, no hit on the car: the shot ends)
   holdSec: 1.9, // the blast in slow motion this long …
   rampOutSec: 0.85, // … then back to full speed over this long
   blendInSec: 0.35, // the camera into the shot …
@@ -12650,9 +12650,16 @@ function mrCineStart({ point, dir, rocket }) {
   side.addScaledVector(dh, -MR_HIT_CINE.behind).normalize();
   C.look.copy(rocket ? rocket.position : point).lerp(C.point, 0.5);
 }
-function mrCineImpact(point) {
+function mrCineImpact(point, directCtx) {
   const C = _mrCine;
   if (!C.on || C.phase !== "approach") return;
+  if (!directCtx) {
+    // the car got away (the rocket hit something else): the shot is only for a hit on a car, so it ends now
+    C.phase = "out";
+    C.t = 0;
+    C.rocket = null;
+    return;
+  }
   C.point.copy(point);
   C.point.y = Math.max(C.point.y, tableSurfaceY);
   C.phase = "hold";
@@ -12674,7 +12681,7 @@ function updateMrCine(dt) {
     if (C.phase === "approach") {
       const k = Math.min(1, C.t / V.rampInSec);
       C.scale = 1 + (V.slowScale - 1) * k * k * (3 - 2 * k);
-      if (C.t >= V.approachMaxSec) mrCineImpact(C.point);
+      if (C.t >= V.approachMaxSec) mrCineImpact(C.point, null);
     } else if (C.phase === "hold") {
       C.scale = V.slowScale;
       if (C.t >= V.holdSec) {

@@ -108,8 +108,7 @@ export const MR_ROCKETS = {
   aiDodgeRadius: 1.4, // … when the rocket's target is this near it (blast radii)
   // The cinematic shot: now and then a hit is filmed in slow motion (the scene's onCinematic)
   cineEvery: [3, 5], // one hit in this many (at random in this range) …
-  cineLeadSec: 0.3, // … caught this long (s of game time) before the rocket hits
-  cineNearCar: 0.8, // … only a hit on a car or this near one (blast radii)
+  cineLeadSec: 0.3, // … caught this long (s of game time) before the rocket hits (only a hit on a car)
   // Back in the launcher
   reloadDelaySec: 0.45, // s after its blast
   reloadSec: 0.5, // s growing back into its place
@@ -547,7 +546,7 @@ export function createMeetingRoomRockets(deps) {
     onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
     canCinematic = () => false, // a slow-motion shot can start now
     onCinematic = () => {}, // ({ point, dir, rocket }) → a rocket about to hit: the shot begins
-    onCinematicImpact = () => {}, // (point) → that rocket's blast
+    onCinematicImpact = () => {}, // (point, directCtx) → that rocket's blast (directCtx null: it missed the car)
   } = deps;
   const S = settings;
 
@@ -935,7 +934,7 @@ export function createMeetingRoomRockets(deps) {
   const _cA = new THREE.Vector3();
   const _cB = new THREE.Vector3();
   const _cD = new THREE.Vector3();
-  /** A flying rocket about to hit (within cineLeadSec) a car, or near one: that hit is filmed. */
+  /** A flying rocket about to hit a car (within cineLeadSec): that hit is filmed. */
   function checkCinematic(rk, L, len) {
     if (rk.cine || cine.since + 1 < cine.every || !canCinematic()) return;
     const total = rk.len + (rk.loop ? rk.loop.len : 0);
@@ -945,9 +944,9 @@ export function createMeetingRoomRockets(deps) {
     const seg = _cA.distanceTo(_cB);
     if (seg < 1e-6) return;
     const radius = S.hitRadius * len;
-    let hit = null;
     const carHit = hitCars(_cA, _cB, radius, rk.t < S.armDelay ? L.ctx : null);
-    if (carHit) hit = { t: carHit.t, point: carHit.point.clone(), ctx: carHit.ctx };
+    if (!carHit) return;
+    // something else in the way first (the table, the room): not a hit on the car
     const obs = getObstacles();
     if (obs && obs.length) {
       raycaster.set(_cA, _cD.copy(_cB).sub(_cA).normalize());
@@ -955,18 +954,9 @@ export function createMeetingRoomRockets(deps) {
       raycaster.far = seg + radius;
       const r = raycaster.intersectObjects(obs, false);
       raycaster.far = Infinity;
-      if (r.length) {
-        const t = Math.min(1, r[0].distance / seg);
-        if (!hit || t < hit.t) hit = { t, point: r[0].point.clone(), ctx: null };
-      }
+      if (r.length && r[0].distance / seg < carHit.t) return;
     }
-    if (!hit && ahead >= total) hit = { t: 1, point: _cB.clone(), ctx: null };
-    if (!hit) return;
-    if (!hit.ctx) {
-      const near = S.cineNearCar * S.blastRadius * len;
-      const rivals = getRivals ? getRivals(null) : [];
-      if (!rivals.some((c) => Math.hypot(c.x - hit.point.x, c.z - hit.point.z) < near)) return;
-    }
+    const hit = { point: carHit.point.clone() };
     rk.cine = true;
     onCinematic({ point: hit.point, dir: _cB.clone().sub(_cA).normalize(), rocket: rk.group });
   }
@@ -1137,7 +1127,7 @@ export function createMeetingRoomRockets(deps) {
       rk.cine = false;
       cine.since = 0;
       cine.every = Math.round(rand(S.cineEvery));
-      onCinematicImpact(point);
+      onCinematicImpact(point, directCtx);
     } else cine.since++;
     try {
       onBlast(point, S.blastRadius * len, directCtx);
