@@ -87,7 +87,10 @@ export const MR_ROCKETS = {
   blastShrinkFrom: 0.45, // the cloud swells, then from this share of a puff's life shrinks as it fades …
   blastShrinkTo: 0.2, // … to this share of its size at its end
   blastContract: 0.35, // the mushroom's cap and column draw in by this share as the cloud dies away
-  maxGlow: 1400, // the clouds' glowing particles at once
+  surgePuffs: 180, // the shockwave's ring of smoke (its puffs): a rolling torus along the table, not flat
+  surgeSec: 1.1, // s it takes to spread out
+  surgeTube: 0.26, // its thickness (car lengths, the torus's tube radius)
+  maxGlow: 1600, // the clouds' glowing particles at once (was 1400: the shockwave's ring now)
   blastShake: 0.9, // the camera's jolt at a blast (share of the strongest)
   blastLight: 7, // the flash light's peak intensity
   // The rivals' launchers (their cars fire at the other cars, the player's included)
@@ -111,6 +114,7 @@ const MODE_FREE = 0;
 const MODE_CAP = 1;
 const MODE_STEM = 2;
 const MODE_TRAIL = 3;
+const MODE_SURGE = 4; // the shockwave's rolling ring of smoke
 
 const POINT_VERT = /* glsl */ `
 attribute vec3 color;
@@ -389,7 +393,19 @@ function createParticlePool(THREE, { max, additive, map, renderOrder, name }) {
       const m = mode[i];
       const O = owner[i];
       let cut = 1;
-      if (m === MODE_CAP || m === MODE_STEM) {
+      if (m === MODE_SURGE) {
+        // a torus along the table, spreading out with the shockwave and rolling outward as it goes
+        const B = O;
+        const q = Math.min(1, B.age / B.surgeSec);
+        const R = B.surgeR * (0.08 + 0.92 * (1 - Math.pow(1 - q, 3)));
+        const tube = B.surgeTube * (0.5 + 0.5 * q);
+        const ph = pb[i] + B.age * 3.2;
+        const th = pa[i];
+        const rr = R + Math.cos(ph) * tube * pc[i];
+        pos[i3] = B.x + Math.cos(th) * rr;
+        pos[i3 + 1] = B.y + tube * (1 + Math.sin(ph) * pc[i]);
+        pos[i3 + 2] = B.z + Math.sin(th) * rr;
+      } else if (m === MODE_CAP || m === MODE_STEM) {
         const B = O;
         const t = B.age;
         const H = B.height * (1 - Math.exp(-t / 0.6));
@@ -1104,6 +1120,9 @@ export function createMeetingRoomRockets(deps) {
       stemR: S.blastCapRadius * len * 0.32,
       shrinkFrom: S.blastShrinkFrom,
       contract: S.blastContract,
+      surgeR: S.blastRadius * len * 1.1,
+      surgeSec: S.surgeSec,
+      surgeTube: S.surgeTube * len,
     };
     blasts.push(B);
     const pick = () => blastColors[(Math.random() * blastColors.length) | 0];
@@ -1192,6 +1211,30 @@ export function createMeetingRoomRockets(deps) {
         shrinkTo: S.blastShrinkTo,
         base: baseFor(k),
         hotK: 0.12,
+      });
+    }
+    // the shockwave's ring of smoke: a rolling torus with volume (the flat ring under it the glow on the table)
+    for (let i = 0; i < S.surgePuffs; i++) {
+      const k = sizeK();
+      glow.spawn({
+        x: p.x,
+        y: gy,
+        z: p.z,
+        mode: MODE_SURGE,
+        owner: B,
+        a: (i / S.surgePuffs) * Math.PI * 2 + Math.random() * 0.15,
+        b: Math.random() * Math.PI * 2,
+        c: Math.sqrt(Math.random()),
+        life: S.surgeSec * (1.1 + Math.random() * 0.7),
+        size0: len * 0.2 * k,
+        size1: len * (0.7 + Math.random() * 0.3) * k,
+        alpha: glowAlpha(k) * 0.8,
+        hot: cHotCloud,
+        base: baseFor(k),
+        hotK: 0.15,
+        floor,
+        shrinkFrom: S.blastShrinkFrom,
+        shrinkTo: S.blastShrinkTo,
       });
     }
     // the fireball
