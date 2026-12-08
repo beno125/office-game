@@ -6,6 +6,7 @@ import { useLevelHotkeys } from "./useLevelHotkeys.js";
 import WorldTransition from "./WorldTransition.jsx";
 import GameMenu from "./ui/GameMenu.jsx";
 import MuteButton from "./ui/MuteButton.jsx";
+import ControlsMenu from "./ui/ControlsMenu.jsx";
 import { RACE_LAPS } from "../kitchen/kitchenRace.js";
 
 /** Loader fade-out once the kitchen is drawn (the intro plays under it). */
@@ -145,6 +146,7 @@ export default function KitchenScene({ waitForTransition = false }) {
     >
       <div id="perfBadge" aria-hidden="true" />
       <MuteButton />
+      <ControlsMenu level={SCENE_ROUTES.kitchen} onPause={pauseForMenu} />
       <GameMenu level={SCENE_ROUTES.kitchen} getState={getMenuState} onPause={pauseForMenu} />
       <div
         aria-hidden="true"

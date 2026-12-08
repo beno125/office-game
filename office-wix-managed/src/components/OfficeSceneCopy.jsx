@@ -6,6 +6,7 @@ import { setOfficeSceneMount } from "./office-copy/officeSceneMount.js";
 import ControlsGuide from "./game/ControlsGuide.jsx";
 import GameMenu from "./game/ui/GameMenu.jsx";
 import MuteButton from "./game/ui/MuteButton.jsx";
+import ControlsMenu from "./game/ui/ControlsMenu.jsx";
 
 
 /**
@@ -124,6 +125,7 @@ export default function OfficeSceneCopy({
     >
       <div id="perfBadge" aria-hidden="true" />
       <MuteButton />
+      <ControlsMenu level={SCENE_ROUTES.office} onPause={pauseForMenu} />
       <ControlsGuide active={introDone} />
       <GameMenu level={SCENE_ROUTES.office} getState={getMenuState} onPause={pauseForMenu} />
       {showModuleOverlay && phase === "error" && (

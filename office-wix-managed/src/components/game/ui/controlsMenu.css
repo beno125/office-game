@@ -1,0 +1,77 @@
+/* "Controls" button + panel (ControlsMenu.jsx): bottom left, just right of the mute button; "Skip intro" right of it. */
+:root {
+  --wx-controls-w: 92px; /* the button's width (fixed, so "Skip intro" knows where to sit) */
+  --wx-controls-left: calc(var(--wx-mute-left) + var(--wx-mute-size) + var(--wx-space-2));
+  --wx-cmenu-z: 26; /* over the game menu icon (25), under the loaders (30) */
+}
+
+.wx-controls-btn {
+  position: absolute;
+  left: var(--wx-controls-left);
+  bottom: var(--wx-mute-bottom);
+  z-index: 7; /* with the mute button: over the letterbox bars (4) and "Skip intro"'s fade (6) */
+  width: var(--wx-controls-w);
+  padding: 0;
+  font-weight: 400; /* as "Skip intro" */
+  color: var(--wx-text-2);
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--wx-hairline-strong);
+}
+.wx-controls-btn:hover,
+.wx-controls-btn[aria-expanded="true"] { color: var(--wx-text); }
+
+/* "Skip intro" moves right of "Controls" (it's added to the level after the page's buttons). */
+.wx-controls-btn ~ .wx-intro-skip {
+  left: calc(var(--wx-controls-left) + var(--wx-controls-w) + var(--wx-space-2));
+}
+
+/* The panel: the game menu's modal (gameMenu.css), on its own layer. */
+.wx-cmenu-modal { z-index: var(--wx-cmenu-z); }
+.wx-cmenu-panel { width: min(22rem, 100%); }
+@media (hover: hover) and (pointer: fine) {
+  /* no menu icon over this one: less room on top */
+  .wx-cmenu-panel { padding-top: calc(var(--wx-menu-top) + var(--wx-space-4)); }
+}
+
+.wx-cmenu-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wx-space-3); }
+.wx-cmenu-head .wx-menu-title { margin: 0; }
+.wx-cmenu-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--wx-text-2);
+  background: none;
+  border: 0;
+  border-radius: var(--wx-radius-pill);
+  cursor: pointer;
+  transition: color var(--wx-dur-fast) var(--wx-ease-out), box-shadow var(--wx-dur-fast) var(--wx-ease-out);
+}
+.wx-cmenu-close:hover { color: #fff; }
+.wx-cmenu-close:focus-visible { outline: none; color: #fff; box-shadow: var(--wx-focus-ring); }
+.wx-cmenu-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+
+.wx-cmenu-about { margin: 0; color: var(--wx-text-2); line-height: 1.5; }
+
+.wx-cmenu-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wx-space-4); }
+.wx-cmenu-row { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: var(--wx-space-4); }
+.wx-cmenu-row-text { grid-template-columns: 1fr; }
+.wx-cmenu-draw { display: flex; justify-content: center; }
+.wx-cmenu-svg { display: block; height: auto; overflow: visible; }
+.wx-cmenu-what { display: grid; gap: 2px; }
+.wx-cmenu-text { font: 500 0.86rem/1.3 var(--wx-font-text); color: var(--wx-text); }
+.wx-cmenu-sub { font: 400 0.76rem/1.3 var(--wx-font-text); color: var(--wx-text-3); }
+
+/* The drawings: as the arrow keys guide (controlsGuide.css). */
+.wx-cmenu-keytext {
+  fill: #fff;
+  font: 500 11px/1 var(--wx-font-text);
+  letter-spacing: 0.04em;
+}
+.wx-cmenu-neon { filter: drop-shadow(0 0 3px rgba(255, 47, 179, 0.8)); }
+
+@media (max-width: 480px) {
+  :root { --wx-controls-w: 84px; }
+  .wx-cmenu-row { grid-template-columns: 96px 1fr; gap: var(--wx-space-3); }
+}
