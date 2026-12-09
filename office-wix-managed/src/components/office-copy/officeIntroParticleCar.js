@@ -20,7 +20,7 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const OFFICE_INTRO_PARTICLE_CAR = {
   enabled: true, // false: revert to the intro without it
-  sec: 13.4, // its shot (after the opening; was 14.5: no still hold at its end)
+  sec: 13.0, // its shot (after the opening; was 13.4: its end faster)
   // Its camera (officeSceneModule.js): the screen and the car's place in frame (from `yaw`, `rise` up, `fov`; pushing
   // in from `dist` to `distEnd` × the fit) until `carFrom` s, then over `blendSec` onto the car (from `carYaw`,
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
@@ -75,19 +75,21 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `carIn`: was 12.3-12.32, at once: where the dots hadn't covered it, it showed all at once; now it fills those
   // gaps in under them, a fine fade, as they close. `dotsOut`: were 12.35-13.0, each at its own time over 0.3 s,
   // shrinking 0.85 (it looked like the car drying); now all together, evenly, as they match it.
-  build: { land: [7.4, 12.0], carIn: [11.6, 12.3], dotsOut: [12.34, 12.54], dotFade: 0.2, shrink: 0,
+  // Its very end faster (were: land to 12.0, carIn 11.6-12.3, dotsOut 12.34-12.54 over 0.2 s, close 11.5-12.3,
+  // shadowIn 11.3-12.3, lightsIn 10.8-12.3, mirrorIn 11.0-12.3).
+  build: { land: [7.4, 11.75], carIn: [11.75, 12.0], dotsOut: [12.02, 12.12], dotFade: 0.1, shrink: 0,
     flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25, // (cover was 1.35, settle 0.12)
     // Before the car switches in, the landed dots close every gap (their splats grow to `closeCover` × their
     // spacing over `close` s; was a speckled shell, then the solid car at once: a jump) and the car's shadow comes
     // in under them (`shadowIn` s: a fine dither in the shadow map; was all at once with the car).
-    close: [11.5, 12.3], closeCover: 2.0, shadowIn: [11.3, 12.3],
+    close: [11.5, 11.95], closeCover: 2.0, shadowIn: [11.4, 12.0],
     // The car's own lights (its lamp spots, their glows on the table and bloom) coming on over `lightsIn` s as the
     // dots' light goes (was all at once as the car switched in: the room's light jumped).
-    lightsIn: [10.8, 12.3], // (was 11.3-12.3)
+    lightsIn: [10.9, 12.0],
     edgeTol: 1.0, // landed dots: none past the car's outline (what shows behind them more than this × their size)
     // The car in the table's mirror (where the dots don't show): coming in there over `mirrorIn` s, a fine fade
     // (was all at once as the car switched in: its reflection popped in).
-    mirrorIn: [11.0, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
+    mirrorIn: [11.2, 12.0] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
