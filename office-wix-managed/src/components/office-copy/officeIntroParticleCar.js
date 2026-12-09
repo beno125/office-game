@@ -25,7 +25,8 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
   view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 6.9, blendSec: 3.2, // (was 3.6, 2.4)
     carYaw: 0.75, carRise: 0.32, carFov: 40, carDist: 1.35, carDistEnd: 1.15 },
-  count: 8000, // dots (was 6000: a denser shell of them over the car before it's solid)
+  count: 16000, // dots (was 8000: a finer, sharper shell of them over the car as it builds)
+  small: { share: 0.65, scale: 0.5 }, // that share of them `scale` × the size (the added ones small)
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
   colors: ["#ff5a1a", "#ff2448", "#d0189e", "#6a1cff", "#1f4dff", "#36c8ff"],
   // Each dot in the colour of the car's part it lands on, as the car looks in dark mode ("carDark": lit by the dark
@@ -221,6 +222,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const leave = new Float32Array(n);
   const dur = new Float32Array(n);
   const seed = new Float32Array(n);
+  const dotScale = new Float32Array(n); // its size ×
   const order = new Float32Array(n); // when the car shows there (0 first … 1 last): its patch
   const scrA = new Float32Array(n * 4); // on the screen: base u, v, drift u, v
   const scrPh = new Float32Array(n);
@@ -277,6 +279,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     }
     spark[i] = Math.random() < S.sparkle ? 1 : 0;
     seed[i] = Math.random();
+    dotScale[i] = Math.random() < S.small.share ? S.small.scale : 1;
     order[i] = patchAt(px, py, pz, R.patch) * (1 - R.mix) + Math.random() * R.mix;
     leave[i] = rand(S.burst[0], S.burst[1]);
     // It lands as its patch comes (a little before, at random), so it's there as the car shows under it.
@@ -326,6 +329,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   sGeo.setAttribute("aSpark", new THREE.BufferAttribute(spark, 1));
   sGeo.setAttribute("aLeave", new THREE.BufferAttribute(leave, 1));
   sGeo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
+  sGeo.setAttribute("aScale", new THREE.BufferAttribute(dotScale, 1));
   sGeo.setAttribute("aEnter", new THREE.BufferAttribute(enterA, 4));
   sGeo.setAttribute("aGTarget", new THREE.BufferAttribute(gTarget, 2));
   const sMat = new THREE.ShaderMaterial({
@@ -348,7 +352,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     },
     vertexShader: `
       attribute vec4 aScr; attribute float aPh; attribute vec3 aGrad; attribute float aSpark; attribute float aLeave; attribute float aSeed;
-      attribute vec4 aEnter; attribute vec2 aGTarget;
+      attribute vec4 aEnter; attribute vec2 aGTarget; attribute float aScale;
       uniform float uTime; uniform float uDotPx; uniform float uSway; uniform float uFlash; uniform float uGrow; uniform float uGhost;
       uniform float uBend; uniform float uEase;
       uniform float uGather; uniform float uGFrom; uniform float uGSwirl; uniform float uGWander; uniform float uAspect;
@@ -375,7 +379,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         vC = mix(aGrad, vec3(1.0), aSpark) * mix(tw, 1.0, fly) * (1.0 + uFlash * fly);
         vA = step(aEnter.x, uTime) * (1.0 - step(aLeave, uTime)); // in from its entry; gone as it flies out
         if (uGhost > 0.0) vA *= (1.0 - uGhost) * step(0.02, fly); // a trail only while it flies in
-        gl_PointSize = vA <= 0.0 ? 0.0 : uDotPx * (0.7 + 0.8 * aSeed) * (1.0 + (uGrow - 1.0) * fly);
+        gl_PointSize = vA <= 0.0 ? 0.0 : max(1.0, uDotPx * (0.7 + 0.8 * aSeed) * aScale * (1.0 + (uGrow - 1.0) * fly));
       }`,
     fragmentShader: `
       uniform float uGlow; uniform float uCharge;
@@ -446,6 +450,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   rGeo.setAttribute("aDur", new THREE.BufferAttribute(dur, 1));
   rGeo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
   rGeo.setAttribute("aOrder", new THREE.BufferAttribute(order, 1));
+  rGeo.setAttribute("aScale", new THREE.BufferAttribute(dotScale, 1));
   const viewH = { value: 1 };
   const rMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -466,7 +471,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     },
     vertexShader: `
       attribute vec3 aStart; attribute vec3 aNormal; attribute vec3 aGrad; attribute float aSpark;
-      attribute float aLeave; attribute float aDur; attribute float aSeed; attribute float aOrder;
+      attribute float aLeave; attribute float aDur; attribute float aSeed; attribute float aOrder; attribute float aScale;
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
       uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uShrink; uniform float uMaxPx;
       varying vec3 vC; varying float vA;
@@ -491,7 +496,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         // From when it leaves the screen; landed, it fades as the car shows under it.
         float gone = smoothstep(uDotHold, uDotHold + uDotFade, uBuild - aOrder); // fading into the car
         vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone);
-        float px = uSize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+        float px = uSize * aScale * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
         gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * (0.8 + 0.5 * rim) * (1.0 - uShrink * gone), 1.0, uMaxPx);
         vA *= min(1.0, px);
       }`,
