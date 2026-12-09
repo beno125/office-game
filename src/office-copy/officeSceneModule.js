@@ -2031,13 +2031,14 @@ let _officeSceneAnimationFrame = 0;
       const OFFICE_INTRO_ORBIT_PULLBACK_SEC = 2.8;
             const OFFICE_INTRO_SHOTS = [
         { name: "opening", sec: 4.8 },
-        // (Not with the particle car: the car it frames is hidden then; the lights still go out as the opening ends.)
-        ...(OFFICE_INTRO_PARTICLE_CAR.enabled ? [] : [{ name: "blinds", sec: 2.8, fade: true }]),
+        // With the particle car (officeIntroParticleCar.js): the car built of particles out of the Mac's screen, in
+        // place of the blinds shot (the car it framed hidden then; the lights go out in it, as the opening ends).
+        ...(OFFICE_INTRO_PARTICLE_CAR.enabled
+          ? [{ name: "macBuild", sec: OFFICE_INTRO_PARTICLE_CAR.sec, fade: true }]
+          : [{ name: "blinds", sec: 2.8, fade: true }]),
         { name: "musaHand", sec: 5.3, fade: true }, // was 4.5: longer at the end, where the snowing globe is in view
         { name: "gums", sec: 4.5, fade: true }, // was 1.4: one slow move now (the duck and slinky → the right side), like musaHand
-        // The car built in it of particles flying out of the Mac's screen (officeIntroParticleCar.js): longer then (its
-        // `enabled` false: the intro without it, the car there from the start).
-        { name: "carOrbit", sec: OFFICE_INTRO_PARTICLE_CAR.enabled ? OFFICE_INTRO_PARTICLE_CAR.sec : OFFICE_INTRO_ORBIT_PULLBACK_SEC, fade: true },
+        { name: "carOrbit", sec: OFFICE_INTRO_ORBIT_PULLBACK_SEC, fade: true },
       ];
       /**
        * Opening (bright): starts low just past the desk's left end, with the cone
@@ -2326,12 +2327,25 @@ let _officeSceneAnimationFrame = 0;
           out.roll = 0;
           return out;
         }
-        // carOrbit: low around the car, then back and up onto camera 1, in one move. With the particle car: first
-        // the Mac's screen and the car's place in frame (the dots coming in and flying out), then into that orbit.
-        const PC = OFFICE_INTRO_PARTICLE_CAR;
-        const PV = PC.enabled && macScreenMesh ? PC.view : null;
-        const tau = u * PC.sec;
-        const uo = PV ? Math.max(0, (tau - PV.orbitFrom) / (PC.sec - PV.orbitFrom)) : u;
+        if (name === "macBuild") {
+          // The Mac's screen and the car's place in frame (the dots coming in and flying out), then onto the car.
+          const PV = OFFICE_INTRO_PARTICLE_CAR.view;
+          const tau = u * OFFICE_INTRO_PARTICLE_CAR.sec;
+          const carBox = getCarBox(_introCarBox);
+          const box = macScreenMesh ? _introPartBox.setFromObject(macScreenMesh).union(carBox) : carBox;
+          const v = introFramePose(box, PV.yaw, PV.rise, PV.fov, out, introLerp(PV.dist, PV.distEnd, introSmoother(tau / (PV.carFrom + PV.blendSec))));
+          const k = introSmoother((tau - PV.carFrom) / PV.blendSec);
+          if (k > 0) {
+            const dc = introLerp(PV.carDist, PV.carDistEnd, introSmoother((tau - PV.carFrom) / (OFFICE_INTRO_PARTICLE_CAR.sec - PV.carFrom)));
+            const c = introFramePose(carBox, PV.carYaw, PV.carRise, PV.carFov, _introPartView, dc, OFFICE_INTRO_CAR_MARGIN);
+            v.pos.lerp(c.pos, k);
+            v.look.lerp(c.look, k);
+            v.fov = introLerp(v.fov, c.fov, k);
+          }
+          return v;
+        }
+        // carOrbit: low around the car, then back and up onto camera 1, in one move.
+        const uo = u;
         const s = OFFICE_INTRO_CAR_ORBIT;
         const e = introEase(uo);
         const pull = Math.pow(e, s.pullCurve);
@@ -2357,14 +2371,6 @@ let _officeSceneAnimationFrame = 0;
         if (uo >= 1) out.pos.copy(carCamera.position);
         out.fov = introLerp(s.fov, carCamera.fov, pull);
         out.roll = 0;
-        if (PV && tau < PV.orbitFrom + PV.blendSec) {
-          const k = introSmoother((tau - PV.orbitFrom) / PV.blendSec);
-          const box = _introPartBox.setFromObject(macScreenMesh).union(carBox);
-          const v = introFramePose(box, PV.yaw, PV.rise, PV.fov, _introPartView, introLerp(PV.dist, PV.distEnd, introSmoother(tau / (PV.orbitFrom + PV.blendSec))));
-          out.pos.lerpVectors(v.pos, out.pos, k);
-          out.look.lerpVectors(v.look, out.look, k);
-          out.fov = introLerp(v.fov, out.fov, k);
-        }
         return out;
       }
       const _introPartBox = new THREE.Box3();
@@ -14433,7 +14439,7 @@ let _officeSceneAnimationFrame = 0;
         macFrontCamera.up.set(0, 1, 0);
       }
 
-      // ---- The intro's particle car (built in its last shot, carOrbit: officeIntroParticleCar.js) ----
+      // ---- The intro's particle car (built in its shot after the opening, macBuild: officeIntroParticleCar.js) ----
       let _introParticleCar = null;
       let _introParticleCarDone = !OFFICE_INTRO_PARTICLE_CAR.enabled;
       let _introParticleScreen = false; // the Mac's screen shows the particle car (not its live feed)
@@ -14454,9 +14460,10 @@ let _officeSceneAnimationFrame = 0;
         if (!macScreenMesh || !wheelFL) return; // the car's model and the screen not loaded yet
         if (!_introParticleCar) {
           car.visible = true; // (sampled as it shows)
-          _introParticleCar = createOfficeIntroParticleCar({ THREE, scene, car, screenMesh: macScreenMesh });
+          // Its light: the charger's, borrowed (off through the intro: the car's not on the charger then).
+          _introParticleCar = createOfficeIntroParticleCar({ THREE, scene, car, screenMesh: macScreenMesh, light: chargerPointLight });
         }
-        const start = officeIntro.shotStart("carOrbit");
+        const start = officeIntro.shotStart("macBuild");
         const tau = (officeIntro.state === "playing" ? officeIntro.t : 0) - start;
         _introParticleCar.update(tau);
         // Shown behind the loader (its shaders compiled there), then hidden until built.
