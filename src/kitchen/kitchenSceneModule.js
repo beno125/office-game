@@ -11798,6 +11798,9 @@ let _worldSwitched = false;
       function updateMisterSpot(dt) {
         const m = _misterSpot;
         if (!m || !m.object || !m.segs || !m.segs.length) return;
+        // Still at its start behind the loader (until the intro plays): the intro's Mister Spot shot finds it at the same
+        // place every time (it drove on while loading, as long as that took: a different place and view each time).
+        if (_kIntro.state === "pending") return;
         if (dt < 0) dt = 0;
         // The intro's laser shot: stopped where it was, firing (its path state waits, see _kIntroSpotBegin).
         if (m.introLaser) {
