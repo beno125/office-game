@@ -2,13 +2,14 @@
  * The office intro's shot after the opening (macBuild; the car itself hidden until then): on the Mac's screen and the
  * car's place, glowing dots shoot into the screen from all round its edges (at random, trails behind them), drift
  * there scattered all over it and gather toward its middle (a loose cloud); then they burst out of the screen all at
- * once, each from where it is there, and fly (each its own way and time, slowly) onto the car where it stands; the
- * car is assembled out of them part by part, the lowest first (the wheels, then the frame, the body, the cabin,
- * the light bar), each part built from its bottom up behind a glowing front, its dots landing on it just ahead of
- * the front and fading into it; then the screen goes back to its live feed of the car's front.
+ * once, each from where it is there, and fly (each its own way and time, slowly) onto the car where it stands,
+ * landing at random all over it, each in the car's own colour at its spot as it shows (lit: light and shade, from a
+ * hidden image of the car drawn from the camera each frame), spreading as they land so they close its surface: the
+ * dots themselves build the car (no mask, no fade); then the real car switches in under them, unseen, and they go;
+ * then the screen goes back to its live feed of the car's front.
  *
  * createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, light, settings }) →
- *   { update(tau), renderScreen(renderer, target), screenActive(tau), carShown(tau), finish(), dispose() }
+ *   { update(tau), capture(renderer, camera), renderScreen(renderer, target), screenActive(tau), carShown(tau), finish(), dispose() }
  *   tau: seconds into that shot (the screen its live feed before it).
  *   light: a point light of the scene's to borrow for theirs (no light of its own: one more would cost every
  *   material in the scene for the whole game); its colour and reach given back by finish().
@@ -62,15 +63,15 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   burst: [6.0, 6.5], // they leave the screen all at once (each between these) …
   arc: 1.5, // (was 1.1) world units: up over the straight way (× its length / 6)
   scatter: 0.7, // world units: each flight's own swerve
-  // The car assembled out of them, part by part (was uncovered all over at once: it looked revealed, not built):
-  // its parts from the lowest up (the wheels first, the light bar last; each starts `from` + its height over the
-  // car's parts (0..1) × `span` s), each built from its bottom up over `partSec` s behind a glowing front (`band`:
-  // its glow, share of the part's height, `glow` × bright; `line` its hot edge, `lineI` × bright, `lineW` thick;
-  // `ragged` its uneven edge, `grain` its bumps across the car). Each dot lands on its part `lead` s (at random
-  // between these) before the front reaches it, stays `dotHold` s after (the tiny ones `tinyHold` s more), then
-  // shrinks (`shrink`) and fades over `dotFade` s.
-  assemble: { from: 7.8, span: 3.2, partSec: 1.2, band: 0.22, glow: 2.4, line: "#ffc8ee", lineI: 2.8, lineW: 0.035,
-    ragged: 0.07, grain: 14, lead: [0.25, 0.8], dotHold: 0.1, tinyHold: 0.3, dotFade: 0.35, shrink: 0.7 },
+  // The car built of them (no mask; was uncovered behind a front, part by part): they land at random all over it,
+  // evenly, between `land` s, each dot the car's own colour at its spot as it shows, lit (light and shade: the car
+  // drawn to a hidden image from the camera each frame, at `capScale` of the screen's size, and each dot takes its
+  // spot's colour there; the ones behind its surface, by more than `behind` world units, hidden); flying, they're
+  // `flyGlow` × brighter. Landing, each spreads into a splat (`cover` × the spacing between them: they close the
+  // car's surface), so the dots themselves make the car; once all are in, the car switches in under them (`carIn`
+  // s: at once, unseen, as they match it; no fade), and they go, each at its own time (`dotsOut` s, over `dotFade`).
+  build: { land: [7.4, 10.6], carIn: [10.9, 10.92], dotsOut: [11.0, 11.9], dotFade: 0.4, shrink: 0.3,
+    flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.35 },
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -225,33 +226,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const scrPh = new Float32Array(n);
   const enterA = new Float32Array(n * 4); // into the screen: when, how long, from where (u, v; outside it)
   const gTarget = new Float32Array(n * 2); // its place in the gathered cloud (from the middle, screen heights)
-  const R = S.assemble;
-  // ---- The parts: each one's height range (the car's space) and when it's built (the lowest first) ----
-  const parts = new Map(); // mesh → { start, y0, ys }
-  {
-    const pb = new THREE.Box3();
-    const list = [];
-    car.traverse((o) => {
-      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      pb.copy(o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(invCar, o.matrixWorld));
-      list.push({ o, y0: pb.min.y, ys: Math.max(1e-3, pb.max.y - pb.min.y), cy: (pb.min.y + pb.max.y) / 2 });
-    });
-    let lo = Infinity, hi = -Infinity;
-    for (const it of list) {
-      lo = Math.min(lo, it.cy);
-      hi = Math.max(hi, it.cy);
-    }
-    for (const it of list) {
-      const start = R.from + ((it.cy - lo) / Math.max(1e-3, hi - lo)) * R.span;
-      parts.set(it.o, { start, y0: it.y0, ys: it.ys });
-    }
-  }
-  let firstStart = Infinity, lastEnd = -Infinity;
-  for (const pt of parts.values()) {
-    firstStart = Math.min(firstStart, pt.start);
-    lastEnd = Math.max(lastEnd, pt.start + R.partSec * (1 + R.ragged));
-  }
+  const R = S.build;
   const stops = S.colors.map((c) => new THREE.Color(c));
   const stopsRaw = S.colors.map((c) => new THREE.Color().setHex(new THREE.Color(c).getHex(), THREE.LinearSRGBColorSpace));
   const cL = new THREE.Color();
@@ -303,15 +278,9 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       dotScale[i] = r < S.tiny.share ? S.tiny.scale : r < S.tiny.share + S.small.share ? S.small.scale : 1;
     }
     leave[i] = rand(S.burst[0], S.burst[1]);
-    // It lands on its part a little before the part's front gets there, stays a moment after, then fades into it.
-    {
-      const pt = parts.get(meshes[partOf[i]].o);
-      const hn = Math.min(1, Math.max(0, (local[i * 3 + 1] - pt.y0) / pt.ys));
-      const frontT = pt.start + hn * R.partSec;
-      const landT = frontT - rand(R.lead[0], R.lead[1]);
-      dur[i] = Math.max(0.6, landT - leave[i]);
-      gone[i] = frontT + R.dotHold + (dotScale[i] < 0.4 ? R.tinyHold : 0);
-    }
+    // It lands at random over the build (all over the car, evenly), and fades out at its own time at the end.
+    dur[i] = Math.max(0.6, rand(R.land[0], R.land[1]) - leave[i]);
+    gone[i] = rand(R.dotsOut[0], R.dotsOut[1] - R.dotFade);
     const a = Math.random() * Math.PI * 2;
     const sp = S.screen.drift * (0.4 + Math.random());
     scrA[i * 4] = Math.random();
@@ -490,19 +459,28 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uBright: { value: S.brightness },
       uHot: { value: S.hot },
       uDeep: { value: new THREE.Color(S.deep) },
-      uBuild: { value: -1 },
       uDotFade: { value: R.dotFade },
-      uDotHold: { value: 0 }, // (unused)
       uShrink: { value: R.shrink },
-      uTinyHold: { value: 0 }, // (unused)
       uMaxPx: { value: S.maxPx },
+      // The car as it shows, lit (the hidden image), its depth, and the camera's near / far (to read it).
+      uCap: { value: null },
+      uCapDepth: { value: null },
+      uCapOn: { value: 0 },
+      uNear: { value: 0.1 },
+      uFar: { value: 1000 },
+      uBehind: { value: R.behind },
+      uFlyGlow: { value: R.flyGlow },
+      uSplat: { value: R.cover * Math.sqrt(totalArea / n) }, // a landed dot's size (world units)
     },
     vertexShader: `
       attribute vec3 aStart; attribute vec3 aNormal; attribute vec3 aGrad; attribute float aSpark;
       attribute float aLeave; attribute float aDur; attribute float aSeed; attribute float aGone; attribute float aScale;
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
-      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uShrink; uniform float uTinyHold; uniform float uMaxPx;
-      varying vec3 vC; varying float vA;
+      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uDotFade; uniform float uShrink; uniform float uMaxPx;
+      uniform sampler2D uCap; uniform sampler2D uCapDepth; uniform float uCapOn; uniform float uNear; uniform float uFar;
+      uniform float uBehind; uniform float uBright; uniform float uFlyGlow; uniform float uSplat;
+      varying vec3 vC; varying float vA; varying float vHot; varying float vSolid;
+      #include <packing>
       ${COMMON_FN}
       void main() {
         float k = clamp((uTime - aLeave) / aDur, 0.0, 1.0);
@@ -520,23 +498,42 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         vec3 nw = normalize(mat3(uCar) * aNormal);
         vec3 nv = normalize(mat3(viewMatrix) * nw);
         float rim = mix(0.75, 1.0 - abs(dot(nv, normalize(-mv.xyz))), k * k); // flying: bright; landed: the rim glows
-        vC = dotColour(aGrad, uDeep, rim, aSpark);
-        // From when it leaves the screen; landed, it fades as the car shows under it.
-        float gone = smoothstep(aGone, aGone + uDotFade, uTime); // fading into its part (built under it)
-        vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone);
-        float px = uSize * aScale * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
-        gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * (0.8 + 0.5 * rim) * (1.0 - uShrink * gone), 1.0, uMaxPx);
+        vC = dotColour(aGrad, uDeep, rim, aSpark) * uBright;
+        vHot = 1.0;
+        float seen = 1.0;
+        if (uCapOn > 0.5) {
+          // Its spot on the car as it shows (lit: light and shade), from the camera: that colour, exactly, once landed
+          // (brighter as it flies); hidden once it's behind the car's surface there.
+          vec4 bv = viewMatrix * vec4(b, 1.0);
+          vec4 bc = projectionMatrix * bv;
+          vec2 uv = bc.xy / bc.w * 0.5 + 0.5;
+          vec4 cap = texture2D(uCap, uv);
+          if (cap.a > 0.5) {
+            float k2 = k * k;
+            vC = cap.rgb * mix(uFlyGlow, 1.0, k2);
+            vHot = 1.0 - k2;
+            float sceneZ = perspectiveDepthToViewZ(texture2D(uCapDepth, uv).x, uNear, uFar);
+            seen = mix(1.0, step(sceneZ - uBehind, bv.z), smoothstep(0.85, 1.0, k));
+          }
+        }
+        // From when it leaves the screen; at the end, it fades out (the car's in under it).
+        float gone = smoothstep(aGone, aGone + uDotFade, uTime);
+        vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone) * seen;
+        // Landing, it spreads into a splat (they close the car's surface), its edge firmer.
+        vSolid = uCapOn > 0.5 ? smoothstep(0.88, 1.0, k) : 0.0;
+        float px = mix(uSize * aScale, uSplat, vSolid) * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+        gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * mix(0.8 + 0.5 * rim, 1.0, vSolid) * (1.0 - uShrink * gone), 1.0, mix(uMaxPx, 64.0, vSolid));
         vA *= min(1.0, px);
       }`,
     fragmentShader: `
-      uniform float uBright; uniform float uHot;
-      varying vec3 vC; varying float vA;
+      uniform float uHot;
+      varying vec3 vC; varying float vA; varying float vHot; varying float vSolid;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
-        float cov = (1.0 - smoothstep(0.5, 1.0, d)) * clamp(vA, 0.0, 1.0);
+        float cov = (1.0 - smoothstep(mix(0.5, 0.8, vSolid), 1.0, d)) * clamp(vA, 0.0, 1.0);
         float hot = 1.0 - smoothstep(0.0, 0.5, d);
-        vec3 c = vC * uBright * (1.0 + uHot * hot * hot);
+        vec3 c = vC * (1.0 + uHot * vHot * hot * hot); // (landed: its spot's colour as it is)
         gl_FragColor = vec4(c * cov, cov);
       }`,
     transparent: true,
@@ -591,33 +588,16 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     return on / probe.length;
   }
 
-  // ---- The real car's materials: each part built from its bottom up, behind a glowing front ----
-  // (Each part's own start and height range: a vertex attribute of its geometry, as materials are shared.)
-  for (const [o, pt] of parts) {
-    const g = o.geometry;
-    const cnt = g.attributes.position.count;
-    const arr = new Float32Array(cnt * 3);
-    for (let v = 0; v < cnt; v++) {
-      arr[v * 3] = pt.start;
-      arr[v * 3 + 1] = pt.y0;
-      arr[v * 3 + 2] = pt.ys;
-    }
-    g.setAttribute("aBuildPart", new THREE.BufferAttribute(arr, 3));
-  }
+  // ---- The real car's materials: coming in under the dots, evenly (a fine fade; no mask) ----
+  const CAP_LAYER = 7; // the hidden image's: the car and the lights only
   const B = {
     uBuildOn: { value: 1 },
-    uBuildTime: { value: -1 },
-    uToCar: { value: new THREE.Matrix4() },
-    uBuildPartSec: { value: R.partSec },
-    uBuildGrain: { value: Math.max(sx, sy, sz) / R.grain },
-    uBuildRagged: { value: R.ragged },
-    uBuildBand: { value: R.band },
-    uBuildGlowK: { value: R.glow },
-    uBuildLine: { value: new THREE.Color(R.line).multiplyScalar(R.lineI) },
-    uBuildLineW: { value: R.lineW },
+    uBuildFade: { value: 0 },
+    uBuildFrame: { value: 0 },
   };
   const shadowWas = [];
   car.traverse((o) => {
+    o.layers.enable(CAP_LAYER);
     if (!o.isMesh) return;
     shadowWas.push([o, o.castShadow]);
     o.castShadow = false; // (no shadow of the whole car while it builds)
@@ -629,44 +609,63 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       const prevKey = m.customProgramCacheKey;
       m.onBeforeCompile = (sh, r) => {
         if (prev) prev.call(m, sh, r);
-        if (!sh.vertexShader.includes("#include <project_vertex>") || !sh.fragmentShader.includes("#include <clipping_planes_fragment>")) return;
+        if (!sh.fragmentShader.includes("#include <clipping_planes_fragment>")) return;
         Object.assign(sh.uniforms, B);
-        sh.vertexShader =
-          "uniform mat4 uToCar;\nattribute vec3 aBuildPart;\nvarying vec3 vBuildP;\nvarying vec3 vBuildPart;\n" +
-          sh.vertexShader.replace(
-            "#include <project_vertex>",
-            "#include <project_vertex>\n  vBuildP = (uToCar * modelMatrix * vec4(transformed, 1.0)).xyz;\n  vBuildPart = aBuildPart;",
-          );
         sh.fragmentShader =
-          "uniform float uBuildOn; uniform float uBuildTime; uniform float uBuildPartSec; uniform float uBuildGrain; uniform float uBuildRagged; uniform float uBuildBand; uniform float uBuildGlowK; uniform vec3 uBuildLine; uniform float uBuildLineW;\nvarying vec3 vBuildP;\nvarying vec3 vBuildPart;\n" +
-          PATCH_GLSL +
-          "\n" +
-          sh.fragmentShader
-            .replace(
-              "#include <clipping_planes_fragment>",
-              `#include <clipping_planes_fragment>
-  float bBuilt = 1.0; // how far past its front (share of its part's height)
-  if (uBuildOn > 0.5) { // (built: none of it runs)
-    float bH = (vBuildP.y - vBuildPart.y) / max(vBuildPart.z, 1e-4); // its height in its part, 0..1
-    bH += (buildNoise(vBuildP / uBuildGrain) - 0.5) * uBuildRagged; // (an uneven front)
-    bBuilt = (uBuildTime - vBuildPart.x) / uBuildPartSec - bH;
-    if (bBuilt < 0.0) discard; // not built up to here yet
+          "uniform float uBuildOn; uniform float uBuildFade; uniform float uBuildFrame;\n" +
+          sh.fragmentShader.replace(
+            "#include <clipping_planes_fragment>",
+            `#include <clipping_planes_fragment>
+  if (uBuildOn > 0.5) { // (built: none of it runs) shown where a fine dither, new each frame, is under its fade
+    vec2 bF = gl_FragCoord.xy + vec2(5.588238, 7.11331) * mod(uBuildFrame, 64.0);
+    float bG = fract(52.9829189 * fract(dot(bF, vec2(0.06711056, 0.00583715))));
+    if (uBuildFade <= bG) discard;
   }`,
-            )
-            .replace(
-              "#include <dithering_fragment>",
-              `if (uBuildOn > 0.5) {
-  float bG = 1.0 - smoothstep(0.0, uBuildBand, bBuilt); // just built: glowing
-  float bL = 1.0 - smoothstep(0.0, uBuildLineW, bBuilt); // its front: a hot edge
-  gl_FragColor.rgb = gl_FragColor.rgb * (1.0 + (uBuildGlowK - 1.0) * bG * bG) + uBuildLine * bL * bL;
-}
-#include <dithering_fragment>`,
-            );
+          );
       };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild8";
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild9";
       m.needsUpdate = true;
     }
   });
+  scene.traverse((o) => {
+    if (o.isLight) o.layers.enable(CAP_LAYER); // (lit as it shows)
+  });
+  // The hidden image of the car as it shows (colour and depth), from the camera.
+  let capRT = null;
+  const _capSize = new THREE.Vector2();
+  function capture(renderer, camera) {
+    if (!rPoints.visible || built) return;
+    renderer.getDrawingBufferSize(_capSize);
+    const w = Math.max(64, Math.round(_capSize.x * R.capScale)), h = Math.max(64, Math.round(_capSize.y * R.capScale));
+    if (!capRT || capRT.width !== w || capRT.height !== h) {
+      if (capRT) capRT.dispose();
+      capRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(w, h) });
+      rMat.uniforms.uCap.value = capRT.texture;
+      rMat.uniforms.uCapDepth.value = capRT.depthTexture;
+    }
+    const was = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), mask: camera.layers.mask,
+      bg: scene.background, vis: car.visible, shadow: renderer.shadowMap.needsUpdate, on: B.uBuildOn.value };
+    renderer.getClearColor(_clear);
+    car.visible = true;
+    B.uBuildOn.value = 0; // (all of it)
+    scene.background = null;
+    camera.layers.set(CAP_LAYER);
+    renderer.shadowMap.needsUpdate = false; // (this frame's shadows as they are)
+    renderer.setRenderTarget(capRT);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(was.target);
+    renderer.setClearColor(_clear, was.alpha);
+    camera.layers.mask = was.mask;
+    scene.background = was.bg;
+    car.visible = was.vis;
+    B.uBuildOn.value = was.on;
+    renderer.shadowMap.needsUpdate = was.shadow;
+    rMat.uniforms.uNear.value = camera.near;
+    rMat.uniforms.uFar.value = camera.far;
+    rMat.uniforms.uCapOn.value = 1;
+  }
   let built = false;
   function endBuild() {
     if (built) return;
@@ -675,9 +674,9 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     for (const [o, c] of shadowWas) o.castShadow = c;
   }
 
-  const buildDone = (tau) => tau >= lastEnd + R.band * R.partSec;
+  const buildDone = (tau) => tau >= R.carIn[1];
   const screenActive = (tau) => tau >= 0 && !buildDone(tau);
-  const carShown = (tau) => tau >= firstStart;
+  const carShown = (tau) => tau >= R.carIn[0];
   let lastGone = 0;
   for (let i = 0; i < n; i++) lastGone = Math.max(lastGone, gone[i]);
   const E = S.enter;
@@ -694,8 +693,11 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     }
     car.updateMatrixWorld(true);
     rMat.uniforms.uCar.value.copy(car.matrixWorld);
-    B.uToCar.value.copy(car.matrixWorld).invert();
-    B.uBuildTime.value = tau;
+    {
+      const x = Math.min(1, Math.max(0, (tau - R.carIn[0]) / (R.carIn[1] - R.carIn[0])));
+      B.uBuildFade.value = x * x * (3 - 2 * x);
+      B.uBuildFrame.value++;
+    }
     rPoints.visible = tau >= S.burst[0] && tau < lastGone + R.dotFade + 0.05;
     if (buildDone(tau)) endBuild();
     // The light: on the screen as they come in (until they leave it), then with the swarm until the car shows.
@@ -756,11 +758,12 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
 
   function dispose() {
     rPoints.removeFromParent();
+    if (capRT) capRT.dispose();
     rGeo.dispose();
     rMat.dispose();
     sGeo.dispose();
     sMat.dispose();
   }
 
-  return { update, renderScreen, screenActive, carShown, finish, dispose };
+  return { update, capture, renderScreen, screenActive, carShown, finish, dispose };
 }

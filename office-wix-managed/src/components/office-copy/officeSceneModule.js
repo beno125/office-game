@@ -21339,6 +21339,7 @@ diffuseColor.a = 1.0;
           renderMacFrontCameraFeed();
           if (shadowRefresh && macScreenMesh && macScreenMesh.castShadow)
             renderer.shadowMap.needsUpdate = true; // mac pass hid the screen
+          if (_introParticleCar) _introParticleCar.capture(renderer, camera); // the car as it shows, for its dots' colours
           headlightBloom.pass.strength =
             officeIntro.state === "playing" ? HEADLIGHT_BLOOM.introStrength : HEADLIGHT_BLOOM.strength; // stronger in the intro
           finalComposer.render();
