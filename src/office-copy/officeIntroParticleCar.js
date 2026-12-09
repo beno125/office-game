@@ -72,7 +72,10 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // s: at once, unseen, as they match it; no fade), and they go, each at its own time (`dotsOut` s, over `dotFade`).
   // `flyEase`: their flight eases in and out (the higher, the softer its start and end; was eased out only).
   // `settle`: the share of its flight over which a landing dot spreads into its splat (slower: more of it).
-  build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.34, 12.54], dotFade: 0.2, shrink: 0, // (were 12.35-13.0, each at its own time over 0.3 s, shrinking 0.85: it looked like the car drying; now all together, evenly, as they match it)
+  // `carIn`: was 12.3-12.32, at once: where the dots hadn't covered it, it showed all at once; now it fills those
+  // gaps in under them, a fine fade, as they close. `dotsOut`: were 12.35-13.0, each at its own time over 0.3 s,
+  // shrinking 0.85 (it looked like the car drying); now all together, evenly, as they match it.
+  build: { land: [7.4, 12.0], carIn: [11.6, 12.3], dotsOut: [12.34, 12.54], dotFade: 0.2, shrink: 0,
     flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25, // (cover was 1.35, settle 0.12)
     // Before the car switches in, the landed dots close every gap (their splats grow to `closeCover` × their
     // spacing over `close` s; was a speckled shell, then the solid car at once: a jump) and the car's shadow comes
@@ -812,7 +815,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     if (!built) {
       const lk = lightsK(tau);
       for (const [l, i] of carSpots) l.intensity = i * lk;
-      for (const [o, v] of unpatched) o.visible = v && tau >= R.carIn[0];
+      for (const [o, v] of unpatched) o.visible = v && tau >= R.carIn[1];
     }
     // The light: on the screen as they come in (until they leave it), then with the swarm until the car's own
     // lights take over.
