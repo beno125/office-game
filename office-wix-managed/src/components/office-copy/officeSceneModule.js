@@ -11979,6 +11979,32 @@ let _officeSceneAnimationFrame = 0;
         tableReflector.onBeforeRender(renderer, scene, cam);
         _tableReflectionReadyFor = cam;
       }
+      /**
+       * The glass in the desk's mirror (the gum tank, the certificate) as plain see-through glass: no transmission
+       * there (which drew the whole scene once more at the screen's full size for the mirror's 256 px: 42 -> 34 ms a
+       * frame), at these opacities, the nearest to how it showed with it (measured against it, pixel by pixel). The
+       * glass in view itself is unchanged.
+       */
+      const OFFICE_MIRROR_GLASS = { tankOpacity: 0.16, certifiedOpacity: 0.16 };
+      const _mirrorGlassSaved = [];
+      function _mirrorGlassBegin() {
+        _mirrorGlassSaved.length = 0;
+        const set = (m, opacity) => {
+          if (!m || !(m.transmission > 0)) return;
+          _mirrorGlassSaved.push(m, m.transmission, m.opacity);
+          m.transmission = 0; // (three takes its own shader for it: compiled behind the loader, the mirror drawn there)
+          m.opacity = opacity;
+        };
+        set(gumsTankGlassMaterial, OFFICE_MIRROR_GLASS.tankOpacity);
+        set(certifiedBodyMaterial, OFFICE_MIRROR_GLASS.certifiedOpacity);
+      }
+      function _mirrorGlassEnd() {
+        for (let i = 0; i < _mirrorGlassSaved.length; i += 3) {
+          _mirrorGlassSaved[i].transmission = _mirrorGlassSaved[i + 1];
+          _mirrorGlassSaved[i].opacity = _mirrorGlassSaved[i + 2];
+        }
+        _mirrorGlassSaved.length = 0;
+      }
       /** The car's light bars (lightBar1 and its copies), found once the car is in the scene. */
       const _reflectionLightBars = [];
       const _hiddenForReflection = [];
@@ -12259,6 +12285,7 @@ let _officeSceneAnimationFrame = 0;
             return;
           }
           const hidden = _hideLightBarsForReflection();
+          _mirrorGlassBegin();
           const matched = _matchMirrorLights(args[2]);
           const shadowsDue = renderer.shadowMap.needsUpdate;
           renderer.shadowMap.needsUpdate = false; // (the shadows are drawn by the frame's own render, not the mirror's)
@@ -12269,6 +12296,7 @@ let _officeSceneAnimationFrame = 0;
             renderer.shadowMap.needsUpdate = shadowsDue;
             _restoreMirrorLights(matched);
             if (_introParticleCar) _introParticleCar.mirrorEnd();
+            _mirrorGlassEnd();
             for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
           }
         };
