@@ -76,6 +76,8 @@ let _officeSceneAnimationFrame = 0;
       const _carCamOffset = new THREE.Vector3();
       const _rampJumpCamRestOffset = new THREE.Vector3();
       const _carCam1ChaseOffset = new THREE.Vector3();
+      const _carCam1PrevLook = new THREE.Vector3(); // camera 1's look point last frame (it moves with the car by as much)
+      let _carCam1PrevLookSet = false;
       const _carCam1ReturnTargetOffset = new THREE.Vector3();
       const _carCam1PreMatrixOffset = new THREE.Vector3();
       const _rampJumpCamDriftOffset = new THREE.Vector3();
@@ -21098,6 +21100,21 @@ diffuseColor.a = 1.0;
           const _carCam1Shake = advanceCarCam1LandingShake(rawDt);
           if (car) {
             getCarCameraLookAtPoint(_carMatrixLookAt);
+            // Camera 1 moved with the car, by as much as it moved: its angle kept (it stayed where it was, turned
+            // to face the car anew, so its angle drifted as the car drove: after going round the laptop's screen and
+            // back it wasn't back where it was, ~4° off). Not while a jump effect or its way back places it.
+            if (
+              _carCam1PrevLookSet &&
+              camera === carCamera &&
+              officeIntro.state === "done" &&
+              isCarCameraOrbitDefault() &&
+              !isCarCameraJumpEffectActive() &&
+              !_carCam1MatrixReturnActive
+            ) {
+              carCamera.position.add(_carCam1PrevLook.sub(_carMatrixLookAt).negate());
+            }
+            _carCam1PrevLook.copy(_carMatrixLookAt);
+            _carCam1PrevLookSet = true;
             controls.target.copy(_carMatrixLookAt);
             if (_carCam1Shake) controls.target.add(_carCam1Shake);
           }
