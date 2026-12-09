@@ -19,7 +19,7 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const OFFICE_INTRO_PARTICLE_CAR = {
   enabled: true, // false: revert to the intro without it
-  sec: 16, // its shot (after the opening; was 14.5: room for the softer build to finish)
+  sec: 14, // its shot (after the opening; was 16: the car comes in faster)
   // Its camera (officeSceneModule.js): the screen and the car's place in frame (from `yaw`, `rise` up, `fov`; pushing
   // in from `dist` to `distEnd` × the fit) until `carFrom` s, then over `blendSec` onto the car (from `carYaw`,
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
@@ -58,8 +58,11 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // colours (its rim brighter), filling in over `soft` (share of the build; fine shimmering dither), then over
   // `edge` its glow settles into the car's own colours. `mix`: how much of each spot's time is the fine noise.
   // Landed dots shrink (`shrink` of their size) and fade into it as it fills in.
-  reveal: { lag: 1.0, mix: 0.35, grain: 60, patch: 1, lead: 0.12, soft: 0.22, edge: 0.22, glow: 1.8, rim: 1.6,
-    low: "#ff6a2a", high: "#3a7cff", dotHold: 0.04, dotFade: 0.3, shrink: 0.7 },
+  // `span`: s the whole car takes to come in (faster than they land: it waits for them, the last spot `lag` s
+  // after its dots; was the landing's 4.2 s, a slow dry).
+  reveal: { span: 2.0, lag: 0.5, mix: 0.35, grain: 60, patch: 1, lead: 0.12, soft: 0.12, edge: 0.12, glow: 1.8, rim: 1.6,
+    low: "#ff6a2a", high: "#3a7cff", dotHold: 0.02, dotFade: 0.15, shrink: 0.7 },
+  // (were lag 1.0, soft 0.22, edge 0.22, dotHold 0.04, dotFade 0.3 of the 4.2 s landing: ~0.9 s a spot; now ~0.25 s)
   // (were lag 1.3, mix 0.6, grain 110, edge 0.14, glow 2.2, dotHold 0.06, no soft, rim or shrink: hard specks)
   // In the room
   dotSize: 0.032, // world units
@@ -211,7 +214,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const R = S.reveal;
   const landSpan = S.land[1] - S.land[0];
   // The build at time tau: 0 … 1 (+ its soft edge) over the car, `lag` behind the dots landing.
-  const buildAt = (tau) => (tau - S.land[0] - R.lag) / landSpan;
+  const revealFrom = S.land[0] + landSpan + R.lag - R.span; // (its last spot `lag` after the last dots land)
+  const buildAt = (tau) => (tau - revealFrom) / R.span;
   const stops = S.colors.map((c) => new THREE.Color(c));
   const stopsRaw = S.colors.map((c) => new THREE.Color().setHex(new THREE.Color(c).getHex(), THREE.LinearSRGBColorSpace));
   const cL = new THREE.Color();
