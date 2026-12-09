@@ -12800,6 +12800,8 @@ let _officeSceneAnimationFrame = 0;
         wheelCount: 0,
       };
       const _chargerDeformOut = new THREE.Vector3();
+      const _chargerSolidBox = new THREE.Box3();
+      let _chargerSolidsSet = false;
       function setChargerDeform(around) {
         const AR = CHARGER_FX.around;
         const inv = 1 / CHARGER_FX.scale;
@@ -12935,6 +12937,14 @@ let _officeSceneAnimationFrame = 0;
           arr[i * 3] = _chargerDeformOut.x;
           arr[i * 3 + 1] = _chargerDeformOut.y;
           arr[i * 3 + 2] = _chargerDeformOut.z;
+        }
+        if (!_chargerSolidsSet && phoneChargerCupMesh) {
+          // The table (under the charger) and the charger: the smoke never goes into them.
+          // (its pad, "phoneCharger", lies on the table: its bottom is the table's top; the cup is flush with its top)
+          const pad = scene.getObjectByName("phoneCharger") || phoneChargerCupMesh;
+          _chargerSolidBox.setFromObject(pad);
+          chargerFlame.setSolids(_chargerSolidBox.min.y, _chargerSolidBox);
+          _chargerSolidsSet = true;
         }
         chargerFlame.update(dt, f, _chargerFxWorldPos, CHARGER_FX.scale, chargerDeform);
         posAttr.needsUpdate = true;
