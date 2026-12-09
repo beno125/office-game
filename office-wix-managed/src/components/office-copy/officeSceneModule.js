@@ -3714,7 +3714,10 @@ let _officeSceneAnimationFrame = 0;
          * distance; was straight). The drawer's fit ignores these (see `fitEscape`).
          * Lengths are × the drawer's fit scale.
          */
-        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45, spreadDeg: [2, 12], swirl: 2.4 },
+        // Softer as they appear (were sharp): they fade in from further out (`fadeStart` 0.45 -> 0.2 of the way in),
+        // all of them over `fadeIn` s as it opens (was at once), with soft ends (`taper`: each end over this share
+        // of its length; were hard).
+        escape: { ...PORTAL_RING_DEFAULTS.escape, distance: 9, steady: 0.45, spreadDeg: [2, 12], swirl: 2.4, fadeStart: 0.2, fadeIn: 0.9, taper: 0.35 },
         tunnelLen: [0.9, 2.6],
       };
       /** The ring's settings × s: every length, size and speed (its times unchanged, so its sequence is the same). */
@@ -12625,6 +12628,8 @@ let _officeSceneAnimationFrame = 0;
           life: [0.9, 2.0], // (was 0.6–1.5)
           size: [0.006, 0.06], // smaller: small to very small (was 0.015–0.1)
           sizeSkew: 3, // most of them tiny (was 2.6)
+          // A share of them pulled off to the drawer's ring while it's open (over the table's edge, then down into it).
+          attract: { size: 2.5, share: 0.3, life: [2.6, 3.6], pull: 9, over: 0.8, overRadius: 1.0, arrive: 0.5 },
           smallRise: 1.2, // the smaller they are the higher they fly: the smallest rise × (1 + this) (was all alike) …
           smallLife: 0.6, // … and live × (1 + this) longer
           brightness: 16,
@@ -12746,6 +12751,7 @@ let _officeSceneAnimationFrame = 0;
       };
       const _chargerWheelBox = new THREE.Box3();
       const _chargerWheelSize = new THREE.Vector3();
+      const _chargerAttractTo = new THREE.Vector3();
       let _chargerWheelR = 0; // its wheels' radius (world; measured once)
       /** The car's place, size, facing and (smoothed) velocity, for the charger's effect to flow round it. */
       function updateChargerCarObstacle(dt) {
@@ -12775,6 +12781,12 @@ let _officeSceneAnimationFrame = 0;
         A.wind.y = 0;
         A.margin = CHARGER_FX.around.margin;
         A.curl = CHARGER_FX.around.curl;
+        // The drawer's ring, while it's open: a share of the sparks fly off into it.
+        A.attract = null;
+        if (_drawerEffectMesh && _drawerEffectMesh.visible && _drawerState === "open" && !drawerRingClosing()) {
+          _drawerEffectMesh.getWorldPosition(_chargerAttractTo);
+          A.attract = _chargerAttractTo;
+        }
         // Its wheels.
         const ws = [wheelFL, wheelFR, wheelRL, wheelRR];
         A.wheelCount = 0;

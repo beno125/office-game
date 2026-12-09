@@ -86,7 +86,9 @@ const STREAK_VS = `
         uniform vec4 uEscLevels; // steady, burst, car, -
         uniform vec4 uEscTimes; // open from, burst at, burst width, close from
         uniform vec2 uEscCar; // car from, to
+        uniform float uEscIn; // s: the lines out in the room fade in over this once it opens (0: at once)
         varying vec3 vColor;
+        varying float vAlong;
         varying float vSide;
         varying float vFade;
         varying float vLocalZ;
@@ -142,6 +144,7 @@ const STREAK_VS = `
               tangent = normalize(vec3(dir2 * aE.x + vec2(-dir2.y, dir2.x) * rr * uSwirl / uEsc, 1.0));
               float grow = uMode > 1.5 ? smoothstep(0.0, 0.3, x) : 1.0;
               vFade = escapes ? (1.0 - smoothstep(uEsc * uFadeStart, uEsc, x)) * grow * (1.0 - smoothstep(0.55, 1.0, uSuck)) : 0.0;
+              if (uEscIn > 0.0) vFade *= smoothstep(uEscTimes.x, uEscTimes.x + uEscIn, uTime);
               vec4 wp = modelMatrix * vec4(p, 1.0);
               vFloor = smoothstep(0.0, uFloorFade, wp.y - uFloorY);
             }
@@ -154,6 +157,7 @@ const STREAK_VS = `
           gl_Position = projectionMatrix * mv;
           vColor = aColor;
           vSide = position.y;
+          vAlong = along;
         }
       `;
 const STREAK_FS = `
@@ -165,11 +169,14 @@ const STREAK_FS = `
         varying float vFade;
         varying float vLocalZ;
         varying float vFloor;
+        varying float vAlong;
+        uniform float uTaper; // its ends faded over this share of its length each (0: hard ends)
         void main() {
           if (uKeep * vLocalZ > 0.0) discard;
           float core = exp(-vSide * vSide * 9.0);
           float halo = exp(-vSide * vSide * 2.0) * 0.35;
           float a = (core + halo) * vFade * vFloor * uAlpha;
+          if (uTaper > 0.0) a *= smoothstep(0.0, uTaper, vAlong) * smoothstep(0.0, uTaper, 1.0 - vAlong);
           gl_FragColor = vec4((vColor + core * 0.12) * uGlow * a, a);
         }
       `;
@@ -375,6 +382,8 @@ export function createPortalRing(THREE, o) {
     uEscLevels: { value: new THREE.Vector4(P.escape.steady, P.escape.burst, P.escape.car, 0) },
     uEscTimes: { value: new THREE.Vector4(P.burstEnd, P.burstEnd, P.escape.burstWidth, P.closeFrom) },
     uEscCar: { value: new THREE.Vector2(P.carFrom + 0.5, P.carTo - 0.6) },
+    uEscIn: { value: P.escape.fadeIn || 0 }, // (optional: the drawer's; none in the Kitchen)
+    uTaper: { value: P.escape.taper || 0 },
   };
   const layer = (m) => {
     if (o.bloomLayer != null) m.layers.enable(o.bloomLayer);

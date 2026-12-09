@@ -6,7 +6,9 @@
  *   level: 0..1, how many of them (0: none born; the live ones still burn out).
  *   around (optional, the charger's): an object they flow round, like in a flame — { centre, halfW, halfL, top,
  *   fwdX, fwdZ (its facing on the table), wind (Vector3: they are carried by it, units / s), margin, curl,
- *   wheels?: [{ c: Vector3, r }] balls they flow round too, wheelCount }.
+ *   wheels?: [{ c: Vector3, r }] balls they flow round too, wheelCount,
+ *   attract?: Vector3 | null (world: a share of them, `attract.share`, flies off to it: over the table's edge, then
+ *   down into it; `attractOver`: the height over the table they keep until they're over it) }.
  */
 
 /** Tuning (world units of the office scene; the hand is ~1 across). */
@@ -59,6 +61,7 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
   const palette = (S.colors && S.colors.length ? S.colors : [S.color]).map((c) => new THREE.Color(c));
   for (let i = 0; i < n; i++) palette[0].toArray(colorAttr, i * 3);
   const cone = ((S.cone || 0) * Math.PI) / 180;
+  const att = new Uint8Array(n); // 1: flying off to `around.attract`
   let next = 0;
   let time = 0;
   let owed = 0;
@@ -153,13 +156,21 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
     life[i] = rand(S.life[0], S.life[1]);
     const sk = Math.pow(Math.random(), S.sizeSkew);
     size[i] = S.size[0] + (S.size[1] - S.size[0]) * sk;
+    att[i] = 0;
+    if (S.attract && attractTo && Math.random() < S.attract.share) {
+      att[i] = 1;
+      life[i] = rand(S.attract.life[0], S.attract.life[1]);
+      size[i] *= S.attract.size || 1; // (bigger: seen on their way)
+    }
     // Optional: the smaller the higher (`smallRise`) and longer (`smallLife`).
     if (S.smallRise) vel[i * 3 + 1] *= 1 + S.smallRise * (1 - sk);
     if (S.smallLife) life[i] *= 1 + S.smallLife * (1 - sk);
     seed[i] = Math.random();
   }
 
+  let attractTo = null;
   function update(dt, level, flamePos, tableY, around = null) {
+    attractTo = (around && around.attract) || null;
     time += dt;
     const k = Math.max(0, Math.min(1, level || 0));
     if (k > 0 && flamePos && dt > 0) {
@@ -244,7 +255,27 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
           }
         }
       }
-      if (pos[j + 1] < tableY + 0.03) pos[j + 1] = tableY + 0.03;
+      let free = false; // below the table's top (gone over its edge, into the target)
+      if (att[i] && attractTo) {
+        // Off to the target: over it first (at `over` above the table), then down into it.
+        const A = S.attract;
+        const tx = attractTo.x - pos[j], tz = attractTo.z - pos[j + 2];
+        const h = Math.hypot(tx, tz);
+        const overIt = h < A.overRadius;
+        const ty = (overIt ? attractTo.y : tableY + A.over) - pos[j + 1];
+        const d = Math.hypot(tx, ty, tz);
+        if (d < A.arrive) {
+          age[i] = life[i]; // in
+          alpha[i] = 0;
+          continue;
+        }
+        const g = (A.pull * dt) / Math.max(d, 1e-3);
+        vel[j] += tx * g;
+        vel[j + 1] += ty * g - S.float * dt; // (no heat lift on its way)
+        vel[j + 2] += tz * g;
+        free = overIt || pos[j + 1] < tableY;
+      }
+      if (!free && pos[j + 1] < tableY + 0.03) pos[j + 1] = tableY + 0.03;
       const flick = 1 - S.flicker * (0.5 + 0.5 * Math.sin(time * 31 + seed[i] * 40));
       alpha[i] = Math.min(1, t / 0.08) * (1 - t * t) * flick;
     }
