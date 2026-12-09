@@ -77,7 +77,10 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
     // Before the car switches in, the landed dots close every gap (their splats grow to `closeCover` × their
     // spacing over `close` s; was a speckled shell, then the solid car at once: a jump) and the car's shadow comes
     // in under them (`shadowIn` s: a fine dither in the shadow map; was all at once with the car).
-    close: [11.5, 12.3], closeCover: 2.0, shadowIn: [11.3, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
+    close: [11.5, 12.3], closeCover: 2.0, shadowIn: [11.3, 12.3],
+    // The car's own lights (its lamp spots, their glows on the table and bloom) coming on over `lightsIn` s as the
+    // dots' light goes (was all at once as the car switched in: the room's light jumped).
+    lightsIn: [11.3, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -606,11 +609,17 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     uBuildFrame: { value: 0 },
   };
   const shadowWas = [];
+  const carSpots = []; // [light, its intensity]
+  const unpatched = []; // meshes the build can't hide (shader materials): hidden till the car switches in
   car.traverse((o) => {
     o.layers.enable(CAP_LAYER);
+    if (o.isLight) carSpots.push([o, o.intensity]);
     if (!o.isMesh) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    if (ms.some((m) => m && m.isShaderMaterial)) unpatched.push([o, o.visible]);
     shadowWas.push([o, o.castShadow]);
-    o.castShadow = false; // (no shadow of the whole car while it builds)
+    // (Its shadow left on: the dithered shadow materials below hide it till it comes in, so their shaders compile
+    // with it behind the loader; turned off, they compiled as the car first showed, a hitch.)
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (!m || m.isShaderMaterial || m.userData.carBuild) continue;
@@ -705,13 +714,9 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     o.customDepthMaterial = shadowDepth;
     o.customDistanceMaterial = shadowDist;
   }
-  let shadowOn = false, shadowDirty = false;
+  let shadowDirty = false;
   function setShadowFade(f) {
     if (built || f <= 0) return;
-    if (!shadowOn) {
-      shadowOn = true;
-      for (const [o, c] of shadowWas) o.castShadow = c;
-    }
     if (f !== shadowFade.value) shadowDirty = true;
     shadowFade.value = f;
   }
@@ -728,11 +733,18 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       }
     }
     shadowDirty = true;
+    for (const [o, v] of unpatched) o.visible = v;
+    for (const [l, i] of carSpots) l.intensity = i;
+    if (light) light.intensity = 0;
   }
 
   const buildDone = (tau) => tau >= R.carIn[1];
   const screenActive = (tau) => tau >= 0 && !buildDone(tau);
-  const carShown = (tau) => tau >= R.carIn[0];
+  const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // The car's own lights: 0..1 (on as the dots' light goes).
+  const lightsK = (tau) => sm(R.lightsIn[0], R.lightsIn[1], tau);
+  // Shown from its lights coming on (its parts all hidden by the build till it switches in).
+  const carShown = (tau) => tau >= R.lightsIn[0];
   let lastGone = 0;
   for (let i = 0; i < n; i++) lastGone = Math.max(lastGone, gone[i]);
   const E = S.enter;
@@ -760,12 +772,17 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     }
     rPoints.visible = tau >= S.burst[0] && tau < lastGone + R.dotFade + 0.05;
     if (buildDone(tau)) endBuild();
-    // The light: on the screen as they come in (until they leave it), then with the swarm until the car shows.
-    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    if (!built) {
+      const lk = lightsK(tau);
+      for (const [l, i] of carSpots) l.intensity = i * lk;
+      for (const [o, v] of unpatched) o.visible = v && tau >= R.carIn[0];
+    }
+    // The light: on the screen as they come in (until they leave it), then with the swarm until the car's own
+    // lights take over.
     if (light && !built) {
       const onScreen = tau < 0 ? 0 : L.screen.intensity * sm(E.from, enterEnd, tau) * (1 - sm(S.burst[0], S.burst[1] + 0.3, tau));
       const share = rPoints.visible ? swarmAt(tau) : 0;
-      const flying = L.swarm.intensity * share;
+      const flying = L.swarm.intensity * share * (1 - lightsK(tau));
       // Whichever is brighter (the screen's as they leave it, then the swarm's).
       if (flying > onScreen) {
         light.position.copy(_pm).y += L.swarm.lift;
@@ -827,5 +844,5 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     sMat.dispose();
   }
 
-  return { update, capture, renderScreen, screenActive, carShown, finish, dispose };
+  return { update, capture, renderScreen, screenActive, carShown, lightsK, finish, dispose };
 }

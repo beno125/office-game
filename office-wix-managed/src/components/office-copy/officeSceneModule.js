@@ -14455,8 +14455,10 @@ let _officeSceneAnimationFrame = 0;
         const last = OFFICE_INTRO_SHOTS[OFFICE_INTRO_SHOTS.length - 1];
         return officeIntro.t < officeIntro.shotStart(last.name) + last.sec - OFFICE_INTRO_MAC_FEED.onBefore;
       }
+      let _introCarLightsK = 1; // the car's own lights through the particle build (its bloom, table glows): 0..1
       function updateIntroParticleCar() {
         _introParticleScreen = false;
+        _introCarLightsK = 1;
         if (_introParticleCarDone || !car) return;
         if (officeIntro.state === "done") {
           _introParticleCarDone = true;
@@ -14483,6 +14485,11 @@ let _officeSceneAnimationFrame = 0;
         // Shown behind the loader (its shaders compiled there), then hidden until built.
         car.visible = !_officeSceneReady || _introParticleCar.carShown(tau);
         _introParticleScreen = _introParticleCar.screenActive(tau);
+        if (_officeSceneReady) {
+          _introCarLightsK = _introParticleCar.lightsK(tau);
+          if (_introCarLightsK < 1)
+            for (const g of tableLightGlows) if (g.sprite.visible) g.sprite.material.opacity *= _introCarLightsK;
+        }
       }
 
       function renderMacFrontCameraFeed() {
@@ -21352,7 +21359,7 @@ diffuseColor.a = 1.0;
             carBloomMixPass.material.uniforms.bloomTexture.value =
               bloomComposer.readBuffer.texture;
             carBloomMixPass.material.uniforms.bloomIntensity.value =
-              _carBloomReady ? getCarBloomMixIntensity() : 0;
+              _carBloomReady ? getCarBloomMixIntensity() * _introCarLightsK : 0;
           } else {
             carBloomMixPass.material.uniforms.bloomIntensity.value = 0;
           }
