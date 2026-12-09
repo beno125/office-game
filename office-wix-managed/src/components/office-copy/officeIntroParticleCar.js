@@ -26,10 +26,10 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
   view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 6.9, blendSec: 3.2, // (was 3.6, 2.4)
     carYaw: 0.75, carRise: 0.32, carFov: 40, carDist: 1.35, carDistEnd: 1.15 },
-  count: 45000, // dots (was 30000: smaller ones build the car, finer)
-  small: { share: 0.35, scale: 0.5 }, // that share of them `scale` × the size (was 0.65 of 16000)
+  count: 70000, // dots (was 45000: more, very tiny ones)
+  small: { share: 0.25, scale: 0.5 }, // (was 0.35) // that share of them `scale` × the size (was 0.65 of 16000)
   // Tiny ones (that share, `scale` × the size).
-  tiny: { share: 0.47, scale: 0.26 }, // (they stay on the car longer: assemble.tinyHold)
+  tiny: { share: 0.6, scale: 0.16 }, // (were 0.47 of them, 0.26 × the size)
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
   colors: ["#ff5a1a", "#ff2448", "#d0189e", "#6a1cff", "#1f4dff", "#36c8ff"],
   // Each dot in the colour of the car's part it lands on, as the car looks in dark mode ("carDark": lit by the dark
