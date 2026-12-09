@@ -12,8 +12,8 @@
  * It opens from in front of the car (looking back at the car and the hand behind it), swinging round them to
  * the side shot.
  *
- * The shot looks across the walk (side on), from the game's camera's side of it (was: the side away from it, the wrong
- * way round), framing the hand and the car between them (further out when they are far apart), a little ahead of the hand.
+ * The shot looks across the walk (side on), always from the same side of it (`side`: +x, the table's middle; was the
+ * side of the game's camera as the walk starts, which flipped with where the car came from), framing the hand and the car between them (further out when they are far apart), a little ahead of the hand.
  *
  * Per frame, like the intro and the mouse drag: apply(camera, dt, state) before the render, restore(camera)
  * after it, so the game's own camera logic is untouched.
@@ -45,6 +45,7 @@ export const OFFICE_HAND_WALK_CAMERA = {
   returnTurn: 0.6, // the hand walking back: the shot turns this share of the way round toward the game's camera …
   returnRise: 0.3, // … rising this share of the way to its height …
   returnTime: 2.4, // … over this long (s, real time)
+  side: 1, // the shot's side of the walk (±x): +x, from the table's middle (always; was picked from the game's camera)
   minHeight: 0.8, // the shot (and its way in / out) never lower than this over the table (the game's camera may be
   // down by the car on the floor after its fall)
   fallIn: 0.4, // s: into the fall's framing
@@ -55,7 +56,7 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
   const S = settings;
   let w = 0; // 0: the game's camera, 1: the shot
   let holdT = 0;
-  let side = 1; // the shot's side (±x), picked as a walk starts
+  let side = S.side; // the shot's side (±x)
   let front = 1; // the car's front (±z: the way the hand walks out), picked as a walk starts
   let orbitT = 0; // s since the walk started (the swing round from the front)
   let wasActive = false;
@@ -87,8 +88,7 @@ export function createOfficeHandWalkCamera({ THREE, settings = OFFICE_HAND_WALK_
     if (st && Number.isFinite(st.tableY)) tableY = st.tableY;
     const active = !!(st && st.active && st.hand);
     if (active && !wasActive) {
-      // a walk starts: film it from the game's camera's side of it (was the other side)
-      side = camera.position.x >= st.hand.x ? 1 : -1;
+      side = S.side; // a walk starts: always from the same side
       front = st.walkDir || 1;
       orbitT = 0;
       returnT = 0;
