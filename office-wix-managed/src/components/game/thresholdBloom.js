@@ -36,6 +36,13 @@ export const BLOOM_GROUP_ALPHA_BASE = 8;
  * was 0.5: blotchy). The lamps are also drawn into a multisampled coverage image (addMesh + getCamera), so the glow is
  * smooth and still as the car and camera move (was from their own few pixels: a flickering blotch).
  */
+/**
+ * The headlights (frontLights) drawn a little in front of their depth, in every level and in the glow's coverage image:
+ * they sit flush with their black case (frontLightCase), which showed through them as dark spots that moved with the
+ * camera (was none in the office, -2 / -2 in the kitchen and meeting room).
+ */
+export const HEADLIGHT_DEPTH_OFFSET = { factor: -2, units: -8 };
+
 export const HEADLIGHT_BLOOM = {
   strength: 0.1, // was 0.25 (0.45, 0.6 before that): a gentle glow
   introStrength: 0.25, // was 0.6 (1.2, 2 before that: a white square over the lamp up close)
@@ -354,8 +361,8 @@ function facingCoverageMaterial(THREE, lamp, { root, from = -0.1, full = 0.6 }) 
       void main() { gl_FragColor = vec4(vec3(smoothstep(uFace.x, uFace.y, vFace)), 1.0); }`,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: HEADLIGHT_DEPTH_OFFSET.factor,
+    polygonOffsetUnits: HEADLIGHT_DEPTH_OFFSET.units,
     toneMapped: false,
   });
 }

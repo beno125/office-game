@@ -38,7 +38,7 @@ import { addLightHalo } from "../game/lightHalo.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { addBloomGroup, HEADLIGHT_BLOOM } from "../game/thresholdBloom.js";
+import { addBloomGroup, HEADLIGHT_BLOOM, HEADLIGHT_DEPTH_OFFSET } from "../game/thresholdBloom.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "./meetingRoomRockets.js";
 
@@ -3135,8 +3135,8 @@ function buildArenaCar(carScene, opts = {}) {
             roughness: 0.3,
             side: THREE.DoubleSide,
             polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2,
+            polygonOffsetFactor: HEADLIGHT_DEPTH_OFFSET.factor, // in front of their black case
+            polygonOffsetUnits: HEADLIGHT_DEPTH_OFFSET.units,
               });
           node.renderOrder = 3;
           queueMicrotask(() => _mrHeadlightFx.addMesh(node, 1, { occluders: carScene, facing: { root: carScene, from: HEADLIGHT_BLOOM.faceFrom, full: HEADLIGHT_BLOOM.faceFull } })); // their glow in the intro (hidden by the body, fading side on: once the car's materials are set)

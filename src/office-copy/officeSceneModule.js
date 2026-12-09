@@ -29,7 +29,7 @@ import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
 import { wheelEdgeDrop } from "../game/carGroundTilt.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
-import { addBloomGroup, addThresholdBloom, BLOOM_EMISSIVE, HEADLIGHT_BLOOM, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
+import { addBloomGroup, addThresholdBloom, BLOOM_EMISSIVE, HEADLIGHT_BLOOM, HEADLIGHT_DEPTH_OFFSET, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
@@ -17462,6 +17462,9 @@ diffuseColor.a = 1.0;
                         emissiveIntensity: 6.5,
                         roughness: 0.3,
                       });
+                      node.material.polygonOffset = true; // in front of their black case (frontLightCase showed through)
+                      node.material.polygonOffsetFactor = HEADLIGHT_DEPTH_OFFSET.factor;
+                      node.material.polygonOffsetUnits = HEADLIGHT_DEPTH_OFFSET.units;
                       queueMicrotask(() => headlightBloom.addMesh(node, 1, { occluders: carScene, facing: { root: carScene, from: HEADLIGHT_BLOOM.faceFrom, full: HEADLIGHT_BLOOM.faceFull } })); // their own glow (HEADLIGHT_BLOOM; hidden by the body, fading side on: once the car's materials are set)
                       node.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
                     }
