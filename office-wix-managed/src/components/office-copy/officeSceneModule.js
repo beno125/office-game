@@ -2031,7 +2031,8 @@ let _officeSceneAnimationFrame = 0;
       const OFFICE_INTRO_ORBIT_PULLBACK_SEC = 2.8;
             const OFFICE_INTRO_SHOTS = [
         { name: "opening", sec: 4.8 },
-        { name: "blinds", sec: 2.8, fade: true },
+        // (Not with the particle car: the car it frames is hidden then; the lights still go out as the opening ends.)
+        ...(OFFICE_INTRO_PARTICLE_CAR.enabled ? [] : [{ name: "blinds", sec: 2.8, fade: true }]),
         { name: "musaHand", sec: 5.3, fade: true }, // was 4.5: longer at the end, where the snowing globe is in view
         { name: "gums", sec: 4.5, fade: true }, // was 1.4: one slow move now (the duck and slinky → the right side), like musaHand
         // The car built in it of particles flying out of the Mac's screen (officeIntroParticleCar.js): longer then (its
@@ -2325,9 +2326,14 @@ let _officeSceneAnimationFrame = 0;
           out.roll = 0;
           return out;
         }
-        // carOrbit: low around the car, then back and up onto camera 1, in one move.
+        // carOrbit: low around the car, then back and up onto camera 1, in one move. With the particle car: first
+        // the Mac's screen and the car's place in frame (the dots coming in and flying out), then into that orbit.
+        const PC = OFFICE_INTRO_PARTICLE_CAR;
+        const PV = PC.enabled && macScreenMesh ? PC.view : null;
+        const tau = u * PC.sec;
+        const uo = PV ? Math.max(0, (tau - PV.orbitFrom) / (PC.sec - PV.orbitFrom)) : u;
         const s = OFFICE_INTRO_CAR_ORBIT;
-        const e = introEase(u);
+        const e = introEase(uo);
         const pull = Math.pow(e, s.pullCurve);
         const carBox = getCarBox(_introCarBox);
         const carC = carBox.getCenter(_introOrbitCarC);
@@ -2348,11 +2354,21 @@ let _officeSceneAnimationFrame = 0;
           look.y + Math.sin(elev) * dist,
           look.z + Math.cos(yaw) * Math.cos(elev) * dist,
         );
-        if (u >= 1) out.pos.copy(carCamera.position);
+        if (uo >= 1) out.pos.copy(carCamera.position);
         out.fov = introLerp(s.fov, carCamera.fov, pull);
         out.roll = 0;
+        if (PV && tau < PV.orbitFrom + PV.blendSec) {
+          const k = introSmoother((tau - PV.orbitFrom) / PV.blendSec);
+          const box = _introPartBox.setFromObject(macScreenMesh).union(carBox);
+          const v = introFramePose(box, PV.yaw, PV.rise, PV.fov, _introPartView, introLerp(PV.dist, PV.distEnd, introSmoother(tau / (PV.orbitFrom + PV.blendSec))));
+          out.pos.lerpVectors(v.pos, out.pos, k);
+          out.look.lerpVectors(v.look, out.look, k);
+          out.fov = introLerp(v.fov, out.fov, k);
+        }
         return out;
       }
+      const _introPartBox = new THREE.Box3();
+      const _introPartView = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, roll: 0 };
       const _introOrbitCarC = new THREE.Vector3();
       const _introOrbitEndLook = new THREE.Vector3();
 
@@ -2541,7 +2557,7 @@ let _officeSceneAnimationFrame = 0;
        * moment, then the dark mode's accents and glows come up.
        */
       function updateOfficeIntroLightSwitch(t) {
-        const t0 = officeIntro.shotStart("blinds") + OFFICE_INTRO_DARK_SWITCH_DELAY;
+        const t0 = OFFICE_INTRO_SHOTS[0].sec + OFFICE_INTRO_DARK_SWITCH_DELAY; // from the opening's end (the blinds shot's start)
         const dt = t - t0;
         if (dt <= 0 || _officeIntroDarkened) return;
         if (dt >= OFFICE_INTRO_DARK_SWITCH_SEC) {
