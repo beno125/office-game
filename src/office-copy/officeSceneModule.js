@@ -2030,7 +2030,7 @@ let _officeSceneAnimationFrame = 0;
         { name: "opening", sec: 4.8 },
         { name: "blinds", sec: 2.8, fade: true },
         { name: "musaHand", sec: 5.3, fade: true }, // was 4.5: longer at the end, where the snowing globe is in view
-        { name: "gums", sec: 1.4, fade: true },
+        { name: "gums", sec: 4.5, fade: true }, // was 1.4: one slow move now (the duck and slinky → the right side), like musaHand
         { name: "carOrbit", sec: OFFICE_INTRO_ORBIT_PULLBACK_SEC, fade: true },
       ];
       /**
@@ -2104,12 +2104,13 @@ let _officeSceneAnimationFrame = 0;
        */
       const OFFICE_INTRO_GUMS = { yaw: -1.3, sweep: -0.2, push: 0.07, low: -0.75, fov: 44 };
       /**
-       * It opens on the duck and the slinky (on the dock, left of the machine at the desk's back: framed from in front,
-       * `yaw` round from +z, at `fit` × the distance that fits them, `high` × their height over their centre) and moves
-       * on to its old framing of the right side (where it ends, as before), the look and the camera gliding from one
-       * to the other (was a near still shot on the right side only).
+       * That shot is one continuous move, like musa → the hand (was a quick swing round from the duck to a side view of
+       * the right side: too fast): a Catmull-Rom path through the framings of the duck and the slinky (on the dock, left
+       * of the machine at the desk's back; a little wider, `startMargin`), the gum machine, and the whole right side
+       * (`endScale` × its distance), all seen from the desk's front (`yaw`, the camera `rise` × the distance over the
+       * centre), with one ease over the whole shot.
        */
-      const OFFICE_INTRO_DUCK_SPRING = { yaw: 0.35, fit: 1.15, high: 0.6 };
+      const OFFICE_INTRO_DUCK_SPRING = { yaw: -0.45, rise: 0.3, fov: 44, startMargin: 0.55, endScale: 1 }; // from the front-left (from the right the side panel is in the way)
       const OFFICE_INTRO_DUCK_SPRING_NAMES = ["duckBody", "officeSlinky"];
       /**
        * That shot frames the gum machine together with the rest of the desk's right side (was the machine alone, yaw
@@ -2166,8 +2167,6 @@ let _officeSceneAnimationFrame = 0;
       let _officeCarLoadedAt = 0;
       const _introBlindsLook = new THREE.Vector3();
       const _introBlindsAway = new THREE.Vector3();
-      const _introGumsFrom = new THREE.Vector3();
-      const _introGumsPos = new THREE.Vector3();
       const _introArrivalTo = new THREE.Vector3();
 
       function buildOfficeIntroRig() {
@@ -2298,6 +2297,16 @@ let _officeSceneAnimationFrame = 0;
         if (name === "gums") {
           const s = OFFICE_INTRO_GUMS;
           const e = introEaseSine(u);
+          const path = getGumsPath();
+          if (path) {
+            // One continuous move: the duck and the slinky → the gum machine → the whole right side.
+            const k = introSmoother(u);
+            path.pos.getPointAt(k, out.pos);
+            path.look.getPointAt(k, out.look);
+            out.fov = OFFICE_INTRO_DUCK_SPRING.fov;
+            out.roll = 0;
+            return out;
+          }
           const box = rig.rightSide && !rig.rightSide.isEmpty() ? rig.rightSide : rig.gumsMachine;
           const c = box.getCenter(_introBlindsAway);
           const h = box.max.y - box.min.y;
@@ -2305,17 +2314,6 @@ let _officeSceneAnimationFrame = 0;
           const yaw = s.yaw + s.sweep * e;
           out.pos.set(c.x + Math.sin(yaw) * d, c.y - h * s.low, c.z + Math.cos(yaw) * d);
           out.look.copy(c);
-          if (rig.duckSpring) {
-            // From the duck and the slinky (in front of them) on to that framing.
-            const D = OFFICE_INTRO_DUCK_SPRING;
-            const k = introSmoother(u);
-            const dc = rig.duckSpring.getCenter(_introGumsFrom);
-            const dh = rig.duckSpring.max.y - rig.duckSpring.min.y;
-            const dd = introFitDistance(rig.duckSpring, s.fov, OFFICE_INTRO_FRAME_MARGIN) * D.fit;
-            _introGumsPos.set(dc.x + Math.sin(D.yaw) * dd, dc.y + dh * D.high, dc.z + Math.cos(D.yaw) * dd);
-            out.pos.lerpVectors(_introGumsPos, out.pos, k);
-            out.look.lerpVectors(dc, c, k);
-          }
           out.fov = s.fov;
           out.roll = 0;
           return out;
@@ -2439,6 +2437,26 @@ let _officeSceneAnimationFrame = 0;
         }
         _musaHandPath = { pos, look, lookParam, arriveU: (lo + hi) / 2 };
         return _musaHandPath;
+      }
+
+      let _gumsPath;
+      /** The gum machine shot's path (built once from the boxes; null without the duck and slinky: the old shot). */
+      function getGumsPath() {
+        if (_gumsPath !== undefined) return _gumsPath;
+        const rig = _officeIntroRig;
+        const D = OFFICE_INTRO_DUCK_SPRING;
+        const side = rig.rightSide && !rig.rightSide.isEmpty() ? rig.rightSide : rig.gumsMachine;
+        if (!rig.duckSpring || !rig.gumsMachine || !side) return (_gumsPath = null);
+        const frame = (box, scale, margin) =>
+          introFramePose(box, D.yaw, D.rise, D.fov, { pos: new THREE.Vector3(), look: new THREE.Vector3() }, scale, margin);
+        const a = frame(rig.duckSpring, 1, D.startMargin);
+        const b = frame(rig.gumsMachine, 1, OFFICE_INTRO_FRAME_MARGIN);
+        const c = frame(side, D.endScale, OFFICE_INTRO_FRAME_MARGIN);
+        _gumsPath = {
+          pos: new THREE.CatmullRomCurve3([a.pos, b.pos, c.pos], false, "centripetal"),
+          look: new THREE.CatmullRomCurve3([a.look, b.look, c.look], false, "centripetal"),
+        };
+        return _gumsPath;
       }
 
       const officeIntro = createCinematicIntro({
