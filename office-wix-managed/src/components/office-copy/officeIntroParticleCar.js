@@ -80,7 +80,10 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
     close: [11.5, 12.3], closeCover: 2.0, shadowIn: [11.3, 12.3],
     // The car's own lights (its lamp spots, their glows on the table and bloom) coming on over `lightsIn` s as the
     // dots' light goes (was all at once as the car switched in: the room's light jumped).
-    lightsIn: [11.3, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
+    lightsIn: [10.8, 12.3], // (was 11.3-12.3)
+    // The car in the table's mirror (where the dots don't show): coming in there over `mirrorIn` s, a fine fade
+    // (was all at once as the car switched in: its reflection popped in).
+    mirrorIn: [11.0, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -720,6 +723,23 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     if (f !== shadowFade.value) shadowDirty = true;
     shadowFade.value = f;
   }
+  // The table's mirror drawn: the car there at its own fade, the dots left out (they'd show wrong there).
+  let lastTau = -1;
+  const _mirrorWas = { fade: 0, dots: false, on: false };
+  function mirrorBegin() {
+    if (built) return;
+    _mirrorWas.on = true;
+    _mirrorWas.fade = B.uBuildFade.value;
+    _mirrorWas.dots = rPoints.visible;
+    B.uBuildFade.value = sm(R.mirrorIn[0], R.mirrorIn[1], lastTau);
+    rPoints.visible = false;
+  }
+  function mirrorEnd() {
+    if (!_mirrorWas.on) return;
+    _mirrorWas.on = false;
+    B.uBuildFade.value = _mirrorWas.fade;
+    rPoints.visible = _mirrorWas.dots;
+  }
   let built = false;
   function endBuild() {
     if (built) return;
@@ -751,6 +771,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const enterEnd = E.from + E.jitter + E.sec + 1.5 * E.perDist * 1.2; // the last dot in
 
   function update(tau) {
+    lastTau = tau;
     rMat.uniforms.uTime.value = tau;
     sMat.uniforms.uTime.value = tau;
     sMat.uniforms.uGather.value = gatherAt(S.gather, tau);
@@ -844,5 +865,5 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     sMat.dispose();
   }
 
-  return { update, capture, renderScreen, screenActive, carShown, lightsK, finish, dispose };
+  return { update, capture, renderScreen, screenActive, carShown, lightsK, mirrorBegin, mirrorEnd, finish, dispose };
 }

@@ -12203,9 +12203,11 @@ let _officeSceneAnimationFrame = 0;
         const _reflectorRender = reflector.onBeforeRender;
         reflector.onBeforeRender = function (...args) {
           const hidden = _hideLightBarsForReflection();
+          if (_introParticleCar) _introParticleCar.mirrorBegin(); // (the intro's car in the mirror: its own fade)
           try {
             _reflectorRender.apply(this, args);
           } finally {
+            if (_introParticleCar) _introParticleCar.mirrorEnd();
             for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
           }
         };
