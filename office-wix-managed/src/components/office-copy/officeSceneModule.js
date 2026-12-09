@@ -2161,6 +2161,10 @@ let _officeSceneAnimationFrame = 0;
             { blend: 0.5 },
             { blend: 0, portal: true },
             { blend: 1, portal: true },
+            // The intro's particle shot: the lights-out and the dark with the car hidden (its lights out of the set
+            // while its dots build it): never compiled before, they recompiled ~34 programs as the shot began (a
+            // 0.25-2 s freeze at ~5.2 s, and 4 more at ~6.8 s).
+            ...(OFFICE_INTRO_PARTICLE_CAR.enabled ? [{ blend: 0.5, carHidden: true }, { blend: 0, carHidden: true }] : []),
             { blend: 1 },
           ];
       const OFFICE_READY_WARMUP_STEP_FRAMES = 2;
@@ -2173,6 +2177,7 @@ let _officeSceneAnimationFrame = 0;
       let _officeIntroDarkened = false;
       let _officeSceneReady = false;
       let _officeReadyFrames = 0;
+      let _officeWarmupCarHidden = false; // a warm-up step with the car hidden (OFFICE_READY_WARMUP's carHidden)
       let _officeCarLoadedAt = 0;
       const _introBlindsLook = new THREE.Vector3();
       const _introBlindsAway = new THREE.Vector3();
@@ -2532,6 +2537,7 @@ let _officeSceneAnimationFrame = 0;
         ];
         lightBlendTarget = lightBlend = step.blend;
         setDrawerPortalWarmup(!!step.portal);
+        _officeWarmupCarHidden = !!step.carHidden;
         // Compile every object in the scene for this light set, not just what this
         // shot's camera draws (objects seen later from camera 1 compiled their
         // "portal on" variant when the drawer opened, a 110 ms hitch).
@@ -2541,6 +2547,8 @@ let _officeSceneAnimationFrame = 0;
           // (linear output, no tone mapping), so compiling for the screen (sRGB + ACES)
           // made programs no frame uses, and the real ones compiled during the intro.
           const prevTarget = renderer.getRenderTarget();
+          const carWasShown = !!(car && car.visible);
+          if (car && step.carHidden) car.visible = false;
           try {
             renderer.setRenderTarget(finalComposer.readBuffer);
             renderer.compile(scene, camera);
@@ -2548,11 +2556,13 @@ let _officeSceneAnimationFrame = 0;
             console.warn("[office] shader warm-up failed:", err);
           } finally {
             renderer.setRenderTarget(prevTarget);
+            if (car) car.visible = carWasShown;
           }
           beginOfficeWarmupUncull();
         }
         _officeReadyFrames++;
         if (_officeReadyFrames < OFFICE_READY_WARMUP_FRAMES) return;
+        _officeWarmupCarHidden = false;
         _officeSceneReady = true;
         emitOfficeSceneEvent("office-scene-ready");
         startScreenVideos(); // only now: they don't compete with the level's own loading
@@ -11928,6 +11938,45 @@ let _officeSceneAnimationFrame = 0;
 
       let reflectionPlaneMesh = null;
       let tableReflector = null;
+      /**
+       * The table's mirror drawn just before each render it shows in (the Mac's feed, the frame), not inside it: drawn
+       * inside a render, the scene's materials all switched between two light setups at every draw (three.js
+       * re-checked every material's shader each time, ~17 ms of CPU a frame); the same mirror either way.
+       */
+      let _tableReflectionReadyFor = null;
+      /**
+       * The mirror's camera sees layer 0 only, so the lights the view sees on other layers (the two shadow lights)
+       * were left out of it: its light setup differed from the view's, and every material was re-checked at every
+       * switch between them. They now come into the mirror at 0 intensity (the same light setup as the view's; they
+       * add nothing there, so the mirror looks the same), and go back after it.
+       */
+      const _mirrorMatchedLights = [];
+      function _matchMirrorLights(viewCam) {
+        _mirrorMatchedLights.length = 0;
+        if (!viewCam || !viewCam.layers) return _mirrorMatchedLights;
+        scene.traverseVisible((o) => {
+          if (!o.isLight || o.layers.isEnabled(0) || !o.layers.test(viewCam.layers)) return;
+          _mirrorMatchedLights.push(o, o.intensity, o.layers.mask);
+          o.intensity = 0;
+          o.layers.enable(0);
+        });
+        return _mirrorMatchedLights;
+      }
+      function _restoreMirrorLights(list) {
+        for (let i = 0; i < list.length; i += 3) {
+          list[i].intensity = list[i + 1];
+          list[i].layers.mask = list[i + 2];
+        }
+        list.length = 0;
+      }
+      function prepareTableReflection(cam) {
+        _tableReflectionReadyFor = null;
+        if (!tableReflector || !cam) return;
+        for (let p = tableReflector; p; p = p.parent) if (!p.visible) return;
+        cam.updateMatrixWorld();
+        tableReflector.onBeforeRender(renderer, scene, cam);
+        _tableReflectionReadyFor = cam;
+      }
       /** The car's light bars (lightBar1 and its copies), found once the car is in the scene. */
       const _reflectionLightBars = [];
       const _hiddenForReflection = [];
@@ -12202,11 +12251,21 @@ let _officeSceneAnimationFrame = 0;
         // The desk's mirror doesn't show the light bars (their glow stays on the car only).
         const _reflectorRender = reflector.onBeforeRender;
         reflector.onBeforeRender = function (...args) {
+          // Already drawn for this camera, just before its render (prepareTableReflection): not again inside it.
+          if (args[2] && args[2] === _tableReflectionReadyFor) {
+            _tableReflectionReadyFor = null;
+            return;
+          }
           const hidden = _hideLightBarsForReflection();
+          const matched = _matchMirrorLights(args[2]);
+          const shadowsDue = renderer.shadowMap.needsUpdate;
+          renderer.shadowMap.needsUpdate = false; // (the shadows are drawn by the frame's own render, not the mirror's)
           if (_introParticleCar) _introParticleCar.mirrorBegin(); // (the intro's car in the mirror: its own fade)
           try {
             _reflectorRender.apply(this, args);
           } finally {
+            renderer.shadowMap.needsUpdate = shadowsDue;
+            _restoreMirrorLights(matched);
             if (_introParticleCar) _introParticleCar.mirrorEnd();
             for (let i = 0; i < hidden.length; i++) hidden[i].visible = true;
           }
@@ -14480,12 +14539,13 @@ let _officeSceneAnimationFrame = 0;
           _introParticleCar = createOfficeIntroParticleCar({
             THREE, scene, car, screenMesh: macScreenMesh, light: chargerPointLight, darkFill: GAMING_DARK.carFill,
           });
+          if (macScreenRenderTarget) _introParticleCar.warmScreen(renderer, macScreenRenderTarget);
         }
         const start = officeIntro.shotStart("macBuild");
         const tau = (officeIntro.state === "playing" ? officeIntro.t : 0) - start;
         _introParticleCar.update(tau);
         // Shown behind the loader (its shaders compiled there), then hidden until built.
-        car.visible = !_officeSceneReady || _introParticleCar.carShown(tau);
+        car.visible = (!_officeSceneReady && !_officeWarmupCarHidden) || _introParticleCar.carShown(tau);
         _introParticleScreen = _introParticleCar.screenActive(tau);
         if (_officeSceneReady) {
           _introCarLightsK = _introParticleCar.lightsK(tau);
@@ -14521,10 +14581,12 @@ let _officeSceneAnimationFrame = 0;
         const prevTm = renderer.toneMapping;
         const prevExp = renderer.toneMappingExposure;
         macScreenMesh.visible = false;
+        prepareTableReflection(macFrontCamera);
         renderer.setRenderTarget(macScreenRenderTarget);
         renderer.autoClear = true;
         renderer.clear();
         renderer.render(scene, macFrontCamera);
+        _tableReflectionReadyFor = null;
         macScreenMesh.visible = true;
         renderer.setRenderTarget(prevTarget);
         renderer.autoClear = prevAutoClear;
@@ -21373,7 +21435,9 @@ diffuseColor.a = 1.0;
           if (_introParticleCar) _introParticleCar.capture(renderer, camera); // the car as it shows, for its dots' colours
           headlightBloom.pass.strength =
             officeIntro.state === "playing" ? HEADLIGHT_BLOOM.introStrength : HEADLIGHT_BLOOM.strength; // stronger in the intro
+          prepareTableReflection(camera);
           finalComposer.render();
+          _tableReflectionReadyFor = null;
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           if (sceneBloomEnabled) setCarLightsEmissiveForMainPass(false);
           officeFreeCam.restore(camera);

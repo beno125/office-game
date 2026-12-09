@@ -9,7 +9,7 @@
  * then the screen goes back to its live feed of the car's front.
  *
  * createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, light, settings }) →
- *   { update(tau), capture(renderer, camera), renderScreen(renderer, target), screenActive(tau), carShown(tau), finish(), dispose() }
+ *   { update(tau), capture(renderer, camera), renderScreen(renderer, target), warmScreen(renderer, target), screenActive(tau), carShown(tau), finish(), dispose() }
  *   tau: seconds into that shot (the screen its live feed before it).
  *   light: a point light of the scene's to borrow for theirs (no light of its own: one more would cost every
  *   material in the scene for the whole game); its colour and reach given back by finish().
@@ -838,6 +838,14 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   }
 
   const _clear = new THREE.Color();
+  /**
+   * Behind the loader: the screen's dots drawn once into the screen's target (the screen's own feed draws over it
+   * then), so their shader is compiled and ready there: it compiled, and the driver readied it, as the shot began
+   * (a 50-250 ms hitch).
+   */
+  function warmScreen(renderer, target) {
+    renderScreen(renderer, target);
+  }
   function renderScreen(renderer, target) {
     const prevTarget = renderer.getRenderTarget();
     const prevAlpha = renderer.getClearAlpha();
@@ -886,5 +894,5 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     sMat.dispose();
   }
 
-  return { update, capture, renderScreen, screenActive, carShown, lightsK, mirrorBegin, mirrorEnd, finish, dispose };
+  return { update, capture, renderScreen, warmScreen, screenActive, carShown, lightsK, mirrorBegin, mirrorEnd, finish, dispose };
 }
