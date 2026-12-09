@@ -12608,6 +12608,10 @@ let _officeSceneAnimationFrame = 0;
         lightColor: 0x3a78ff, // electric blue
         saturate: 1.9,
         hot: 0.9,
+        scale: 1.4, // the whole effect this much bigger (its column, its puffs and the sparks' cloud; was 1)
+        bottomFade: 0.3, // its base: faded in over this height, evenly (was over 0.92, steeply: ^4, uneven)
+        shrinkTo: 0.25, // its puffs smaller the higher they are: this share of their size …
+        shrinkTop: 3.2, // … by this height (the effect's own units; was the same size all the way up)
         opacity: 1.6,
         light: 40,
         dim: 0.35, // the scene darkens by this share while it shows (its exposure; the effect itself kept as bright): darker, intriguing
@@ -12617,8 +12621,8 @@ let _officeSceneAnimationFrame = 0;
           max: 1000, // (was 420)
           perSec: 400, // more of them (was 170)
           growth: 1, // all of them as it shows
-          radius: 0.55,
-          lift: [-0.6, 1.6], // over the effect's base (CHARGER_EFFECT_ABOVE_CUP over the cup)
+          radius: 0.55 * 1.4, // (× CHARGER_FX.scale)
+          lift: [-0.6 * 1.4, 1.6 * 1.4], // over the effect's base (CHARGER_EFFECT_ABOVE_CUP over the cup)
           burst: [0.15, 0.7],
           rise: [0.5, 1.5],
           life: [0.6, 1.5],
@@ -12640,12 +12644,14 @@ let _officeSceneAnimationFrame = 0;
         blendDstAlpha: THREE.OneFactor,
         uniforms: {
           uGlow: { value: CHARGER_FX.glow },
+          uBottom: { value: CHARGER_FX.bottomFade },
+          uShrink: { value: new THREE.Vector2(CHARGER_FX.shrinkTo, CHARGER_FX.shrinkTop) },
           uLighten: { value: CHARGER_FX.lighten },
           uSat: { value: CHARGER_FX.saturate },
           uHot: { value: CHARGER_FX.hot },
           uLight: { value: new THREE.Color(CHARGER_FX.lightColor) },
           uOpacity: { value: CHARGER_FX.opacity },
-          uSize: { value: 755 },
+          uSize: { value: 755 * CHARGER_FX.scale },
           uTime: { value: 0 },
           uFade: { value: 0 },
           uStack: { value: CHARGER_PARTICLE_STACK_SCALE },
@@ -12656,14 +12662,15 @@ let _officeSceneAnimationFrame = 0;
         varying vec3 vColor;
         varying float vHeight;
         uniform float uSize;
+        uniform vec2 uShrink;
         void main() {
           vColor = color;
           vHeight = position.y;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           float att = 1.0 / max(0.1, -mv.z);
-          float ps = uSize * att * sizeScale;
-          gl_PointSize = min(ps, 102.0);
+          float ps = uSize * att * sizeScale * mix(1.0, uShrink.x, smoothstep(0.0, uShrink.y, position.y)); // smaller higher up
+          gl_PointSize = min(ps, 102.0 * 1.4);
         }
       `,
         fragmentShader: `
@@ -12673,6 +12680,7 @@ let _officeSceneAnimationFrame = 0;
         uniform float uStack;
         uniform float uGlow;
         uniform float uOpacity;
+        uniform float uBottom;
         uniform float uLighten;
         uniform vec3 uLight;
         uniform float uSat;
@@ -12684,8 +12692,7 @@ let _officeSceneAnimationFrame = 0;
           float core = exp(-(d * d) / (0.24 + aa * 0.45));
           float halo = exp(-(d * d) * (1.05 + aa * 0.35)) * 0.42;
           float a = core * 0.34 + halo * 0.14;
-          float bottomFade = smoothstep(0.0, 0.92, vHeight);
-          bottomFade = bottomFade * bottomFade * bottomFade * bottomFade;
+          float bottomFade = smoothstep(0.0, uBottom, vHeight); // an even base
           a *= bottomFade * uFade * uStack;
           vec3 fireColor = vColor * 0.72;
           float tip = smoothstep(0.0, 3.35, vHeight);
@@ -12719,6 +12726,7 @@ let _officeSceneAnimationFrame = 0;
         chargerParticleMat,
       );
       chargerParticles.visible = false;
+      chargerParticles.scale.setScalar(CHARGER_FX.scale);
       chargerParticles.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
       scene.add(chargerParticles);
 
