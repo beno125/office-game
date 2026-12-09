@@ -12600,9 +12600,14 @@ let _officeSceneAnimationFrame = 0;
        * light (`light`, was 25), and small to very small sparks round it (officeHandWarnSparks.js, in its blue: `sparks`).
        */
       const CHARGER_FX = {
-        glow: 2.2, // (was 1.8)
-        lighten: 0.55, // its colours lifted this far toward `light` (most in each puff's core): they were too dark (deep purple / blue)
-        lightColor: 0x9fb4ff, // a light blue-lavender
+        // A gaming neon look (was lifted toward a pale lavender: washed out): its colours tinted toward a vivid
+        // `lightColor` in each puff's core (`lighten`), more saturated (`saturate`), × `glow` (HDR, over the bloom
+        // threshold), with a white-hot centre (`hot`).
+        glow: 3.2, // (was 2.2)
+        lighten: 0.5, // (was 0.55 toward 0x9fb4ff)
+        lightColor: 0x3a78ff, // electric blue
+        saturate: 1.9,
+        hot: 0.9,
         opacity: 1.6,
         light: 40,
         dim: 0.35, // the scene darkens by this share while it shows (its exposure; the effect itself kept as bright): darker, intriguing
@@ -12636,6 +12641,8 @@ let _officeSceneAnimationFrame = 0;
         uniforms: {
           uGlow: { value: CHARGER_FX.glow },
           uLighten: { value: CHARGER_FX.lighten },
+          uSat: { value: CHARGER_FX.saturate },
+          uHot: { value: CHARGER_FX.hot },
           uLight: { value: new THREE.Color(CHARGER_FX.lightColor) },
           uOpacity: { value: CHARGER_FX.opacity },
           uSize: { value: 755 },
@@ -12668,6 +12675,8 @@ let _officeSceneAnimationFrame = 0;
         uniform float uOpacity;
         uniform float uLighten;
         uniform vec3 uLight;
+        uniform float uSat;
+        uniform float uHot;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
           float d = length(c) * 2.0;
@@ -12696,8 +12705,11 @@ let _officeSceneAnimationFrame = 0;
           lum = dot(fireColor, vec3(0.299, 0.587, 0.114));
           fireColor = mix(vec3(lum), fireColor, 1.15);
           fireColor = max(fireColor, vec3(0.0));
-          fireColor = mix(fireColor, uLight, uLighten * (0.45 + 0.55 * core)); // lighter (most in the core)
+          fireColor = mix(fireColor, uLight, uLighten * core); // neon in the core
+          float sl = dot(fireColor, vec3(0.299, 0.587, 0.114));
+          fireColor = max(mix(vec3(sl), fireColor, uSat), vec3(0.0)); // more saturated
           fireColor *= vec3(1.0, 0.96, 1.08) * uGlow;
+          fireColor += vec3(0.75, 0.85, 1.0) * uHot * core * core * core; // a white-hot centre
           gl_FragColor = vec4(fireColor, clamp(a * uOpacity, 0.0, 1.0)); // (a float target: not clamped for the blend)
         }
       `,
