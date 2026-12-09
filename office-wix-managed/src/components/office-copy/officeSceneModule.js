@@ -12609,16 +12609,16 @@ let _officeSceneAnimationFrame = 0;
         sparks: {
           ...OFFICE_HAND_WARN_SPARKS,
           color: 0x4f6cff, // the effect's blue
-          max: 420,
-          perSec: 170,
+          max: 1000, // (was 420)
+          perSec: 400, // more of them (was 170)
           growth: 1, // all of them as it shows
           radius: 0.55,
           lift: [-0.6, 1.6], // over the effect's base (CHARGER_EFFECT_ABOVE_CUP over the cup)
           burst: [0.15, 0.7],
           rise: [0.5, 1.5],
           life: [0.6, 1.5],
-          size: [0.015, 0.1], // small to very small (the game camera is ~20 away)
-          sizeSkew: 2.6,
+          size: [0.006, 0.06], // smaller: small to very small (was 0.015–0.1)
+          sizeSkew: 3, // most of them tiny (was 2.6)
           brightness: 16,
         },
       };
