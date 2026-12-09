@@ -35,6 +35,7 @@ import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
 import { createOfficeHandWarnSparks, OFFICE_HAND_WARN_SPARKS } from "./officeHandWarnSparks.js";
 import { createOfficeChargerFlame } from "./officeChargerFlame.js";
+import { createOfficeIntroParticleCar, OFFICE_INTRO_PARTICLE_CAR } from "./officeIntroParticleCar.js";
 import { TRANSITION_STRIP_COLORS } from "../game/transitionStrips.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
 import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
@@ -2030,6 +2031,9 @@ let _officeSceneAnimationFrame = 0;
       const OFFICE_INTRO_ORBIT_PULLBACK_SEC = 2.8;
             const OFFICE_INTRO_SHOTS = [
         { name: "opening", sec: 4.8 },
+        // The car built of particles flying out of the Mac's screen (officeIntroParticleCar.js; its `enabled`: false
+        // reverts to the intro without it).
+        ...(OFFICE_INTRO_PARTICLE_CAR.enabled ? [{ name: "macBuild", sec: OFFICE_INTRO_PARTICLE_CAR.sec, fade: true }] : []),
         { name: "blinds", sec: 2.8, fade: true },
         { name: "musaHand", sec: 5.3, fade: true }, // was 4.5: longer at the end, where the snowing globe is in view
         { name: "gums", sec: 4.5, fade: true }, // was 1.4: one slow move now (the duck and slinky → the right side), like musaHand
@@ -2287,6 +2291,22 @@ let _officeSceneAnimationFrame = 0;
           out.roll = 0;
           return out;
         }
+        if (name === "macBuild") {
+          // On the Mac's screen (the particle car turning there), held while it turns, then one move back and round
+          // to the car as its dots fly out and build it.
+          const path = getMacBuildPath();
+          if (path) {
+            const k = introSmoother(THREE.MathUtils.clamp((u - path.hold) / (1 - path.hold), 0, 1));
+            path.pos.getPointAt(k, out.pos);
+            path.look.getPointAt(k, out.look);
+            // A slow push in on the screen while it holds.
+            const push = OFFICE_INTRO_MAC_BUILD.holdPush * Math.min(1, u / path.hold);
+            out.pos.lerp(out.look, push * (1 - k));
+            out.fov = introLerp(OFFICE_INTRO_MAC_BUILD.fov[0], OFFICE_INTRO_MAC_BUILD.fov[1], k);
+            out.roll = 0;
+            return out;
+          }
+        }
         if (name === "musaHand") {
           // One continuous move: musa → the hand → back out over the hand and its flame.
           const s = OFFICE_INTRO_MUSA_HAND;
@@ -2398,6 +2418,39 @@ let _officeSceneAnimationFrame = 0;
         return out;
       }
       const _introPoseA = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50, roll: 0 };
+      /**
+       * The macBuild shot's camera: the Mac's screen (`screen`: yaw, rise, its fit distance ×), the screen and the car
+       * together, then the car (its framing ×); `hold`: share of the shot on the screen (till the dots start flying),
+       * pushing in by `holdPush` of the way meanwhile; `fov` from → to.
+       */
+      const OFFICE_INTRO_MAC_BUILD = {
+        screen: { yaw: 0, rise: 0.05, near: 0.85 },
+        both: { yaw: 0.3, rise: 0.22, near: 0.85 },
+        car: { yaw: 0.5, rise: 0.32, near: 1.35 },
+        hold: 0.17,
+        holdPush: 0.08,
+        fov: [40, 44],
+      };
+      let _macBuildPath = null;
+      function getMacBuildPath() {
+        if (_macBuildPath) return _macBuildPath;
+        if (!macScreenMesh || !car) return null;
+        const M = OFFICE_INTRO_MAC_BUILD;
+        const sb = new THREE.Box3().setFromObject(macScreenMesh);
+        const cb = getCarBox(new THREE.Box3());
+        const both = sb.clone().union(cb);
+        const f = M.fov[0];
+        const P = () => ({ pos: new THREE.Vector3(), look: new THREE.Vector3() });
+        const a = introFramePose(sb, M.screen.yaw, M.screen.rise, f, P(), M.screen.near, 0.05);
+        const b = introFramePose(both, M.both.yaw, M.both.rise, f, P(), M.both.near);
+        const c = introFramePose(cb, M.car.yaw, M.car.rise, f, P(), M.car.near, OFFICE_INTRO_CAR_MARGIN);
+        _macBuildPath = {
+          pos: new THREE.CatmullRomCurve3([a.pos, b.pos, c.pos], false, "centripetal"),
+          look: new THREE.CatmullRomCurve3([a.look, b.look, c.look], false, "centripetal"),
+          hold: Math.min(0.5, M.hold),
+        };
+        return _macBuildPath;
+      }
       let _musaHandPath = null;
       /**
        * The musa → hand camera path (built once from their bounding boxes):
@@ -14414,8 +14467,42 @@ let _officeSceneAnimationFrame = 0;
         macFrontCamera.up.set(0, 1, 0);
       }
 
+      // ---- The intro's particle car (the macBuild shot: officeIntroParticleCar.js) ----
+      let _introParticleCar = null;
+      let _introParticleCarDone = !OFFICE_INTRO_PARTICLE_CAR.enabled;
+      let _introParticleScreen = false; // the Mac's screen shows the particle car (not its live feed)
+      /** Per frame: hides the car until the particles have built it, and drives them; all off once the intro ends. */
+      function updateIntroParticleCar() {
+        _introParticleScreen = false;
+        if (_introParticleCarDone || !car) return;
+        if (officeIntro.state === "done") {
+          _introParticleCarDone = true;
+          car.visible = true;
+          if (_introParticleCar) {
+            _introParticleCar.dispose();
+            _introParticleCar = null;
+          }
+          return;
+        }
+        if (!macScreenMesh || !wheelFL) return; // the car's model and the screen not loaded yet
+        if (!_introParticleCar) {
+          car.visible = true; // (sampled as it shows)
+          _introParticleCar = createOfficeIntroParticleCar({ THREE, scene, car, screenMesh: macScreenMesh });
+        }
+        const start = officeIntro.shotStart("macBuild");
+        const tau = (officeIntro.state === "playing" ? officeIntro.t : 0) - start;
+        _introParticleCar.update(tau);
+        // Shown behind the loader (its shaders compiled there), then hidden until built.
+        car.visible = !_officeSceneReady || _introParticleCar.carShown(tau);
+        _introParticleScreen = _introParticleCar.screenActive(tau);
+      }
+
       function renderMacFrontCameraFeed() {
         if (!macScreenMesh || !macFrontCamera || !macScreenRenderTarget) return;
+        if (_introParticleScreen && _introParticleCar) {
+          _introParticleCar.renderScreen(renderer, macScreenRenderTarget);
+          return;
+        }
         if (perfMacFeedEvery > 1) {
           _perfMacFeedFrame++;
           if (_perfMacFeedFrame % perfMacFeedEvery !== 0) return;
@@ -21271,6 +21358,7 @@ diffuseColor.a = 1.0;
             carBloomMixPass.material.uniforms.bloomIntensity.value = 0;
           }
           updateTableLightReflections();
+          updateIntroParticleCar();
           renderMacFrontCameraFeed();
           if (shadowRefresh && macScreenMesh && macScreenMesh.castShadow)
             renderer.shadowMap.needsUpdate = true; // mac pass hid the screen
