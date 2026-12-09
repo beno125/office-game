@@ -19,7 +19,7 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const OFFICE_INTRO_PARTICLE_CAR = {
   enabled: true, // false: revert to the intro without it
-  sec: 14.5, // its shot (after the opening; was 9: all of it slower now)
+  sec: 16, // its shot (after the opening; was 14.5: room for the softer build to finish)
   // Its camera (officeSceneModule.js): the screen and the car's place in frame (from `yaw`, `rise` up, `fov`; pushing
   // in from `dist` to `distEnd` × the fit) until `carFrom` s, then over `blendSec` onto the car (from `carYaw`,
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
@@ -54,8 +54,13 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // car: its dots land there first), `lag` s after its dots have landed; a new grain glows in the dots' colours
   // (orange low down, blue up top; `glow` HDR) and settles into the car's own over `edge` (share of the build).
   // A dot lands `lead` (at most, at random) before its time, and fades `dotHold` after it, over `dotFade`.
-  reveal: { lag: 1.3, mix: 0.6, grain: 110, patch: 1, lead: 0.12, edge: 0.14, glow: 2.2, low: "#ff6a2a", high: "#3a7cff",
-    dotHold: 0.06, dotFade: 0.3 }, // (was lag 0.85, soft 0.16, edge 0.12, glow 2.6, dotFade 0.22; no grains)
+  // Each spot comes in soft (was at once, hard specks): first a see-through, glowing ghost of the car in the dots'
+  // colours (its rim brighter), filling in over `soft` (share of the build; fine shimmering dither), then over
+  // `edge` its glow settles into the car's own colours. `mix`: how much of each spot's time is the fine noise.
+  // Landed dots shrink (`shrink` of their size) and fade into it as it fills in.
+  reveal: { lag: 1.0, mix: 0.35, grain: 60, patch: 1, lead: 0.12, soft: 0.22, edge: 0.22, glow: 1.8, rim: 1.6,
+    low: "#ff6a2a", high: "#3a7cff", dotHold: 0.04, dotFade: 0.3, shrink: 0.7 },
+  // (were lag 1.3, mix 0.6, grain 110, edge 0.14, glow 2.2, dotHold 0.06, no soft, rim or shrink: hard specks)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -402,13 +407,14 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uBuild: { value: -1 },
       uDotFade: { value: R.dotFade },
       uDotHold: { value: R.dotHold },
+      uShrink: { value: R.shrink },
       uMaxPx: { value: S.maxPx },
     },
     vertexShader: `
       attribute vec3 aStart; attribute vec3 aNormal; attribute vec3 aGrad; attribute float aSpark;
       attribute float aLeave; attribute float aDur; attribute float aSeed; attribute float aOrder;
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
-      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uMaxPx;
+      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uShrink; uniform float uMaxPx;
       varying vec3 vC; varying float vA;
       ${COMMON_FN}
       void main() {
@@ -429,9 +435,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         float rim = mix(0.75, 1.0 - abs(dot(nv, normalize(-mv.xyz))), k * k); // flying: bright; landed: the rim glows
         vC = dotColour(aGrad, uDeep, rim, aSpark);
         // From when it leaves the screen; landed, it fades as the car shows under it.
-        vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - smoothstep(uDotHold, uDotHold + uDotFade, uBuild - aOrder));
+        float gone = smoothstep(uDotHold, uDotHold + uDotFade, uBuild - aOrder); // fading into the car
+        vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone);
         float px = uSize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
-        gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * (0.8 + 0.5 * rim), 1.0, uMaxPx);
+        gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * (0.8 + 0.5 * rim) * (1.0 - uShrink * gone), 1.0, uMaxPx);
         vA *= min(1.0, px);
       }`,
     fragmentShader: `
@@ -508,6 +515,9 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     uBuildMix: { value: R.mix },
     uBuildGrain: { value: Math.max(sx, sy, sz) / R.grain },
     uBuildEdge: { value: R.edge },
+    uBuildSoft: { value: R.soft },
+    uBuildRim: { value: R.rim },
+    uBuildFrame: { value: 0 },
     uBuildLow: { value: new THREE.Color(R.low).multiplyScalar(R.glow) },
     uBuildHigh: { value: new THREE.Color(R.high).multiplyScalar(R.glow) },
   };
@@ -530,7 +540,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
           "uniform mat4 uToCar;\nvarying vec3 vBuildP;\n" +
           sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n  vBuildP = (uToCar * modelMatrix * vec4(transformed, 1.0)).xyz;");
         sh.fragmentShader =
-          "uniform float uBuildOn; uniform float uBuildQ; uniform vec3 uBuildMin; uniform vec3 uBuildSize; uniform float uBuildPatch; uniform float uBuildMix; uniform float uBuildGrain; uniform float uBuildEdge; uniform vec3 uBuildLow; uniform vec3 uBuildHigh;\nvarying vec3 vBuildP;\n" +
+          "uniform float uBuildOn; uniform float uBuildQ; uniform vec3 uBuildMin; uniform vec3 uBuildSize; uniform float uBuildPatch; uniform float uBuildMix; uniform float uBuildGrain; uniform float uBuildSoft; uniform float uBuildRim; uniform float uBuildFrame; uniform float uBuildEdge; uniform vec3 uBuildLow; uniform vec3 uBuildHigh;\nvarying vec3 vBuildP;\n" +
           PATCH_GLSL +
           "\n" +
           sh.fragmentShader
@@ -545,15 +555,28 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     // uneven specks that grow and join; was a square cell's each: pixels).
     vec3 bN = vBuildP / uBuildGrain;
     float bH = clamp((0.65 * buildNoise(bN) + 0.35 * buildNoise(bN * 2.3 + 7.1) - 0.5) * 2.4 + 0.5, 0.0, 1.0);
-    float bD = uBuildQ - mix(patchAt(bP, uBuildPatch), bH, uBuildMix); // > 0: shown there
-    if (bD < 0.0) discard;
-    bEdge = 1.0 - smoothstep(0.0, uBuildEdge, bD); // just shown: glowing in the dots' colours
+    float bD = uBuildQ - mix(patchAt(bP, uBuildPatch), bH, uBuildMix); // > 0: coming in there
+    // See-through as it comes in: a fine dither, a new pattern each frame (it reads as a soft fade, not dots).
+    float bA = smoothstep(0.0, uBuildSoft, bD);
+    vec2 bF = gl_FragCoord.xy + vec2(5.588238, 7.11331) * mod(uBuildFrame, 64.0);
+    float bG = fract(52.9829189 * fract(dot(bF, vec2(0.06711056, 0.00583715))));
+    if (bA <= bG * 0.98 + 0.01) discard;
+    bEdge = 1.0 - smoothstep(uBuildSoft * 0.5, uBuildSoft + uBuildEdge, bD); // 1: a glowing ghost … 0: the car
     bCol = mix(uBuildLow, uBuildHigh, clamp(bP.y, 0.0, 1.0));
   }`,
             )
-            .replace("#include <dithering_fragment>", "if (uBuildOn > 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, bCol, bEdge * bEdge);\n#include <dithering_fragment>");
+            .replace("#include <dithering_fragment>", `if (uBuildOn > 0.5) {
+  #if defined(STANDARD) || defined(PHONG) || defined(LAMBERT) || defined(TOON)
+    float bRim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+  #else
+    float bRim = 0.5;
+  #endif
+  vec3 bGhost = bCol * (0.35 + uBuildRim * bRim * bRim);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, bGhost, bEdge);
+}
+#include <dithering_fragment>`);
       };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild4";
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild5";
       m.needsUpdate = true;
     }
   });
@@ -565,7 +588,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     for (const [o, c] of shadowWas) o.castShadow = c;
   }
 
-  const buildDone = (tau) => buildAt(tau) >= 1 + R.edge;
+  const buildDone = (tau) => buildAt(tau) >= 1 + R.soft + R.edge;
   const screenActive = (tau) => tau >= 0 && !buildDone(tau);
   const carShown = (tau) => buildAt(tau) > 0;
   const E = S.enter;
@@ -585,6 +608,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     B.uToCar.value.copy(car.matrixWorld).invert();
     const q = buildAt(tau);
     B.uBuildQ.value = q;
+    B.uBuildFrame.value++;
     rMat.uniforms.uBuild.value = q;
     rPoints.visible = tau >= S.burst[0] && q < 1 + R.dotHold + R.dotFade + 0.05;
     if (buildDone(tau)) endBuild();
