@@ -81,6 +81,7 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
     // The car's own lights (its lamp spots, their glows on the table and bloom) coming on over `lightsIn` s as the
     // dots' light goes (was all at once as the car switched in: the room's light jumped).
     lightsIn: [10.8, 12.3], // (was 11.3-12.3)
+    edgeTol: 1.0, // landed dots: none past the car's outline (what shows behind them more than this × their size)
     // The car in the table's mirror (where the dots don't show): coming in there over `mirrorIn` s, a fine fade
     // (was all at once as the car switched in: its reflection popped in).
     mirrorIn: [11.0, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
@@ -484,6 +485,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uFlyGlow: { value: R.flyGlow },
       uSplat: { value: R.cover * Math.sqrt(totalArea / n) }, // a landed dot's size (world units)
       uSplatK: { value: 1 }, // × that (closing the gaps before the switch)
+      uScreen: { value: new THREE.Vector2(1, 1) }, // the frame's size (px), to read the hidden image per pixel
+      uEdgeTol: { value: R.edgeTol }, // how far behind a landed dot the car may go and still be the car (× its size)
       uFlyEase: { value: R.flyEase },
       uSettle: { value: R.settle },
     },
@@ -494,7 +497,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uDotFade; uniform float uShrink; uniform float uMaxPx;
       uniform sampler2D uCap; uniform sampler2D uCapDepth; uniform float uCapOn; uniform float uNear; uniform float uFar;
       uniform float uBehind; uniform float uBright; uniform float uFlyGlow; uniform float uSplat; uniform float uSplatK; uniform float uFlyEase; uniform float uSettle;
-      varying vec3 vC; varying float vA; varying float vHot; varying float vSolid;
+      varying vec3 vC; varying float vA; varying float vHot; varying float vSolid; varying float vViewZ; varying float vTol;
+      uniform float uEdgeTol;
       #include <packing>
       ${COMMON_FN}
       void main() {
@@ -510,6 +514,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         vec3 p = mix(mix(a, c, e), mix(c, b, e), e);
         p += sw * 0.3 * sin(3.14159 * e) * sin(uTime * 5.0 + aSeed * 30.0);
         vec4 mv = viewMatrix * vec4(p, 1.0);
+        vViewZ = mv.z;
         gl_Position = projectionMatrix * mv;
         vec3 nw = normalize(mat3(uCar) * aNormal);
         vec3 nv = normalize(mat3(viewMatrix) * nw);
@@ -538,18 +543,32 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         // Landing, it spreads into a splat (they close the car's surface), its edge firmer.
         vSolid = uCapOn > 0.5 ? smoothstep(1.0 - uSettle, 1.0, k) : 0.0;
         float px = mix(uSize * aScale, uSplat * uSplatK, vSolid) * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+        vTol = uSplat * uSplatK * uEdgeTol;
         gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * mix(0.8 + 0.5 * rim, 1.0, vSolid) * (1.0 - uShrink * gone), 1.0, mix(uMaxPx, 96.0, vSolid));
         vA *= min(1.0, px);
       }`,
     fragmentShader: `
       uniform float uHot;
-      varying vec3 vC; varying float vA; varying float vHot; varying float vSolid;
+      uniform sampler2D uCap; uniform sampler2D uCapDepth; uniform float uCapOn; uniform float uNear; uniform float uFar;
+      uniform vec2 uScreen;
+      varying vec3 vC; varying float vA; varying float vHot; varying float vSolid; varying float vViewZ; varying float vTol;
+      #include <packing>
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
+        vec3 vCol = vC;
+        if (uCapOn > 0.5 && vSolid > 0.0) {
+          // Landed: the car as it shows at this very pixel (not one colour for the whole dot), and none of it
+          // past the car's outline (where what shows there is well behind it): the dots make the car exactly,
+          // its size too (were round splats over its edges: the car looked to shrink as they went).
+          vec2 suv = gl_FragCoord.xy / uScreen;
+          float sceneZ = perspectiveDepthToViewZ(texture2D(uCapDepth, suv).x, uNear, uFar);
+          if (vSolid > 0.5 && sceneZ < vViewZ - vTol) discard;
+          vCol = mix(vC, texture2D(uCap, suv).rgb, vSolid);
+        }
         float cov = (1.0 - smoothstep(mix(0.5, 0.8, vSolid), 1.0, d)) * clamp(vA, 0.0, 1.0);
         float hot = 1.0 - smoothstep(0.0, 0.5, d);
-        vec3 c = vC * (1.0 + uHot * vHot * hot * hot); // (landed: its spot's colour as it is)
+        vec3 c = vCol * (1.0 + uHot * vHot * hot * hot); // (landed: the car's colour there as it is)
         gl_FragColor = vec4(c * cov, cov);
       }`,
     transparent: true,
@@ -687,6 +706,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     rMat.uniforms.uNear.value = camera.near;
     rMat.uniforms.uFar.value = camera.far;
     rMat.uniforms.uCapOn.value = 1;
+    rMat.uniforms.uScreen.value.copy(_capSize);
   }
   // The car's shadow coming in: its shadow-map depth drawn through a fine dither (`uShadowFade` of it).
   const shadowFade = { value: 0 };
