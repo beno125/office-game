@@ -2,8 +2,10 @@
  * The hand's first mode in the office (its green flame after the car hits it, before the walk): small green sparks
  * round the flame, none at first, more and more of them until the hand starts its walk.
  *
- * createOfficeHandWarnSparks({ THREE, scene }) → { update(dt, level, flamePos, tableY), dispose() }
+ * createOfficeHandWarnSparks({ THREE, scene }) → { update(dt, level, flamePos, tableY, around?), dispose() }
  *   level: 0..1, how many of them (0: none born; the live ones still burn out).
+ *   around (optional, the charger's): an object they flow round, like in a flame — { centre, halfW, halfL, top,
+ *   fwdX, fwdZ (its facing on the table), wind (Vector3: they are carried by it, units / s), margin, curl }.
  */
 
 /** Tuning (world units of the office scene; the hand is ~1 across). */
@@ -128,7 +130,7 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
     seed[i] = Math.random();
   }
 
-  function update(dt, level, flamePos, tableY) {
+  function update(dt, level, flamePos, tableY, around = null) {
     time += dt;
     const k = Math.max(0, Math.min(1, level || 0));
     if (k > 0 && flamePos && dt > 0) {
@@ -162,6 +164,37 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
       pos[j] += vel[j] * dt;
       pos[j + 1] += vel[j + 1] * dt;
       pos[j + 2] += vel[j + 2] * dt;
+      if (around) {
+        // Carried by the wind (the car's motion, blown back) …
+        pos[j] += around.wind.x * dt;
+        pos[j + 2] += around.wind.z * dt;
+        // … and out round the object (inside its box, below its top: to its edge, thrown out and up).
+        if (pos[j + 1] < around.top) {
+          const dx = pos[j] - around.centre.x;
+          const dz = pos[j + 2] - around.centre.z;
+          const a = around.halfW * around.margin;
+          const b = around.halfL * around.margin;
+          const lx = dx * around.fwdZ - dz * around.fwdX;
+          const lz = dx * around.fwdX + dz * around.fwdZ;
+          const q = Math.hypot(lx / a, lz / b);
+          if (q < 1) {
+            const k = 1 / Math.max(q, 1e-3);
+            const nlx = q < 1e-3 ? a : lx * k;
+            const nlz = q < 1e-3 ? 0 : lz * k;
+            const ndx = nlx * around.fwdZ + nlz * around.fwdX;
+            const ndz = -nlx * around.fwdX + nlz * around.fwdZ;
+            const ox = ndx - dx;
+            const oz = ndz - dz;
+            pos[j] = around.centre.x + ndx;
+            pos[j + 2] = around.centre.z + ndz;
+            if (dt > 0) {
+              vel[j] += (ox / dt) * 0.15;
+              vel[j + 2] += (oz / dt) * 0.15;
+              vel[j + 1] += (Math.hypot(ox, oz) / dt) * 0.15 * around.curl;
+            }
+          }
+        }
+      }
       if (pos[j + 1] < tableY + 0.03) pos[j + 1] = tableY + 0.03;
       const flick = 1 - S.flicker * (0.5 + 0.5 * Math.sin(time * 31 + seed[i] * 40));
       alpha[i] = Math.min(1, t / 0.08) * (1 - t * t) * flick;

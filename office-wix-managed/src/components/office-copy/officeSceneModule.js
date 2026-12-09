@@ -12612,6 +12612,13 @@ let _officeSceneAnimationFrame = 0;
         bottomFade: 0.3, // its base: faded in over this height, evenly (was over 0.92, steeply: ^4, uneven)
         shrinkTo: 0.25, // its puffs smaller the higher they are: this share of their size …
         shrinkTop: 3.2, // … by this height (the effect's own units; was the same size all the way up)
+        /**
+         * The car in it, like an object in a flame (was: the puffs went straight through it): the puffs that would be
+         * inside the car (its box, `margin` × its half width / length, up to its top) flow out round it and curl
+         * up over its roof (`curl` × how far they were pushed), and the car's motion blows the flame back (`wake`
+         * × its velocity, more the higher a puff is; smoothed over `wakeSmooth` s), the sparks too (`sparkWake`).
+         */
+        around: { margin: 1.15, curl: 0.7, roofBand: 0.35, wake: 0.22, wakeMax: 1.6, wakeSmooth: 0.18, sparkWake: 1.4 },
         opacity: 1.6,
         light: 40,
         dim: 0.35, // the scene darkens by this share while it shows (its exposure; the effect itself kept as bright): darker, intriguing
@@ -12733,7 +12740,46 @@ let _officeSceneAnimationFrame = 0;
       const chargerPointLight = new THREE.PointLight(0x6688ff, 0, 18, 1.5);
       scene.add(chargerPointLight);
 
+      const _chargerCarPrev = new THREE.Vector3();
+      let _chargerCarPrevOk = false;
+      const _chargerCarVel = new THREE.Vector3(); // smoothed, world units / s
+      const _chargerCarLocal = new THREE.Vector3();
+      const _chargerCarQ = new THREE.Quaternion();
+      const _chargerAround = { centre: new THREE.Vector3(), halfW: 0, halfL: 0, top: 0, fwdX: 0, fwdZ: 1, wind: new THREE.Vector3(), margin: 1, curl: 0 };
+      /** The car's place, size, facing and (smoothed) velocity, for the charger's effect to flow round it. */
+      function updateChargerCarObstacle(dt) {
+        const A = _chargerAround;
+        if (!car || carFalling) {
+          _chargerCarPrevOk = false;
+          return null;
+        }
+        if (_chargerCarPrevOk && dt > 0) {
+          const k = 1 - Math.exp(-dt / CHARGER_FX.around.wakeSmooth);
+          _chargerFxWorldVel.subVectors(car.position, _chargerCarPrev).divideScalar(dt);
+          if (_chargerFxWorldVel.lengthSq() < 900) _chargerCarVel.lerp(_chargerFxWorldVel, k);
+        }
+        _chargerCarPrev.copy(car.position);
+        _chargerCarPrevOk = true;
+        const sc = storedCarScale;
+        A.centre.copy(car.position);
+        A.halfW = halfW * sc;
+        A.halfL = halfL * sc;
+        A.top = car.position.y + carBodyHalfY * sc;
+        car.getWorldQuaternion(_chargerCarQ);
+        _chargerCarLocal.set(0, 0, 1).applyQuaternion(_chargerCarQ);
+        const h = Math.hypot(_chargerCarLocal.x, _chargerCarLocal.z) || 1;
+        A.fwdX = _chargerCarLocal.x / h;
+        A.fwdZ = _chargerCarLocal.z / h;
+        A.wind.copy(_chargerCarVel).multiplyScalar(-CHARGER_FX.around.sparkWake);
+        A.wind.y = 0;
+        A.margin = CHARGER_FX.around.margin;
+        A.curl = CHARGER_FX.around.curl;
+        return A;
+      }
+      const _chargerFxWorldVel = new THREE.Vector3();
+
       function updateChargerEffect(dt, cupWorldPos, touching) {
+        const around = updateChargerCarObstacle(dt);
         const fadeTarget = touching ? 1 : 0;
         _chargerFxFade +=
           (fadeTarget - _chargerFxFade) * Math.min(1, dt * 6.5);
@@ -12745,7 +12791,7 @@ let _officeSceneAnimationFrame = 0;
           _chargerFxWorldPos.copy(cupWorldPos);
           _chargerFxWorldPos.y += CHARGER_EFFECT_ABOVE_CUP;
         }
-        chargerSparks.update(dt, touching ? f : 0, cupWorldPos ? _chargerFxWorldPos : null, cupWorldPos ? cupWorldPos.y : 0);
+        chargerSparks.update(dt, touching ? f : 0, cupWorldPos ? _chargerFxWorldPos : null, cupWorldPos ? cupWorldPos.y : 0, around);
         if (!chargerParticles.visible || !cupWorldPos) {
           chargerPointLight.intensity = 0;
           return;
@@ -12759,6 +12805,30 @@ let _officeSceneAnimationFrame = 0;
         const posAttr = chargerParticleGeo.attributes.position;
         const arr = posAttr.array;
         const heightScale = 0.7 + f * 0.9;
+        // The car, in the effect's own space (it is scaled by CHARGER_FX.scale round _chargerFxWorldPos).
+        const AR = CHARGER_FX.around;
+        const inv = 1 / CHARGER_FX.scale;
+        let carIn = false;
+        let cx = 0, cz = 0, ca = 1, cb = 1, ctop = 0, fx = 0, fz = 1, wx = 0, wz = 0;
+        if (around) {
+          cx = (around.centre.x - _chargerFxWorldPos.x) * inv;
+          cz = (around.centre.z - _chargerFxWorldPos.z) * inv;
+          ca = around.halfW * inv * AR.margin;
+          cb = around.halfL * inv * AR.margin;
+          ctop = (around.top - _chargerFxWorldPos.y) * inv;
+          fx = around.fwdX;
+          fz = around.fwdZ;
+          const reach = Math.max(ca, cb) + 2;
+          carIn = cx * cx + cz * cz < reach * reach;
+          // The flame blown back by the car's motion (capped).
+          wx = -_chargerCarVel.x * AR.wake * inv;
+          wz = -_chargerCarVel.z * AR.wake * inv;
+          const wl = Math.hypot(wx, wz);
+          if (wl > AR.wakeMax) {
+            wx *= AR.wakeMax / wl;
+            wz *= AR.wakeMax / wl;
+          }
+        }
         for (let i = 0; i < CHARGER_PARTICLE_COUNT; i++) {
           chargerParticleRise[i] += dt * chargerParticleRiseSpeed[i];
           if (chargerParticleRise[i] > 1) chargerParticleRise[i] -= 1;
@@ -12768,11 +12838,41 @@ let _officeSceneAnimationFrame = 0;
             heightScale;
           const y = chargerParticleRise[i] * maxH;
           const drift = y * 0.25;
-          arr[i * 3] =
-            chargerParticleSpread[i * 2] + chargerParticleDriftX[i] * drift;
-          arr[i * 3 + 1] = y;
-          arr[i * 3 + 2] =
-            chargerParticleSpread[i * 2 + 1] + chargerParticleDriftZ[i] * drift;
+          let px = chargerParticleSpread[i * 2] + chargerParticleDriftX[i] * drift;
+          let py = y;
+          let pz = chargerParticleSpread[i * 2 + 1] + chargerParticleDriftZ[i] * drift;
+          if (around) {
+            // Blown back, more the higher it is.
+            const up = Math.min(1, y / 2.5);
+            px += wx * up;
+            pz += wz * up;
+          }
+          if (carIn) {
+            // Inside the car's box (below its roof): out round it, curling up over it.
+            const below = 1 - THREE.MathUtils.smoothstep(py, ctop - AR.roofBand, ctop + AR.roofBand);
+            if (below > 0) {
+              const dx = px - cx;
+              const dz = pz - cz;
+              const lx = dx * fz - dz * fx; // across the car
+              const lz = dx * fx + dz * fz; // along it
+              const q = Math.hypot(lx / ca, lz / cb);
+              if (q < 1) {
+                const qq = Math.max(q, 1e-3);
+                const s1 = THREE.MathUtils.lerp(1, 1 / qq, below); // out to its edge
+                const nlx = (q < 1e-3 ? 1 : lx) * s1;
+                const nlz = (q < 1e-3 ? 0 : lz) * s1;
+                const ndx = nlx * fz + nlz * fx;
+                const ndz = -nlx * fx + nlz * fz;
+                const pushed = Math.hypot(ndx - dx, ndz - dz);
+                px = cx + ndx;
+                pz = cz + ndz;
+                py += pushed * AR.curl * below; // curling up over it
+              }
+            }
+          }
+          arr[i * 3] = px;
+          arr[i * 3 + 1] = py;
+          arr[i * 3 + 2] = pz;
         }
         posAttr.needsUpdate = true;
         chargerPointLight.position.copy(_chargerFxWorldPos);
