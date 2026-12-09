@@ -37,8 +37,8 @@ export const BLOOM_GROUP_ALPHA_BASE = 8;
  * smooth and still as the car and camera move (was from their own few pixels: a flickering blotch).
  */
 export const HEADLIGHT_BLOOM = {
-  strength: 0.25, // was 0.45 (0.6 before that)
-  introStrength: 0.6, // was 1.2 (2 before that: a white square over the lamp up close)
+  strength: 0.1, // was 0.25 (0.45, 0.6 before that): a gentle glow
+  introStrength: 0.25, // was 0.6 (1.2, 2 before that: a white square over the lamp up close)
   radius: 0.6, // was 0.3: a soft round fall-off, not a box round the lamp
   threshold: 1,
   knee: 2,
