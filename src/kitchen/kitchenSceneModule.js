@@ -1446,6 +1446,7 @@ export function isKitchenSceneReady() {
         composer: finalComposer,
         afterPass: peselBloom.pass,
         settings: { ...HEADLIGHT_BLOOM, strength: HEADLIGHT_BLOOM.introStrength },
+        getCamera: () => renderScenePass.camera, // the lamps' coverage image (a smooth, still glow)
       });
       headlightBloom.pass.enabled = false;
       // Slow-motion vignette (edge darkening): last, off unless a jump is slowed.
@@ -14189,7 +14190,7 @@ let _worldSwitched = false;
                 polygonOffsetUnits: -2,
               });
               node.renderOrder = 3;
-              headlightBloom.mark(node.material); // their glow in the intro (HEADLIGHT_BLOOM)
+              headlightBloom.addMesh(node); // their glow in the intro (HEADLIGHT_BLOOM)
             }
             if (node.name === "rearLights") {
               node.material = new THREE.MeshStandardMaterial({

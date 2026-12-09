@@ -32,9 +32,11 @@ export const BLOOM_GROUP_ALPHA_BASE = 8;
  * The cars' headlights (frontLights): a bloom of their own (addBloomGroup: only their pixels feed it), so the glow has
  * the lit part's own shape on screen. `strength` in play (the office only; the other levels have none in play),
  * `introStrength` during every level's intro (stronger). `radius` (0 tight .. 1 wide), where it starts (`threshold`,
- * brightest channel, HDR) and its soft `knee` above it; at `resolutionScale` of the frame (the pass halves it once more).
+ * brightest channel, HDR) and its soft `knee` above it; at `resolutionScale` of the frame (the pass halves it once more;
+ * was 0.5: blotchy). The lamps are also drawn into a multisampled coverage image (addMesh + getCamera), so the glow is
+ * smooth and still as the car and camera move (was from their own few pixels: a flickering blotch).
  */
-export const HEADLIGHT_BLOOM = { strength: 0.6, introStrength: 2, radius: 0.3, threshold: 1, knee: 2, resolutionScale: 0.5 };
+export const HEADLIGHT_BLOOM = { strength: 0.6, introStrength: 2, radius: 0.3, threshold: 1, knee: 2, resolutionScale: 1 };
 export const BLOOM_EMISSIVE = {
   /** The car's light bar (lightBar1 and its copies), in its own red. */
   lightBar: 18,

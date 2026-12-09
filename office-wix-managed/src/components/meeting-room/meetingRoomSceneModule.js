@@ -3139,7 +3139,7 @@ function buildArenaCar(carScene, opts = {}) {
             polygonOffsetUnits: -2,
               });
           node.renderOrder = 3;
-          _mrHeadlightFx.mark(node.material); // their glow in the intro
+          _mrHeadlightFx.addMesh(node); // their glow in the intro
         }
         if (node.name === "rearLights") {
           node.material = new THREE.MeshStandardMaterial({
@@ -3371,13 +3371,14 @@ const _mrHeadlightFx = (() => {
     composer,
     afterPass: scenePass,
     settings: { ...HEADLIGHT_BLOOM, strength: HEADLIGHT_BLOOM.introStrength },
+    getCamera: () => camera, // the lamps' coverage image (a smooth, still glow)
   });
   const size = new THREE.Vector2();
   let w = 0;
   let h = 0;
   let pr = 0;
   return {
-    mark: (material) => group.mark(material),
+    addMesh: (mesh) => group.addMesh(mesh),
     render(dt) {
       renderer.getSize(size);
       const r = renderer.getPixelRatio();

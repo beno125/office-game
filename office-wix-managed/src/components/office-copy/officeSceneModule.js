@@ -1793,7 +1793,13 @@ let _officeSceneAnimationFrame = 0;
       // monitors' LEDs and the screens' edges glow; nothing else crosses it.
       const officeBloom = addThresholdBloom({ THREE, composer: finalComposer, afterPass: renderScenePass });
       // The car's headlights (frontLights): their own glow, in the lit part's shape (HEADLIGHT_BLOOM, stronger in the intro).
-      const headlightBloom = addBloomGroup({ THREE, composer: finalComposer, afterPass: officeBloom.pass, settings: HEADLIGHT_BLOOM });
+      const headlightBloom = addBloomGroup({
+        THREE,
+        composer: finalComposer,
+        afterPass: officeBloom.pass,
+        settings: HEADLIGHT_BLOOM,
+        getCamera: () => renderScenePass.camera, // the lamps' coverage image (a smooth, still glow)
+      });
 
       smaaPass.enabled = perfSettings.smaa;
       sharpenPass.enabled = false;
@@ -17456,7 +17462,7 @@ diffuseColor.a = 1.0;
                         emissiveIntensity: 6.5,
                         roughness: 0.3,
                       });
-                      headlightBloom.mark(node.material); // their own glow (HEADLIGHT_BLOOM)
+                      headlightBloom.addMesh(node); // their own glow (HEADLIGHT_BLOOM)
                       node.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
                     }
                     if (node.name === "rearLights") {
