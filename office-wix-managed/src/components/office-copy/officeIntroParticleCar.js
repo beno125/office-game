@@ -19,11 +19,11 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const OFFICE_INTRO_PARTICLE_CAR = {
   enabled: true, // false: revert to the intro without it
-  sec: 9.0, // its shot (after the opening; was in the last shot, 10.5 s)
+  sec: 14.5, // its shot (after the opening; was 9: all of it slower now)
   // Its camera (officeSceneModule.js): the screen and the car's place in frame (from `yaw`, `rise` up, `fov`; pushing
   // in from `dist` to `distEnd` × the fit) until `carFrom` s, then over `blendSec` onto the car (from `carYaw`,
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
-  view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 3.6, blendSec: 2.4,
+  view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 6.9, blendSec: 3.2, // (was 3.6, 2.4)
     carYaw: 0.75, carRise: 0.32, carFov: 40, carDist: 1.35, carDistEnd: 1.15 },
   count: 6000, // dots (was 9000)
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
@@ -35,19 +35,23 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // Into the screen from all round its edges, at random (each from a random point on them; was the nearest edge,
   // four triangles): from `from` s (+ up to `jitter`), `sec` + `perDist` × its way in (screen widths) long, from
   // `off` beyond the edge; `flash` × brighter and `grow` × bigger as it flies in, `trail` ghosts `trailGap` s apart.
-  enter: { from: 0.1, jitter: 0.9, sec: 0.3, perDist: 0.45, off: [0.02, 0.2], flash: 2.2, grow: 1.8, trail: 3, trailGap: 0.03 },
+  enter: { from: 0.2, jitter: 1.8, sec: 0.5, perDist: 0.8, // (was 0.1, 0.9, 0.3, 0.45)
+     off: [0.02, 0.2], flash: 2.2, grow: 1.8, trail: 3, trailGap: 0.03 },
   // Then toward the middle (`from` … `to` s): each dot to `scale` of its way out (at random between these: a loose
   // cloud, denser at the middle; not a small round one), the cloud `wide` × wider than high, turning `swirl` rad.
-  gather: { from: 1.5, to: 2.6, scale: [0.3, 0.75], wide: 1.15, swirl: 0.5 },
-  // Times (s into the shot)
-  burst: [2.7, 3.1], // they leave the screen all at once (each between these) …
-  land: [4.0, 6.6], // … and land between these, each at its own time (at random over the car)
-  arc: 1.1, // world units: up over the straight way (× its length / 6)
+  gather: { from: 3.6, to: 5.6, scale: [0.3, 0.75], wide: 1.15, swirl: 0.5 },
+  // Gathered, it charges up before the burst: `glow` × brighter and `pulse` × throbbing over the last `sec` s.
+  charge: { sec: 0.9, glow: 1.9, pulse: 0.25 },
+  // Times (s into the shot; were 1.5-2.6 gathering, 2.7-3.1 burst, 4.0-6.6 landing)
+  burst: [6.0, 6.5], // they leave the screen all at once (each between these) …
+  land: [7.6, 11.8], // … and land between these, each at its own time (at random over the car)
+  arc: 1.5, // (was 1.1) world units: up over the straight way (× its length / 6)
   scatter: 0.7, // world units: each flight's own swerve
   // The real car where they've landed: `lag` s after them, `soft` its grainy edge (share of the build), `edge` its
   // glowing band, `glow` its HDR brightness (orange low down, blue up top); `patch` the size of its patches (× the
   // car); each dot fades out over `dotFade` (share of the build) as the car shows under it.
-  reveal: { lag: 0.6, soft: 0.16, edge: 0.12, glow: 2.6, low: "#ff6a2a", high: "#3a7cff", patch: 1, dotFade: 0.22 },
+  reveal: { lag: 0.85, // (was 0.6)
+     soft: 0.16, edge: 0.12, glow: 2.6, low: "#ff6a2a", high: "#3a7cff", patch: 1, dotFade: 0.22 },
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -259,6 +263,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uGrow: { value: S.enter.grow },
       uGhost: { value: 0 }, // 0: the dot itself; > 0: a trail ghost (that share faded, only while flying in)
       uGather: { value: 0 },
+      uCharge: { value: 0 },
       uGWide: { value: S.gather.wide },
       uGSwirl: { value: S.gather.swirl },
     },
@@ -289,13 +294,13 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         gl_PointSize = vA <= 0.0 ? 0.0 : uDotPx * (0.7 + 0.8 * aSeed) * (1.0 + (uGrow - 1.0) * fly);
       }`,
     fragmentShader: `
-      uniform float uGlow;
+      uniform float uGlow; uniform float uCharge;
       varying vec3 vC; varying float vA;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
         float a = (1.0 - smoothstep(0.4, 1.0, d)) * vA;
-        gl_FragColor = vec4(vC * uGlow * a, 1.0);
+        gl_FragColor = vec4(vC * uGlow * (1.0 + uCharge) * a, 1.0);
       }`,
     transparent: true,
     depthWrite: false,
@@ -539,6 +544,11 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     rMat.uniforms.uTime.value = tau;
     sMat.uniforms.uTime.value = tau;
     sMat.uniforms.uGather.value = gatherAt(S.gather, tau);
+    {
+      const C = S.charge;
+      const c = Math.min(1, Math.max(0, (tau - (S.burst[0] - C.sec)) / C.sec));
+      sMat.uniforms.uCharge.value = c * c * ((C.glow - 1) + C.pulse * Math.sin(tau * 18));
+    }
     car.updateMatrixWorld(true);
     rMat.uniforms.uCar.value.copy(car.matrixWorld);
     B.uToCar.value.copy(car.matrixWorld).invert();
