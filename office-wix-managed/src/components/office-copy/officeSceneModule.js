@@ -78,6 +78,8 @@ let _officeSceneAnimationFrame = 0;
       const _carCam1ChaseOffset = new THREE.Vector3();
       const _carCam1PrevLook = new THREE.Vector3(); // camera 1's look point last frame (it moves with the car by as much)
       let _carCam1PrevLookSet = false;
+      const _carCam1LookStep = new THREE.Vector3();
+      const CAR_CAM1_FOLLOW_MAX_STEP = 5; // units in a frame: more is the car put somewhere, not driven (no follow)
       const _carCam1ReturnTargetOffset = new THREE.Vector3();
       const _carCam1PreMatrixOffset = new THREE.Vector3();
       const _rampJumpCamDriftOffset = new THREE.Vector3();
@@ -1999,6 +2001,7 @@ let _officeSceneAnimationFrame = 0;
         _carOrbitCamDistance = _officeGameplayCam.dist;
         _carOrbitCamElev = _officeGameplayCam.elev;
         _carOrbitCamWorldYaw = _officeGameplayCam.yaw;
+        _carCam1PrevLookSet = false; // (placed anew: not moved on by where the car was)
         if (carCamera.fov !== _officeGameplayCam.fov) {
           carCamera.fov = _officeGameplayCam.fov;
           carCamera.updateProjectionMatrix();
@@ -14377,9 +14380,48 @@ let _officeSceneAnimationFrame = 0;
       /** One centred spot per lamp (2 car spots instead of the kitchen's 4, same total light) to keep the office fast. */
       const OFFICE_CAR_SPOTS_PER_LAMP = 1;
 
+      /**
+       * The car's lamp glows on the desk cut at its edges: they're flat planes at its height, so near an edge (the
+       * front one, ~5 long, even from where the car starts) they went on past it, a glow in the air. The desk's
+       * top in world x / z (min x, min z, max x, max z), kept each frame from its plate.
+       */
+      const _tableGlowClip = { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) };
+      function clipTableGlowsToTable(list) {
+        for (let i = 0; i < list.length; i++) {
+          const m = list[i].sprite.material;
+          m.onBeforeCompile = (sh) => {
+            sh.uniforms.uTableGlowClip = _tableGlowClip;
+            sh.vertexShader = sh.vertexShader
+              .replace("#include <common>", "#include <common>\nvarying vec2 vTableGlowXZ;")
+              .replace(
+                "#include <project_vertex>",
+                "#include <project_vertex>\nvTableGlowXZ = (modelMatrix * vec4(transformed, 1.0)).xz;",
+              );
+            sh.fragmentShader = sh.fragmentShader
+              .replace("#include <common>", "#include <common>\nuniform vec4 uTableGlowClip;\nvarying vec2 vTableGlowXZ;")
+              .replace(
+                "void main() {",
+                "void main() {\n  if (any(lessThan(vTableGlowXZ, uTableGlowClip.xy)) || any(greaterThan(vTableGlowXZ, uTableGlowClip.zw))) discard;",
+              );
+          };
+          m.customProgramCacheKey = () => "tableGlowClip";
+          m.needsUpdate = true;
+        }
+      }
+      function updateTableGlowClip() {
+        if (!Number.isFinite(tablePlateHalfX) || !Number.isFinite(tablePlateHalfZ)) return;
+        _tableGlowClip.value.set(
+          tablePlateCenter.x - tablePlateHalfX,
+          tablePlateCenter.z - tablePlateHalfZ,
+          tablePlateCenter.x + tablePlateHalfX,
+          tablePlateCenter.z + tablePlateHalfZ,
+        );
+      }
+
       function setupTableLightReflections(carRoot) {
         tableLightGlows = [];
         carLighting.setupTableLightReflections(carRoot, tableLightGlows);
+        clipTableGlowsToTable(tableLightGlows);
         scheduleRebuildBloomDarkenLists();
       }
 
@@ -14408,6 +14450,7 @@ let _officeSceneAnimationFrame = 0;
           carLighting.hideGlows(tableLightGlows);
           return;
         }
+        updateTableGlowClip();
         carLighting.drawCarTableGlows(
           tableLightGlows,
           carState.angle + (carState.driftAngle || 0),
@@ -21130,16 +21173,20 @@ diffuseColor.a = 1.0;
             getCarCameraLookAtPoint(_carMatrixLookAt);
             // Camera 1 moved with the car, by as much as it moved: its angle kept (it stayed where it was, turned
             // to face the car anew, so its angle drifted as the car drove: after going round the laptop's screen and
-            // back it wasn't back where it was, ~4° off). Not while a jump effect or its way back places it.
+            // back it wasn't back where it was, ~4° off). Not while a jump effect or its way back places it, nor
+            // when the car is put somewhere at once (back on the table after a fall: the camera then moved by all
+            // that way too, on top of its gameplay pose, and looked from a new angle).
+            _carCam1LookStep.subVectors(_carMatrixLookAt, _carCam1PrevLook);
             if (
               _carCam1PrevLookSet &&
+              _carCam1LookStep.lengthSq() < CAR_CAM1_FOLLOW_MAX_STEP * CAR_CAM1_FOLLOW_MAX_STEP &&
               camera === carCamera &&
               officeIntro.state === "done" &&
               isCarCameraOrbitDefault() &&
               !isCarCameraJumpEffectActive() &&
               !_carCam1MatrixReturnActive
             ) {
-              carCamera.position.add(_carCam1PrevLook.sub(_carMatrixLookAt).negate());
+              carCamera.position.add(_carCam1LookStep);
             }
             _carCam1PrevLook.copy(_carMatrixLookAt);
             _carCam1PrevLookSet = true;
