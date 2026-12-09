@@ -5,7 +5,8 @@
  * createOfficeHandWarnSparks({ THREE, scene }) → { update(dt, level, flamePos, tableY, around?), dispose() }
  *   level: 0..1, how many of them (0: none born; the live ones still burn out).
  *   around (optional, the charger's): an object they flow round, like in a flame — { centre, halfW, halfL, top,
- *   fwdX, fwdZ (its facing on the table), wind (Vector3: they are carried by it, units / s), margin, curl }.
+ *   fwdX, fwdZ (its facing on the table), wind (Vector3: they are carried by it, units / s), margin, curl,
+ *   wheels?: [{ c: Vector3, r }] balls they flow round too, wheelCount }.
  */
 
 /** Tuning (world units of the office scene; the hand is ~1 across). */
@@ -215,6 +216,26 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
               vel[j] += (ox / dt) * 0.15;
               vel[j + 2] += (oz / dt) * 0.15;
               vel[j + 1] += (Math.hypot(ox, oz) / dt) * 0.15 * around.curl;
+            }
+          }
+        }
+      }
+      if (around && around.wheelCount) {
+        // … and out of its wheels (balls), thrown out and up.
+        for (let w = 0; w < around.wheelCount; w++) {
+          const W = around.wheels[w];
+          const dx = pos[j] - W.c.x, dy = pos[j + 1] - W.c.y, dz = pos[j + 2] - W.c.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d < W.r && d > 1e-4) {
+            const k = W.r / d;
+            pos[j] = W.c.x + dx * k;
+            pos[j + 1] = W.c.y + dy * k;
+            pos[j + 2] = W.c.z + dz * k;
+            if (dt > 0) {
+              const o = (W.r - d) / dt * 0.15;
+              vel[j] += (dx / d) * o;
+              vel[j + 1] += (dy / d) * o + o * around.curl;
+              vel[j + 2] += (dz / d) * o;
             }
           }
         }

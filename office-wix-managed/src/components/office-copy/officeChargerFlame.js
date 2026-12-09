@@ -27,9 +27,13 @@ export const OFFICE_CHARGER_FLAME = {
   innerGlow: 0.9,
   noiseScale: 2.6,
   noiseSpeed: 0.55,
+  // Its colours round it: the drawer ring's own (TRANSITION_STRIP_COLORS: blues, purple, peach, amber), each one
+  // patch, `rounds` times round (was once: mostly one orange side).
+  colors: null,
+  rounds: 2,
   patch: 1, // each colour's patch round it: this share of its slice of the circle (1: its slice)
   core: 0.35, // its puffs this share of the radius out at least (fewer on the axis, where they all overlap)
-  saturate: 1.8, // its colours' saturation × (over the white panel and table: as vivid as the ring's in the dark drawer)
+  saturate: 1.3, // its colours' saturation × (over the white panel and table: as vivid as the ring's in the dark drawer)
   white: 0, // the white added in its core (the ring's 0.15: here it washed it out)
   dense: 0.6, // its density ^ this (under 1: more opaque, the background shows through less)
 };
@@ -80,6 +84,7 @@ const SMOKE_FS = `
 export function createOfficeChargerFlame({ THREE, scene, settings = OFFICE_CHARGER_FLAME }) {
   const S = settings;
   const n = S.count;
+  const COLORS = S.colors || TRANSITION_STRIP_COLORS;
   const rand = (a, b) => a + Math.random() * (b - a);
   const quad = new THREE.PlaneGeometry(1, 1);
   const geo = new THREE.InstancedBufferGeometry().copy(quad);
@@ -100,12 +105,14 @@ export function createOfficeChargerFlame({ THREE, scene, settings = OFFICE_CHARG
     speed[i] = rand(S.speed[0], S.speed[1]);
     height[i] = rand(S.height[0], S.height[1]);
     // Its colours in patches round it (each its own side, as in the ring: not blended into one in the middle).
-    const ci = i % TRANSITION_STRIP_COLORS.length;
-    angle[i] = ((ci + (Math.random() - 0.5) * S.patch) / TRANSITION_STRIP_COLORS.length) * Math.PI * 2;
+    const slices = COLORS.length * S.rounds;
+    const si = i % slices;
+    const ci = si % COLORS.length;
+    angle[i] = ((si + (Math.random() - 0.5) * S.patch) / slices) * Math.PI * 2;
     radShare[i] = S.core + (1 - S.core) * Math.sqrt(Math.random());
     size[i] = rand(S.size[0], S.size[1]);
     aSeed[i] = Math.random();
-    col.set(TRANSITION_STRIP_COLORS[ci]);
+    col.set(COLORS[ci]);
     aColor[i * 3] = col.r;
     aColor[i * 3 + 1] = col.g;
     aColor[i * 3 + 2] = col.b;

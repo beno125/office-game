@@ -12601,7 +12601,9 @@ let _officeSceneAnimationFrame = 0;
          * up over its roof (`curl` × how far they were pushed), and the car's motion blows the flame back (`wake`
          * × its velocity, more the higher a puff is; smoothed over `wakeSmooth` s), the sparks too (`sparkWake`).
          */
-        around: { margin: 1.15, curl: 0.7, roofBand: 0.35, wake: 0.22, wakeMax: 1.6, wakeSmooth: 0.18, sparkWake: 1.4 },
+        // `wheel`: each wheel a ball it flows round too, its radius × this (the car's box is an ellipse round it: its
+        // corners, where the wheels are, were left out).
+        around: { wheel: 1.15, margin: 1.15, curl: 0.7, roofBand: 0.35, wake: 0.22, wakeMax: 1.6, wakeSmooth: 0.18, sparkWake: 1.4 },
         opacity: 1.6,
         light: 40,
         dim: 0.35, // the scene darkens by this share while it shows (its exposure; the effect itself kept as bright): darker, intriguing
@@ -12733,7 +12735,14 @@ let _officeSceneAnimationFrame = 0;
       const _chargerCarVel = new THREE.Vector3(); // smoothed, world units / s
       const _chargerCarLocal = new THREE.Vector3();
       const _chargerCarQ = new THREE.Quaternion();
-      const _chargerAround = { centre: new THREE.Vector3(), halfW: 0, halfL: 0, top: 0, fwdX: 0, fwdZ: 1, wind: new THREE.Vector3(), margin: 1, curl: 0 };
+      const _chargerAround = {
+        centre: new THREE.Vector3(), halfW: 0, halfL: 0, top: 0, fwdX: 0, fwdZ: 1, wind: new THREE.Vector3(), margin: 1, curl: 0,
+        wheels: [0, 1, 2, 3].map(() => ({ c: new THREE.Vector3(), r: 0 })), // world centre, radius
+        wheelCount: 0,
+      };
+      const _chargerWheelBox = new THREE.Box3();
+      const _chargerWheelSize = new THREE.Vector3();
+      let _chargerWheelR = 0; // its wheels' radius (world; measured once)
       /** The car's place, size, facing and (smoothed) velocity, for the charger's effect to flow round it. */
       function updateChargerCarObstacle(dt) {
         const A = _chargerAround;
@@ -12762,12 +12771,30 @@ let _officeSceneAnimationFrame = 0;
         A.wind.y = 0;
         A.margin = CHARGER_FX.around.margin;
         A.curl = CHARGER_FX.around.curl;
+        // Its wheels.
+        const ws = [wheelFL, wheelFR, wheelRL, wheelRR];
+        A.wheelCount = 0;
+        for (let i = 0; i < 4; i++) {
+          const w = ws[i];
+          if (!w) continue;
+          if (!_chargerWheelR) {
+            _chargerWheelBox.setFromObject(w).getSize(_chargerWheelSize);
+            _chargerWheelR = Math.max(_chargerWheelSize.x, _chargerWheelSize.y, _chargerWheelSize.z) * 0.5;
+          }
+          const W = A.wheels[A.wheelCount++];
+          w.getWorldPosition(W.c);
+          W.r = _chargerWheelR * CHARGER_FX.around.wheel;
+        }
         return A;
       }
       const _chargerFxWorldVel = new THREE.Vector3();
 
       // The car in the effect's own space (scaled by CHARGER_FX.scale round _chargerFxWorldPos), for chargerDeform.
-      const _cd = { on: false, carIn: false, cx: 0, cz: 0, ca: 1, cb: 1, ctop: 0, fx: 0, fz: 1, wx: 0, wz: 0 };
+      const _cd = {
+        on: false, carIn: false, cx: 0, cz: 0, ca: 1, cb: 1, ctop: 0, fx: 0, fz: 1, wx: 0, wz: 0,
+        wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, r: 0 })), // in the effect's space
+        wheelCount: 0,
+      };
       const _chargerDeformOut = new THREE.Vector3();
       function setChargerDeform(around) {
         const AR = CHARGER_FX.around;
@@ -12794,6 +12821,15 @@ let _officeSceneAnimationFrame = 0;
         }
         _cd.wx = wx;
         _cd.wz = wz;
+        _cd.wheelCount = around.wheelCount;
+        for (let i = 0; i < around.wheelCount; i++) {
+          const W = around.wheels[i];
+          const o = _cd.wheels[i];
+          o.x = (W.c.x - _chargerFxWorldPos.x) * inv;
+          o.y = (W.c.y - _chargerFxWorldPos.y) * inv;
+          o.z = (W.c.z - _chargerFxWorldPos.z) * inv;
+          o.r = W.r * inv;
+        }
       }
       /** A point of the effect (its own space) moved by the car: blown back by its motion, out round it, curling over it. */
       function chargerDeform(px, py, pz, out) {
@@ -12824,6 +12860,23 @@ let _officeSceneAnimationFrame = 0;
               px = cx + ndx;
               pz = cz + ndz;
               py += pushed * AR.curl * below; // curling up over it
+            }
+          }
+          // Its wheels: out of each (a ball), curling up over it.
+          for (let i = 0; i < _cd.wheelCount; i++) {
+            const w = _cd.wheels[i];
+            const dx = px - w.x, dy = py - w.y, dz = pz - w.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < w.r) {
+              if (d < 1e-4) {
+                py = w.y + w.r;
+                continue;
+              }
+              const k = w.r / d;
+              const push = w.r - d;
+              px = w.x + dx * k;
+              py = w.y + dy * k + push * AR.curl;
+              pz = w.z + dz * k;
             }
           }
         }
