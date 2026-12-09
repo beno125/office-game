@@ -14444,6 +14444,17 @@ let _officeSceneAnimationFrame = 0;
       let _introParticleCarDone = !OFFICE_INTRO_PARTICLE_CAR.enabled;
       let _introParticleScreen = false; // the Mac's screen shows the particle car (not its live feed)
       /** Per frame: hides the car until the particles have built it, and drives them; all off once the intro ends. */
+      /**
+       * The Mac's screen through the intro: off (black, as behind the dots coming in) until the last shot, and its
+       * live feed of the car's front on toward that shot's end (`onBefore` s before it ends); on once done or skipped.
+       */
+      const OFFICE_INTRO_MAC_FEED = { onBefore: 1.4 };
+      const _introMacOffClear = new THREE.Color();
+      function introMacFeedOff() {
+        if (officeIntro.state !== "playing") return false; // (behind the loader: drawn, so its shaders compile)
+        const last = OFFICE_INTRO_SHOTS[OFFICE_INTRO_SHOTS.length - 1];
+        return officeIntro.t < officeIntro.shotStart(last.name) + last.sec - OFFICE_INTRO_MAC_FEED.onBefore;
+      }
       function updateIntroParticleCar() {
         _introParticleScreen = false;
         if (_introParticleCarDone || !car) return;
@@ -14478,6 +14489,17 @@ let _officeSceneAnimationFrame = 0;
         if (!macScreenMesh || !macFrontCamera || !macScreenRenderTarget) return;
         if (_introParticleScreen && _introParticleCar) {
           _introParticleCar.renderScreen(renderer, macScreenRenderTarget);
+          return;
+        }
+        if (introMacFeedOff()) {
+          const prevTarget = renderer.getRenderTarget();
+          const prevAlpha = renderer.getClearAlpha();
+          renderer.getClearColor(_introMacOffClear);
+          renderer.setRenderTarget(macScreenRenderTarget);
+          renderer.setClearColor(0x000000, 1);
+          renderer.clear();
+          renderer.setClearColor(_introMacOffClear, prevAlpha);
+          renderer.setRenderTarget(prevTarget);
           return;
         }
         if (perfMacFeedEvery > 1) {

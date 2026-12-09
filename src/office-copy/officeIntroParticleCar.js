@@ -20,7 +20,7 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const OFFICE_INTRO_PARTICLE_CAR = {
   enabled: true, // false: revert to the intro without it
-  sec: 14.5, // its shot (after the opening; was 14: the build slower)
+  sec: 13.4, // its shot (after the opening; was 14.5: no still hold at its end)
   // Its camera (officeSceneModule.js): the screen and the car's place in frame (from `yaw`, `rise` up, `fov`; pushing
   // in from `dist` to `distEnd` × the fit) until `carFrom` s, then over `blendSec` onto the car (from `carYaw`,
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
@@ -72,12 +72,12 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // s: at once, unseen, as they match it; no fade), and they go, each at its own time (`dotsOut` s, over `dotFade`).
   // `flyEase`: their flight eases in and out (the higher, the softer its start and end; was eased out only).
   // `settle`: the share of its flight over which a landing dot spreads into its splat (slower: more of it).
-  build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.4, 13.4], dotFade: 0.4, shrink: 0.3, // (were 7.4-10.6, 10.9, 11.0-11.9)
+  build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.35, 13.0], dotFade: 0.3, shrink: 0.85, // (dotsOut was 12.4-13.4, dotFade 0.4, shrink 0.3) // (were 7.4-10.6, 10.9, 11.0-11.9)
     flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25, // (cover was 1.35, settle 0.12)
     // Before the car switches in, the landed dots close every gap (their splats grow to `closeCover` × their
     // spacing over `close` s; was a speckled shell, then the solid car at once: a jump) and the car's shadow comes
     // in under them (`shadowIn` s: a fine dither in the shadow map; was all at once with the car).
-    close: [11.5, 12.3], closeCover: 2.4, shadowIn: [11.3, 12.3] },
+    close: [11.5, 12.3], closeCover: 2.0, shadowIn: [11.3, 12.3] }, // (closeCover was 2.4: fewer pixels drawn, smoother)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -697,19 +697,20 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   };
   const shadowDepth = ditherShadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
   const shadowDist = ditherShadow(new THREE.MeshDistanceMaterial());
+  // (On the car from the start, so their shaders compile with it behind the loader: put on as the shadow came
+  // in, they compiled as the car first showed, a 100 ms hitch.)
+  for (const [o, c] of shadowWas) {
+    if (!c) continue;
+    o.userData.buildDepthWas = [o.customDepthMaterial, o.customDistanceMaterial];
+    o.customDepthMaterial = shadowDepth;
+    o.customDistanceMaterial = shadowDist;
+  }
   let shadowOn = false, shadowDirty = false;
   function setShadowFade(f) {
     if (built || f <= 0) return;
     if (!shadowOn) {
       shadowOn = true;
-      for (const [o, c] of shadowWas) {
-        o.castShadow = c;
-        if (c) {
-          o.userData.buildDepthWas = [o.customDepthMaterial, o.customDistanceMaterial];
-          o.customDepthMaterial = shadowDepth;
-          o.customDistanceMaterial = shadowDist;
-        }
-      }
+      for (const [o, c] of shadowWas) o.castShadow = c;
     }
     if (f !== shadowFade.value) shadowDirty = true;
     shadowFade.value = f;
