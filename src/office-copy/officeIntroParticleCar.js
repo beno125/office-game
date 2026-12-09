@@ -25,8 +25,11 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
   view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 6.9, blendSec: 3.2, // (was 3.6, 2.4)
     carYaw: 0.75, carRise: 0.32, carFov: 40, carDist: 1.35, carDistEnd: 1.15 },
-  count: 16000, // dots (was 8000: a finer, sharper shell of them over the car as it builds)
-  small: { share: 0.65, scale: 0.5 }, // that share of them `scale` × the size (the added ones small)
+  count: 30000, // dots (was 16000: a layer of tiny ones added over the drying)
+  small: { share: 0.35, scale: 0.5 }, // that share of them `scale` × the size (was 0.65 of 16000)
+  // Tiny ones (that share, `scale` × the size): they stay on the car `hold` (share of the build) longer, till its
+  // spot under them is solid (over its drying), then fade.
+  tiny: { share: 0.47, scale: 0.26, hold: 0.24 },
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
   colors: ["#ff5a1a", "#ff2448", "#d0189e", "#6a1cff", "#1f4dff", "#36c8ff"],
   // Each dot in the colour of the car's part it lands on, as the car looks in dark mode ("carDark": lit by the dark
@@ -279,7 +282,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     }
     spark[i] = Math.random() < S.sparkle ? 1 : 0;
     seed[i] = Math.random();
-    dotScale[i] = Math.random() < S.small.share ? S.small.scale : 1;
+    {
+      const r = Math.random();
+      dotScale[i] = r < S.tiny.share ? S.tiny.scale : r < S.tiny.share + S.small.share ? S.small.scale : 1;
+    }
     order[i] = patchAt(px, py, pz, R.patch) * (1 - R.mix) + Math.random() * R.mix;
     leave[i] = rand(S.burst[0], S.burst[1]);
     // It lands as its patch comes (a little before, at random), so it's there as the car shows under it.
@@ -467,13 +473,14 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uDotFade: { value: R.dotFade },
       uDotHold: { value: R.dotHold },
       uShrink: { value: R.shrink },
+      uTinyHold: { value: S.tiny.hold },
       uMaxPx: { value: S.maxPx },
     },
     vertexShader: `
       attribute vec3 aStart; attribute vec3 aNormal; attribute vec3 aGrad; attribute float aSpark;
       attribute float aLeave; attribute float aDur; attribute float aSeed; attribute float aOrder; attribute float aScale;
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
-      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uShrink; uniform float uMaxPx;
+      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uShrink; uniform float uTinyHold; uniform float uMaxPx;
       varying vec3 vC; varying float vA;
       ${COMMON_FN}
       void main() {
@@ -494,7 +501,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         float rim = mix(0.75, 1.0 - abs(dot(nv, normalize(-mv.xyz))), k * k); // flying: bright; landed: the rim glows
         vC = dotColour(aGrad, uDeep, rim, aSpark);
         // From when it leaves the screen; landed, it fades as the car shows under it.
-        float gone = smoothstep(uDotHold, uDotHold + uDotFade, uBuild - aOrder); // fading into the car
+        float hold = uDotHold + (aScale < 0.4 ? uTinyHold : 0.0); // (the tiny ones: till the car's solid under them)
+        float gone = smoothstep(hold, hold + uDotFade, uBuild - aOrder); // fading into the car
         vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone);
         float px = uSize * aScale * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
         gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * (0.8 + 0.5 * rim) * (1.0 - uShrink * gone), 1.0, uMaxPx);
@@ -681,7 +689,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     B.uBuildQ.value = q;
     B.uBuildFrame.value++;
     rMat.uniforms.uBuild.value = q;
-    rPoints.visible = tau >= S.burst[0] && q < 1 + R.dotHold + R.dotFade + 0.05;
+    rPoints.visible = tau >= S.burst[0] && q < 1 + R.dotHold + S.tiny.hold + R.dotFade + 0.05;
     if (buildDone(tau)) endBuild();
     // The light: on the screen as they come in (until they leave it), then with the swarm until the car shows.
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
