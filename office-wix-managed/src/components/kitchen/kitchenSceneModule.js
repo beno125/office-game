@@ -14190,7 +14190,7 @@ let _worldSwitched = false;
                 polygonOffsetUnits: -2,
               });
               node.renderOrder = 3;
-              headlightBloom.addMesh(node); // their glow in the intro (HEADLIGHT_BLOOM)
+              queueMicrotask(() => headlightBloom.addMesh(node, 1, { occluders: carScene, facing: { root: carScene, from: HEADLIGHT_BLOOM.faceFrom, full: HEADLIGHT_BLOOM.faceFull } })); // their glow in the intro (HEADLIGHT_BLOOM; hidden by the body, fading side on: once the car's materials are set)
             }
             if (node.name === "rearLights") {
               node.material = new THREE.MeshStandardMaterial({

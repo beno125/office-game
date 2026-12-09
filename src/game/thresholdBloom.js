@@ -36,7 +36,17 @@ export const BLOOM_GROUP_ALPHA_BASE = 8;
  * was 0.5: blotchy). The lamps are also drawn into a multisampled coverage image (addMesh + getCamera), so the glow is
  * smooth and still as the car and camera move (was from their own few pixels: a flickering blotch).
  */
-export const HEADLIGHT_BLOOM = { strength: 0.6, introStrength: 2, radius: 0.3, threshold: 1, knee: 2, resolutionScale: 1 };
+export const HEADLIGHT_BLOOM = {
+  strength: 0.45, // was 0.6
+  introStrength: 1.2, // was 2: a white square over the lamp up close
+  radius: 0.6, // was 0.3: a soft round fall-off, not a box round the lamp
+  threshold: 1,
+  knee: 2,
+  resolutionScale: 1,
+  /** It fades as the lamp turns away: from `faceFrom` (its forward · toward the camera; 0 side on) to full at `faceFull`. */
+  faceFrom: 0.05,
+  faceFull: 0.6,
+};
 export const BLOOM_EMISSIVE = {
   /** The car's light bar (lightBar1 and its copies), in its own red. */
   lightBar: 18,
@@ -130,13 +140,16 @@ export function addBloomGroup({ THREE, composer, afterPass, settings, getCamera 
   // The coverage image (multisampled, resolved to a linear-filtered texture) and the meshes drawn into it.
   const coverageTarget = new THREE.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), {
     samples: settings.coverageSamples ?? 4,
-    depthBuffer: false,
+    depthBuffer: true, // occluders (addMesh's `occluders`) hide what is behind them
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
   });
   const coverageScene = new THREE.Scene();
   const coverageMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false });
+  // Depth only: an occluder's proxy (hides the emitters behind it, draws nothing).
+  const occluderMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   const sources = []; // { mesh, proxy }
+  const occluders = []; // { mesh, proxy }
   const BASE = BLOOM_GROUP_ALPHA_BASE.toFixed(1);
   pass.highPassUniforms.smoothWidth.value = settings.knee ?? 0.5;
   pass.materialHighPassFilter.fragmentShader = `
@@ -213,6 +226,11 @@ export function addBloomGroup({ THREE, composer, afterPass, settings, getCamera 
         s.proxy.matrix.copy(s.mesh.matrixWorld);
         s.proxy.matrixWorldNeedsUpdate = true;
       }
+      for (const s of occluders) {
+        s.proxy.visible = shownInScene(s.mesh);
+        s.proxy.matrix.copy(s.mesh.matrixWorld);
+        s.proxy.matrixWorldNeedsUpdate = true;
+      }
       const prevTarget = renderer.getRenderTarget();
       const prevAutoClear = renderer.autoClear;
       renderer.getClearColor(_clear);
@@ -220,7 +238,7 @@ export function addBloomGroup({ THREE, composer, afterPass, settings, getCamera 
       renderer.autoClear = false;
       renderer.setRenderTarget(coverageTarget);
       renderer.setClearColor(0x000000, 0);
-      renderer.clear(true, false, false);
+      renderer.clear(true, true, false);
       renderer.render(coverageScene, cam);
       renderer.setRenderTarget(prevTarget);
       renderer.setClearColor(_clear, prevAlpha);
@@ -244,21 +262,42 @@ export function addBloomGroup({ THREE, composer, afterPass, settings, getCamera 
         { uBloomGroupWeight: u },
       );
     },
-    /** A thin emitter: its material is marked, and the mesh is drawn into the coverage image (stable glow). */
-    addMesh(mesh, weight = 1) {
+    /**
+     * A thin emitter: its material is marked, and the mesh is drawn into the coverage image (stable glow).
+     * `opts.occluders`: a root (the car) whose other opaque meshes hide the emitter in that image (no glow from a lamp
+     * behind the body). `opts.facing` { root, from, full }: a lamp that shines one way (root's +z / -z, the side it is
+     * on): its glow from `from` (its forward · toward the camera; 0: side on) to full at `full` (none from behind).
+     */
+    addMesh(mesh, weight = 1, opts = {}) {
       if (!mesh || sources.some((s) => s.mesh === mesh)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) group.mark(m, weight);
-      const proxy = new THREE.Mesh(mesh.geometry, coverageMat);
+      const mat = opts.facing ? facingCoverageMaterial(THREE, mesh, opts.facing) : coverageMat;
+      const proxy = new THREE.Mesh(mesh.geometry, mat);
       proxy.matrixAutoUpdate = false;
       proxy.frustumCulled = mesh.frustumCulled;
       coverageScene.add(proxy);
       sources.push({ mesh, proxy });
+      if (opts.occluders) {
+        opts.occluders.traverse((o) => {
+          if (!o.isMesh || o === mesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.skipBounds) return;
+          if (occluders.some((s) => s.mesh === o) || sources.some((s) => s.mesh === o)) return;
+          const m = Array.isArray(o.material) ? o.material[0] : o.material;
+          if (!m || m.transparent || m.colorWrite === false) return; // glass and the like: seen through
+          const p = new THREE.Mesh(o.geometry, occluderMat);
+          p.matrixAutoUpdate = false;
+          p.frustumCulled = o.frustumCulled;
+          coverageScene.add(p);
+          occluders.push({ mesh: o, proxy: p });
+        });
+      }
     },
     /** Forget the meshes (the level is being torn down). */
     clearMeshes() {
       for (const s of sources) coverageScene.remove(s.proxy);
       sources.length = 0;
+      for (const s of occluders) coverageScene.remove(s.proxy);
+      occluders.length = 0;
     },
     setThreshold(threshold, knee) {
       pass.threshold = threshold;
@@ -267,6 +306,58 @@ export function addBloomGroup({ THREE, composer, afterPass, settings, getCamera 
     },
   };
   return group;
+}
+
+/** Shown: it and all its parents visible, and in a scene. */
+function shownInScene(o) {
+  for (let n = o; n; n = n.parent) {
+    if (!n.visible) return false;
+    if (!n.parent) return n.isScene === true;
+  }
+  return false;
+}
+
+/**
+ * The coverage of a lamp that shines one way: white × smoothstep(from, full, its forward · toward the camera), its
+ * forward being `root`'s +z or -z (the side of the root the lamp is on), in the lamp's own space. Drawn a little in
+ * front of its depth (like the lamp itself), so the body it sits on doesn't hide it.
+ */
+function facingCoverageMaterial(THREE, lamp, { root, from = -0.1, full = 0.6 }) {
+  const fwd = new THREE.Vector3(0, 0, 1);
+  if (root) {
+    if (!lamp.geometry.boundingBox) lamp.geometry.computeBoundingBox();
+    root.updateWorldMatrix(true, false);
+    lamp.updateWorldMatrix(true, false);
+    const inRoot = lamp.geometry.boundingBox
+      .getCenter(new THREE.Vector3())
+      .applyMatrix4(lamp.matrixWorld)
+      .applyMatrix4(root.matrixWorld.clone().invert());
+    const fwdWorld = new THREE.Vector3(0, 0, Math.sign(inRoot.z) || 1).transformDirection(root.matrixWorld);
+    const q = new THREE.Quaternion();
+    lamp.getWorldQuaternion(q);
+    fwd.copy(fwdWorld).applyQuaternion(q.invert()).normalize();
+  }
+  return new THREE.ShaderMaterial({
+    uniforms: { uFwd: { value: fwd }, uFace: { value: new THREE.Vector2(from, full) } },
+    vertexShader: `
+      uniform vec3 uFwd;
+      varying float vFace;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 centre = (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vFace = dot(normalize((modelViewMatrix * vec4(uFwd, 0.0)).xyz), normalize(-centre));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec2 uFace;
+      varying float vFace;
+      void main() { gl_FragColor = vec4(vec3(smoothstep(uFace.x, uFace.y, vFace)), 1.0); }`,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    toneMapped: false,
+  });
 }
 
 const _bloomPatched = new WeakSet();

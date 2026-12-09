@@ -3139,7 +3139,7 @@ function buildArenaCar(carScene, opts = {}) {
             polygonOffsetUnits: -2,
               });
           node.renderOrder = 3;
-          _mrHeadlightFx.addMesh(node); // their glow in the intro
+          queueMicrotask(() => _mrHeadlightFx.addMesh(node, 1, { occluders: carScene, facing: { root: carScene, from: HEADLIGHT_BLOOM.faceFrom, full: HEADLIGHT_BLOOM.faceFull } })); // their glow in the intro (hidden by the body, fading side on: once the car's materials are set)
         }
         if (node.name === "rearLights") {
           node.material = new THREE.MeshStandardMaterial({
@@ -3378,7 +3378,7 @@ const _mrHeadlightFx = (() => {
   let h = 0;
   let pr = 0;
   return {
-    addMesh: (mesh) => group.addMesh(mesh),
+    addMesh: (mesh, weight, opts) => group.addMesh(mesh, weight, opts),
     render(dt) {
       renderer.getSize(size);
       const r = renderer.getPixelRatio();

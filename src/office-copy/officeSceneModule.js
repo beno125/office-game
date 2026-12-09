@@ -17462,7 +17462,7 @@ diffuseColor.a = 1.0;
                         emissiveIntensity: 6.5,
                         roughness: 0.3,
                       });
-                      headlightBloom.addMesh(node); // their own glow (HEADLIGHT_BLOOM)
+                      queueMicrotask(() => headlightBloom.addMesh(node, 1, { occluders: carScene, facing: { root: carScene, from: HEADLIGHT_BLOOM.faceFrom, full: HEADLIGHT_BLOOM.faceFull } })); // their own glow (HEADLIGHT_BLOOM; hidden by the body, fading side on: once the car's materials are set)
                       node.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
                     }
                     if (node.name === "rearLights") {
