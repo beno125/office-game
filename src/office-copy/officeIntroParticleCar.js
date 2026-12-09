@@ -25,7 +25,7 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
   view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 6.9, blendSec: 3.2, // (was 3.6, 2.4)
     carYaw: 0.75, carRise: 0.32, carFov: 40, carDist: 1.35, carDistEnd: 1.15 },
-  count: 6000, // dots (was 9000)
+  count: 8000, // dots (was 6000: a denser shell of them over the car before it's solid)
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
   colors: ["#ff5a1a", "#ff2448", "#d0189e", "#6a1cff", "#1f4dff", "#36c8ff"],
   deep: "#14102e", // a landed dot facing the viewer: dim, the rims glow
@@ -37,9 +37,11 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `off` beyond the edge; `flash` × brighter and `grow` × bigger as it flies in, `trail` ghosts `trailGap` s apart.
   enter: { from: 0.2, jitter: 1.8, sec: 0.5, perDist: 0.8, // (was 0.1, 0.9, 0.3, 0.45)
      off: [0.02, 0.2], flash: 2.2, grow: 1.8, trail: 3, trailGap: 0.03 },
-  // Then toward the middle (`from` … `to` s): each dot to `scale` of its way out (at random between these: a loose
-  // cloud, denser at the middle; not a small round one), the cloud `wide` × wider than high, turning `swirl` rad.
-  gather: { from: 3.6, to: 5.6, scale: [0.3, 0.75], wide: 1.15, swirl: 0.5 },
+  // Then toward the middle (`from` … `to` s), into a soft, uneven cloud (was each scaled toward it: a square): each
+  // dot to its own place round the middle, the way it was from it, `sigma` (screen heights) out at random (denser
+  // in the middle, thinning out), its edge uneven (`lobes`), `wide` × wider than high; the cloud slowly turning
+  // (`swirl` rad a second) and each dot wandering (`wander` screen heights).
+  gather: { from: 3.6, to: 5.6, sigma: 0.15, lobes: 0.28, wide: 1.35, swirl: 0.22, wander: 0.018 },
   // Gathered, it charges up before the burst: `glow` × brighter and `pulse` × throbbing over the last `sec` s.
   charge: { sec: 0.9, glow: 1.9, pulse: 0.25 },
   // Times (s into the shot; were 1.5-2.6 gathering, 2.7-3.1 burst, 4.0-6.6 landing)
@@ -47,11 +49,13 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   land: [7.6, 11.8], // … and land between these, each at its own time (at random over the car)
   arc: 1.5, // (was 1.1) world units: up over the straight way (× its length / 6)
   scatter: 0.7, // world units: each flight's own swerve
-  // The real car where they've landed: `lag` s after them, `soft` its grainy edge (share of the build), `edge` its
-  // glowing band, `glow` its HDR brightness (orange low down, blue up top); `patch` the size of its patches (× the
-  // car); each dot fades out over `dotFade` (share of the build) as the car shows under it.
-  reveal: { lag: 0.85, // (was 0.6)
-     soft: 0.16, edge: 0.12, glow: 2.6, low: "#ff6a2a", high: "#3a7cff", patch: 1, dotFade: 0.22 },
+  // The real car solidifying out of them, in fine, round specks that grow and join (was patches uncovered behind a
+  // soft edge): each spot (specks `grain` across the car's length, smooth noise) shows at its own time, `mix` random (else by `patch`, smooth regions over the
+  // car: its dots land there first), `lag` s after its dots have landed; a new grain glows in the dots' colours
+  // (orange low down, blue up top; `glow` HDR) and settles into the car's own over `edge` (share of the build).
+  // A dot lands `lead` (at most, at random) before its time, and fades `dotHold` after it, over `dotFade`.
+  reveal: { lag: 1.3, mix: 0.6, grain: 110, patch: 1, lead: 0.12, edge: 0.14, glow: 2.2, low: "#ff6a2a", high: "#3a7cff",
+    dotHold: 0.06, dotFade: 0.3 }, // (was lag 0.85, soft 0.16, edge 0.12, glow 2.6, dotFade 0.22; no grains)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -97,6 +101,15 @@ function patchAt(x, y, z, k) {
   return t * t * (3 - 2 * t);
 }
 const PATCH_GLSL = `
+  float buildHash(vec3 c) { return fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+  float buildNoise(vec3 p) { // smooth value noise
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(buildHash(i), buildHash(i + vec3(1, 0, 0)), f.x), mix(buildHash(i + vec3(0, 1, 0)), buildHash(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(buildHash(i + vec3(0, 0, 1)), buildHash(i + vec3(1, 0, 1)), f.x), mix(buildHash(i + vec3(0, 1, 1)), buildHash(i + vec3(1, 1, 1)), f.x), f.y),
+      f.z);
+  }
   float patchAt(vec3 p, float k) {
     float a = sin((7.1 * p.x + 3.3 * p.y) / k + 1.7) * sin((5.3 * p.z - 4.1 * p.y) / k + 0.6);
     float b = sin((11.7 * p.z + 6.9 * p.x) / k + 2.4) * sin((9.3 * p.y - 7.7 * p.x) / k + 4.0);
@@ -107,19 +120,19 @@ const PATCH_GLSL = `
 
 /**
  * A dot's place on the screen (0..1 each way) at time t: drifting, wrapping round its edges, then drawn toward the
- * middle (g: how far, 0..1; sc its own scale there; G the gather settings). The same in the shader.
+ * middle (g: how far, 0..1) to its place in the cloud (gx, gy: from the middle, in screen heights; turning there;
+ * aspect: the screen's width / height; G the gather settings). The same in the shader.
  */
-function screenUv(bu, bv, vu, vv, ph, t, sway, g = 0, sc = 1, G = null) {
+function screenUv(bu, bv, vu, vv, ph, t, sway, g = 0, gx = 0, gy = 0, aspect = 1, G = null) {
   const fr = (x) => x - Math.floor(x);
   let u = fr(bu + vu * t + sway * Math.sin(t * 1.3 + ph));
   let v = fr(bv + vv * t + sway * Math.cos(t * 1.1 + ph * 1.7));
   if (g > 0 && G) {
-    const k = 1 + (sc - 1) * g;
-    let x = (u - 0.5) * k, y = (v - 0.5) * k;
-    const a = G.swirl * g, c = Math.cos(a), s = Math.sin(a);
-    [x, y] = [x * c - y * s / G.wide, (x * s * G.wide + y * c) / 1];
-    u = 0.5 + x;
-    v = 0.5 + y;
+    const a = G.swirl * Math.max(0, t - G.from), c = Math.cos(a), s = Math.sin(a);
+    const wx = G.wander * Math.sin(t * 1.7 + ph * 3.1), wy = G.wander * Math.cos(t * 1.3 + ph * 2.3);
+    const ox = gx * c - gy * s + wx, oy = gx * s + gy * c + wy;
+    u += (0.5 + ox / aspect - u) * g;
+    v += (0.5 + oy - v) * g;
   }
   return [u, v];
 }
@@ -189,7 +202,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const scrA = new Float32Array(n * 4); // on the screen: base u, v, drift u, v
   const scrPh = new Float32Array(n);
   const enterA = new Float32Array(n * 4); // into the screen: when, how long, from where (u, v; outside it)
-  const gScale = new Float32Array(n); // its scale gathered toward the middle
+  const gTarget = new Float32Array(n * 2); // its place in the gathered cloud (from the middle, screen heights)
   const R = S.reveal;
   const landSpan = S.land[1] - S.land[0];
   // The build at time tau: 0 … 1 (+ its soft edge) over the car, `lag` behind the dots landing.
@@ -211,10 +224,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     lerpStops(stopsRaw, h, cS).toArray(gradS, i * 3);
     spark[i] = Math.random() < S.sparkle ? 1 : 0;
     seed[i] = Math.random();
-    order[i] = patchAt(px, py, pz, R.patch);
+    order[i] = patchAt(px, py, pz, R.patch) * (1 - R.mix) + Math.random() * R.mix;
     leave[i] = rand(S.burst[0], S.burst[1]);
     // It lands as its patch comes (a little before, at random), so it's there as the car shows under it.
-    const landT = S.land[0] + Math.min(1, Math.max(0, order[i] - Math.random() * R.soft)) * landSpan;
+    const landT = S.land[0] + Math.min(1, Math.max(0, order[i] - Math.random() * R.lead)) * landSpan;
     dur[i] = Math.max(0.5, landT - leave[i]);
     const a = Math.random() * Math.PI * 2;
     const sp = S.screen.drift * (0.4 + Math.random());
@@ -236,7 +249,16 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     enterA[i * 4 + 1] = E.sec + Math.hypot(tu - fu, tv - fv) * E.perDist * (0.8 + 0.4 * Math.random());
     enterA[i * 4 + 2] = fu;
     enterA[i * 4 + 3] = fv;
-    gScale[i] = rand(S.gather.scale[0], S.gather.scale[1]);
+    {
+      // Its place in the cloud: the way it was from the middle (once in), a random way out (thinning: Gaussian),
+      // an uneven edge.
+      const G = S.gather;
+      const a = Math.atan2(tv - 0.5, (tu - 0.5) * 1.6) + (Math.random() - 0.5) * 0.6;
+      const r = G.sigma * Math.sqrt(-2 * Math.log(1 - Math.random() * 0.995));
+      const lobe = 1 + G.lobes * (0.6 * Math.sin(3 * a + 1.3) + 0.4 * Math.sin(5 * a + 4.1));
+      gTarget[i * 2] = Math.cos(a) * r * lobe * G.wide;
+      gTarget[i * 2 + 1] = Math.sin(a) * r * lobe;
+    }
   }
 
   // ---- The screen: the dots scattered over it, drifting, on black ----
@@ -252,7 +274,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   sGeo.setAttribute("aLeave", new THREE.BufferAttribute(leave, 1));
   sGeo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
   sGeo.setAttribute("aEnter", new THREE.BufferAttribute(enterA, 4));
-  sGeo.setAttribute("aGScale", new THREE.BufferAttribute(gScale, 1));
+  sGeo.setAttribute("aGTarget", new THREE.BufferAttribute(gTarget, 2));
   const sMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -264,14 +286,16 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uGhost: { value: 0 }, // 0: the dot itself; > 0: a trail ghost (that share faded, only while flying in)
       uGather: { value: 0 },
       uCharge: { value: 0 },
-      uGWide: { value: S.gather.wide },
+      uGFrom: { value: S.gather.from },
       uGSwirl: { value: S.gather.swirl },
+      uGWander: { value: S.gather.wander },
+      uAspect: { value: 1 }, // (set below, from the screen's size)
     },
     vertexShader: `
       attribute vec4 aScr; attribute float aPh; attribute vec3 aGrad; attribute float aSpark; attribute float aLeave; attribute float aSeed;
-      attribute vec4 aEnter; attribute float aGScale;
+      attribute vec4 aEnter; attribute vec2 aGTarget;
       uniform float uTime; uniform float uDotPx; uniform float uSway; uniform float uFlash; uniform float uGrow; uniform float uGhost;
-      uniform float uGather; uniform float uGWide; uniform float uGSwirl;
+      uniform float uGather; uniform float uGFrom; uniform float uGSwirl; uniform float uGWander; uniform float uAspect;
       varying vec3 vC; varying float vA;
       void main() {
         vec2 uv = fract(aScr.xy + aScr.zw * uTime + uSway * vec2(sin(uTime * 1.3 + aPh), cos(uTime * 1.1 + aPh * 1.7)));
@@ -281,9 +305,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         uv = mix(aEnter.zw, uv, e);
         // Toward the middle (a loose cloud: each its own scale), turning a little.
         if (uGather > 0.0) {
-          vec2 q = (uv - 0.5) * (1.0 + (aGScale - 1.0) * uGather);
-          float a = uGSwirl * uGather, c = cos(a), s = sin(a);
-          uv = 0.5 + vec2(q.x * c - q.y * s / uGWide, q.x * s * uGWide + q.y * c);
+          float a = uGSwirl * max(0.0, uTime - uGFrom), c = cos(a), s = sin(a);
+          vec2 w = uGWander * vec2(sin(uTime * 1.7 + aPh * 3.1), cos(uTime * 1.3 + aPh * 2.3));
+          vec2 o = vec2(aGTarget.x * c - aGTarget.y * s, aGTarget.x * s + aGTarget.y * c) + w;
+          uv = mix(uv, 0.5 + vec2(o.x / uAspect, o.y), uGather);
         }
         gl_Position = projectionMatrix * modelViewMatrix * vec4(uv, 0.0, 1.0);
         float fly = 1.0 - e; // 1 as it comes in … 0 in its place
@@ -335,6 +360,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const ex = new THREE.Vector3().subVectors(corner.p10, corner.p00);
   const ey = new THREE.Vector3().subVectors(corner.p01, corner.p00);
   const front = new THREE.Vector3().crossVectors(ex, ey).normalize();
+  const aspect = ex.length() / Math.max(1e-6, ey.length());
+  sMat.uniforms.uAspect.value = aspect;
   {
     const toCar = new THREE.Vector3().setFromMatrixPosition(car.matrixWorld).sub(corner.p00);
     if (toCar.dot(front) < 0) front.negate(); // toward the room (the car)
@@ -343,7 +370,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   {
     const p = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
-      const [u, v] = screenUv(scrA[i * 4], scrA[i * 4 + 1], scrA[i * 4 + 2], scrA[i * 4 + 3], scrPh[i], leave[i], scr.sway, gatherAt(S.gather, leave[i]), gScale[i], S.gather);
+      const [u, v] = screenUv(scrA[i * 4], scrA[i * 4 + 1], scrA[i * 4 + 2], scrA[i * 4 + 3], scrPh[i], leave[i], scr.sway, gatherAt(S.gather, leave[i]), gTarget[i * 2], gTarget[i * 2 + 1], aspect, S.gather);
       p.copy(corner.p00).addScaledVector(ex, u).addScaledVector(ey, v).addScaledVector(front, 0.05);
       p.toArray(start, i * 3);
     }
@@ -374,13 +401,14 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uDeep: { value: new THREE.Color(S.deep) },
       uBuild: { value: -1 },
       uDotFade: { value: R.dotFade },
+      uDotHold: { value: R.dotHold },
       uMaxPx: { value: S.maxPx },
     },
     vertexShader: `
       attribute vec3 aStart; attribute vec3 aNormal; attribute vec3 aGrad; attribute float aSpark;
       attribute float aLeave; attribute float aDur; attribute float aSeed; attribute float aOrder;
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
-      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uMaxPx;
+      uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uBuild; uniform float uDotFade; uniform float uDotHold; uniform float uMaxPx;
       varying vec3 vC; varying float vA;
       ${COMMON_FN}
       void main() {
@@ -401,7 +429,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         float rim = mix(0.75, 1.0 - abs(dot(nv, normalize(-mv.xyz))), k * k); // flying: bright; landed: the rim glows
         vC = dotColour(aGrad, uDeep, rim, aSpark);
         // From when it leaves the screen; landed, it fades as the car shows under it.
-        vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - smoothstep(0.0, uDotFade, uBuild - aOrder));
+        vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - smoothstep(uDotHold, uDotHold + uDotFade, uBuild - aOrder));
         float px = uSize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
         gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * (0.8 + 0.5 * rim), 1.0, uMaxPx);
         vA *= min(1.0, px);
@@ -452,7 +480,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     let on = 0;
     for (const i of probe) {
       if (tau < leave[i]) continue;
-      const fade = 1 - Math.min(1, Math.max(0, (q - order[i]) / R.dotFade));
+      const fade = 1 - Math.min(1, Math.max(0, (q - order[i] - R.dotHold) / R.dotFade));
       if (fade <= 0) continue;
       const k = Math.min(1, (tau - leave[i]) / dur[i]);
       const e = 1 - Math.pow(1 - k, 1.6);
@@ -477,7 +505,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     uBuildMin: { value: box.min.clone() },
     uBuildSize: { value: new THREE.Vector3(sx, sy, sz) },
     uBuildPatch: { value: R.patch },
-    uBuildSoft: { value: R.soft },
+    uBuildMix: { value: R.mix },
+    uBuildGrain: { value: Math.max(sx, sy, sz) / R.grain },
     uBuildEdge: { value: R.edge },
     uBuildLow: { value: new THREE.Color(R.low).multiplyScalar(R.glow) },
     uBuildHigh: { value: new THREE.Color(R.high).multiplyScalar(R.glow) },
@@ -501,7 +530,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
           "uniform mat4 uToCar;\nvarying vec3 vBuildP;\n" +
           sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n  vBuildP = (uToCar * modelMatrix * vec4(transformed, 1.0)).xyz;");
         sh.fragmentShader =
-          "uniform float uBuildOn; uniform float uBuildQ; uniform vec3 uBuildMin; uniform vec3 uBuildSize; uniform float uBuildPatch; uniform float uBuildSoft; uniform float uBuildEdge; uniform vec3 uBuildLow; uniform vec3 uBuildHigh;\nvarying vec3 vBuildP;\n" +
+          "uniform float uBuildOn; uniform float uBuildQ; uniform vec3 uBuildMin; uniform vec3 uBuildSize; uniform float uBuildPatch; uniform float uBuildMix; uniform float uBuildGrain; uniform float uBuildEdge; uniform vec3 uBuildLow; uniform vec3 uBuildHigh;\nvarying vec3 vBuildP;\n" +
           PATCH_GLSL +
           "\n" +
           sh.fragmentShader
@@ -512,17 +541,19 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   vec3 bCol = vec3(0.0);
   if (uBuildOn > 0.5) { // (built: none of it runs)
     vec3 bP = (vBuildP - uBuildMin) / uBuildSize;
-    float bD = uBuildQ - patchAt(bP, uBuildPatch); // > 0: shown there
-    // Its edge grainy and soft: shown only where this pixel's own grain is under how far it's come in.
-    float bG = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    if (bD < bG * uBuildSoft) discard;
-    bEdge = 1.0 - smoothstep(0.0, uBuildEdge, bD - uBuildSoft * 0.5);
+    // Its own time there: partly its region's, partly a fine, smooth noise fixed on the car's surface (round,
+    // uneven specks that grow and join; was a square cell's each: pixels).
+    vec3 bN = vBuildP / uBuildGrain;
+    float bH = clamp((0.65 * buildNoise(bN) + 0.35 * buildNoise(bN * 2.3 + 7.1) - 0.5) * 2.4 + 0.5, 0.0, 1.0);
+    float bD = uBuildQ - mix(patchAt(bP, uBuildPatch), bH, uBuildMix); // > 0: shown there
+    if (bD < 0.0) discard;
+    bEdge = 1.0 - smoothstep(0.0, uBuildEdge, bD); // just shown: glowing in the dots' colours
     bCol = mix(uBuildLow, uBuildHigh, clamp(bP.y, 0.0, 1.0));
   }`,
             )
-            .replace("#include <dithering_fragment>", "if (uBuildOn > 0.5) gl_FragColor.rgb += bCol * bEdge * bEdge;\n#include <dithering_fragment>");
+            .replace("#include <dithering_fragment>", "if (uBuildOn > 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, bCol, bEdge * bEdge);\n#include <dithering_fragment>");
       };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild2";
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild4";
       m.needsUpdate = true;
     }
   });
@@ -534,7 +565,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     for (const [o, c] of shadowWas) o.castShadow = c;
   }
 
-  const buildDone = (tau) => buildAt(tau) >= 1 + R.soft + R.edge;
+  const buildDone = (tau) => buildAt(tau) >= 1 + R.edge;
   const screenActive = (tau) => tau >= 0 && !buildDone(tau);
   const carShown = (tau) => buildAt(tau) > 0;
   const E = S.enter;
@@ -555,7 +586,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     const q = buildAt(tau);
     B.uBuildQ.value = q;
     rMat.uniforms.uBuild.value = q;
-    rPoints.visible = tau >= S.burst[0] && q < 1 + R.dotFade + 0.05;
+    rPoints.visible = tau >= S.burst[0] && q < 1 + R.dotHold + R.dotFade + 0.05;
     if (buildDone(tau)) endBuild();
     // The light: on the screen as they come in (until they leave it), then with the swarm until the car shows.
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
