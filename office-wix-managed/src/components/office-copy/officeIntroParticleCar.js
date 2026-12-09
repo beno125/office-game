@@ -75,7 +75,8 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // Landed dots shrink (`shrink` of their size) and fade into it as it fills in.
   // `span`: s the whole car takes to come in (faster than they land: it waits for them, the last spot `lag` s
   // after its dots; was the landing's 4.2 s, a slow dry).
-  reveal: { span: 2.0, lag: 0.5, mix: 0.35, grain: 60, patch: 1, lead: 0.12, soft: 0.12, edge: 0.12, glow: 1.8, rim: 1.6,
+  reveal: { span: 1.0, lag: 0.5, // (span was 2.0)
+    mix: 0.35, grain: 60, patch: 1, lead: 0.12, soft: 0.12, edge: 0.12, glow: 1.8, rim: 1.6,
     low: "#ff6a2a", high: "#3a7cff", dotHold: 0.02, dotFade: 0.15, shrink: 0.7 },
   // (were lag 1.0, soft 0.22, edge 0.22, dotHold 0.04, dotFade 0.3 of the 4.2 s landing: ~0.9 s a spot; now ~0.25 s)
   // (were lag 1.3, mix 0.6, grain 110, edge 0.14, glow 2.2, dotHold 0.06, no soft, rim or shrink: hard specks)
