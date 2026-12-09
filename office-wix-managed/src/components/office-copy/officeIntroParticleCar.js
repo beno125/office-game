@@ -76,7 +76,8 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `span`: s the whole car takes to come in (faster than they land: it waits for them, the last spot `lag` s
   // after its dots; was the landing's 4.2 s, a slow dry).
   reveal: { span: 1.0, lag: 0.5, // (span was 2.0)
-    mix: 0.35, grain: 60, patch: 1, lead: 0.12, soft: 0.12, edge: 0.12, glow: 1.8, rim: 1.6,
+    mix: 0, grain: 60, // (mix was 0.35: its noise left blotches on the car at the end)
+    patch: 1, lead: 0.12, soft: 0.12, edge: 0.12, glow: 1.8, rim: 1.6,
     low: "#ff6a2a", high: "#3a7cff", dotHold: 0.02, dotFade: 0.15, shrink: 0.7 },
   // (were lag 1.0, soft 0.22, edge 0.22, dotHold 0.04, dotFade 0.3 of the 4.2 s landing: ~0.9 s a spot; now ~0.25 s)
   // (were lag 1.3, mix 0.6, grain 110, edge 0.14, glow 2.2, dotHold 0.06, no soft, rim or shrink: hard specks)
@@ -643,10 +644,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   #else
     float bRim = 0.5;
   #endif
-  if (uBuildOwn > 1.5) { // as it shows (its dark-mode shading), dark lifted: as its dots
-    vec3 bS = gl_FragColor.rgb;
-    float bL = dot(bS, vec3(0.2126, 0.7152, 0.0722));
-    bCol = mix(bS, uBuildDark, 1.0 - clamp(bL / uBuildDarkBelow, 0.0, 1.0)) * uBuildGlowK;
+  if (uBuildOwn > 1.5) { // as it shows (its dark-mode shading; dark parts left dark: were lifted, grey blotches)
+    bCol = gl_FragColor.rgb * uBuildGlowK;
   } else if (uBuildOwn > 0.5) { // its own colour (as its dots), dark lifted
     float bL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     bCol = mix(diffuseColor.rgb, uBuildDark, 1.0 - clamp(bL / uBuildDarkBelow, 0.0, 1.0)) * uBuildGlowK;
