@@ -12,7 +12,7 @@
  * It opens from in front of the car (looking back at the car and the hand behind it), swinging round them to
  * the side shot.
  *
- * The shot looks across the walk (side on), always from the same side of it (`side`: +x, the table's middle; was the
+ * The shot looks across the walk (side on), always from the same side of it (`side`: -x; was +x, the wrong side; before that the
  * side of the game's camera as the walk starts, which flipped with where the car came from), framing the hand and the car between them (further out when they are far apart), a little ahead of the hand.
  *
  * Per frame, like the intro and the mouse drag: apply(camera, dt, state) before the render, restore(camera)
@@ -45,7 +45,7 @@ export const OFFICE_HAND_WALK_CAMERA = {
   returnTurn: 0.6, // the hand walking back: the shot turns this share of the way round toward the game's camera …
   returnRise: 0.3, // … rising this share of the way to its height …
   returnTime: 2.4, // … over this long (s, real time)
-  side: 1, // the shot's side of the walk (±x): +x, from the table's middle (always; was picked from the game's camera)
+  side: -1, // the shot's side of the walk (±x): -x (always; was +x, from the table's middle: the wrong side; before that picked from the game's camera)
   minHeight: 0.8, // the shot (and its way in / out) never lower than this over the table (the game's camera may be
   // down by the car on the floor after its fall)
   fallIn: 0.4, // s: into the fall's framing
