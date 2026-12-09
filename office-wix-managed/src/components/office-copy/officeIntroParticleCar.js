@@ -73,7 +73,11 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `flyEase`: their flight eases in and out (the higher, the softer its start and end; was eased out only).
   // `settle`: the share of its flight over which a landing dot spreads into its splat (slower: more of it).
   build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.4, 13.4], dotFade: 0.4, shrink: 0.3, // (were 7.4-10.6, 10.9, 11.0-11.9)
-    flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25 }, // (cover was 1.35, settle 0.12)
+    flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25, // (cover was 1.35, settle 0.12)
+    // Before the car switches in, the landed dots close every gap (their splats grow to `closeCover` × their
+    // spacing over `close` s; was a speckled shell, then the solid car at once: a jump) and the car's shadow comes
+    // in under them (`shadowIn` s: a fine dither in the shadow map; was all at once with the car).
+    close: [11.5, 12.3], closeCover: 2.4, shadowIn: [11.3, 12.3] },
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -473,6 +477,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uBehind: { value: R.behind },
       uFlyGlow: { value: R.flyGlow },
       uSplat: { value: R.cover * Math.sqrt(totalArea / n) }, // a landed dot's size (world units)
+      uSplatK: { value: 1 }, // × that (closing the gaps before the switch)
       uFlyEase: { value: R.flyEase },
       uSettle: { value: R.settle },
     },
@@ -482,7 +487,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
       uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uDotFade; uniform float uShrink; uniform float uMaxPx;
       uniform sampler2D uCap; uniform sampler2D uCapDepth; uniform float uCapOn; uniform float uNear; uniform float uFar;
-      uniform float uBehind; uniform float uBright; uniform float uFlyGlow; uniform float uSplat; uniform float uFlyEase; uniform float uSettle;
+      uniform float uBehind; uniform float uBright; uniform float uFlyGlow; uniform float uSplat; uniform float uSplatK; uniform float uFlyEase; uniform float uSettle;
       varying vec3 vC; varying float vA; varying float vHot; varying float vSolid;
       #include <packing>
       ${COMMON_FN}
@@ -526,8 +531,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone) * seen;
         // Landing, it spreads into a splat (they close the car's surface), its edge firmer.
         vSolid = uCapOn > 0.5 ? smoothstep(1.0 - uSettle, 1.0, k) : 0.0;
-        float px = mix(uSize * aScale, uSplat, vSolid) * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
-        gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * mix(0.8 + 0.5 * rim, 1.0, vSolid) * (1.0 - uShrink * gone), 1.0, mix(uMaxPx, 64.0, vSolid));
+        float px = mix(uSize * aScale, uSplat * uSplatK, vSolid) * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
+        gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * mix(0.8 + 0.5 * rim, 1.0, vSolid) * (1.0 - uShrink * gone), 1.0, mix(uMaxPx, 96.0, vSolid));
         vA *= min(1.0, px);
       }`,
     fragmentShader: `
@@ -639,6 +644,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   let capRT = null;
   const _capSize = new THREE.Vector2();
   function capture(renderer, camera) {
+    if (shadowDirty) {
+      renderer.shadowMap.needsUpdate = true; // (the car's shadow coming in)
+      shadowDirty = false;
+    }
     if (!rPoints.visible || built) return;
     renderer.getDrawingBufferSize(_capSize);
     const w = Math.max(64, Math.round(_capSize.x * R.capScale)), h = Math.max(64, Math.round(_capSize.y * R.capScale));
@@ -671,12 +680,53 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     rMat.uniforms.uFar.value = camera.far;
     rMat.uniforms.uCapOn.value = 1;
   }
+  // The car's shadow coming in: its shadow-map depth drawn through a fine dither (`uShadowFade` of it).
+  const shadowFade = { value: 0 };
+  const ditherShadow = (m) => {
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uShadowFade = shadowFade;
+      sh.fragmentShader =
+        "uniform float uShadowFade;\n" +
+        sh.fragmentShader.replace(
+          "#include <clipping_planes_fragment>",
+          `#include <clipping_planes_fragment>
+  { float sG = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (uShadowFade <= sG) discard; }`,
+        );
+    };
+    return m;
+  };
+  const shadowDepth = ditherShadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+  const shadowDist = ditherShadow(new THREE.MeshDistanceMaterial());
+  let shadowOn = false, shadowDirty = false;
+  function setShadowFade(f) {
+    if (built || f <= 0) return;
+    if (!shadowOn) {
+      shadowOn = true;
+      for (const [o, c] of shadowWas) {
+        o.castShadow = c;
+        if (c) {
+          o.userData.buildDepthWas = [o.customDepthMaterial, o.customDistanceMaterial];
+          o.customDepthMaterial = shadowDepth;
+          o.customDistanceMaterial = shadowDist;
+        }
+      }
+    }
+    if (f !== shadowFade.value) shadowDirty = true;
+    shadowFade.value = f;
+  }
   let built = false;
   function endBuild() {
     if (built) return;
     built = true;
     B.uBuildOn.value = 0; // (the shader stays; it no longer cuts anything)
-    for (const [o, c] of shadowWas) o.castShadow = c;
+    for (const [o, c] of shadowWas) {
+      o.castShadow = c;
+      if (o.userData.buildDepthWas) {
+        [o.customDepthMaterial, o.customDistanceMaterial] = o.userData.buildDepthWas;
+        delete o.userData.buildDepthWas;
+      }
+    }
+    shadowDirty = true;
   }
 
   const buildDone = (tau) => tau >= R.carIn[1];
@@ -702,6 +752,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       const x = Math.min(1, Math.max(0, (tau - R.carIn[0]) / (R.carIn[1] - R.carIn[0])));
       B.uBuildFade.value = x * x * (3 - 2 * x);
       B.uBuildFrame.value++;
+      const c = Math.min(1, Math.max(0, (tau - R.close[0]) / (R.close[1] - R.close[0])));
+      rMat.uniforms.uSplatK.value = 1 + (R.closeCover / R.cover - 1) * c * c * (3 - 2 * c);
+      const sf = Math.min(1, Math.max(0, (tau - R.shadowIn[0]) / (R.shadowIn[1] - R.shadowIn[0])));
+      setShadowFade(sf * sf * (3 - 2 * sf));
     }
     rPoints.visible = tau >= S.burst[0] && tau < lastGone + R.dotFade + 0.05;
     if (buildDone(tau)) endBuild();
@@ -764,6 +818,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   function dispose() {
     rPoints.removeFromParent();
     if (capRT) capRT.dispose();
+    shadowDepth.dispose();
+    shadowDist.dispose();
     rGeo.dispose();
     rMat.dispose();
     sGeo.dispose();
