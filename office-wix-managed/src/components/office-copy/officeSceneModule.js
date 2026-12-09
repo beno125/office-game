@@ -12600,9 +12600,12 @@ let _officeSceneAnimationFrame = 0;
        * light (`light`, was 25), and small to very small sparks round it (officeHandWarnSparks.js, in its blue: `sparks`).
        */
       const CHARGER_FX = {
-        glow: 1.8,
+        glow: 2.2, // (was 1.8)
+        lighten: 0.55, // its colours lifted this far toward `light` (most in each puff's core): they were too dark (deep purple / blue)
+        lightColor: 0x9fb4ff, // a light blue-lavender
         opacity: 1.6,
         light: 40,
+        dim: 0.35, // the scene darkens by this share while it shows (its exposure; the effect itself kept as bright): darker, intriguing
         sparks: {
           ...OFFICE_HAND_WARN_SPARKS,
           color: 0x4f6cff, // the effect's blue
@@ -12632,6 +12635,8 @@ let _officeSceneAnimationFrame = 0;
         blendDstAlpha: THREE.OneFactor,
         uniforms: {
           uGlow: { value: CHARGER_FX.glow },
+          uLighten: { value: CHARGER_FX.lighten },
+          uLight: { value: new THREE.Color(CHARGER_FX.lightColor) },
           uOpacity: { value: CHARGER_FX.opacity },
           uSize: { value: 755 },
           uTime: { value: 0 },
@@ -12661,6 +12666,8 @@ let _officeSceneAnimationFrame = 0;
         uniform float uStack;
         uniform float uGlow;
         uniform float uOpacity;
+        uniform float uLighten;
+        uniform vec3 uLight;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
           float d = length(c) * 2.0;
@@ -12689,6 +12696,7 @@ let _officeSceneAnimationFrame = 0;
           lum = dot(fireColor, vec3(0.299, 0.587, 0.114));
           fireColor = mix(vec3(lum), fireColor, 1.15);
           fireColor = max(fireColor, vec3(0.0));
+          fireColor = mix(fireColor, uLight, uLighten * (0.45 + 0.55 * core)); // lighter (most in the core)
           fireColor *= vec3(1.0, 0.96, 1.08) * uGlow;
           gl_FragColor = vec4(fireColor, clamp(a * uOpacity, 0.0, 1.0)); // (a float target: not clamped for the blend)
         }
@@ -12712,6 +12720,7 @@ let _officeSceneAnimationFrame = 0;
         const f = THREE.MathUtils.clamp(_chargerFxFade, 0, 1);
         chargerParticles.visible = f > 0.01;
         chargerParticleMat.uniforms.uFade.value = f;
+        chargerParticleMat.uniforms.uGlow.value = CHARGER_FX.glow / (1 - CHARGER_FX.dim * f); // as bright as before in the darker scene
         if (cupWorldPos) {
           _chargerFxWorldPos.copy(cupWorldPos);
           _chargerFxWorldPos.y += CHARGER_EFFECT_ABOVE_CUP;
@@ -20521,7 +20530,8 @@ diffuseColor.a = 1.0;
             Math.min(1, dt / LIGHT_FADE_DURATION);
           applyLightBlend(lightBlend);
           _portalSceneDarkness = 0;
-          renderer.toneMappingExposure = _sceneExposure;
+          // The charger's effect on: the scene a little darker (CHARGER_FX.dim, following its fade).
+          renderer.toneMappingExposure = _sceneExposure * (1 - CHARGER_FX.dim * THREE.MathUtils.clamp(_chargerFxFade, 0, 1));
           if (lightBlend > LIGHT_BLEND_TRIS_BRIGHT_THRESHOLD) {
             const targetBlend = compactSpacingActive ? 1 : 0;
             const elapsed = nowSec - compactSpacingAnimStart;
