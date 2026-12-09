@@ -33,7 +33,7 @@ import { addBloomGroup, addThresholdBloom, BLOOM_EMISSIVE, HEADLIGHT_BLOOM, HEAD
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
-import { createOfficeHandWarnSparks } from "./officeHandWarnSparks.js";
+import { createOfficeHandWarnSparks, OFFICE_HAND_WARN_SPARKS } from "./officeHandWarnSparks.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
 import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
@@ -12594,11 +12594,45 @@ let _officeSceneAnimationFrame = 0;
         "sizeScale",
         new THREE.BufferAttribute(chargerParticleSizeScale, 1),
       );
+      /**
+       * The charger's effect, stronger and glowing: drawn over what is behind it (was added light: lost against the white
+       * side panel behind it), `glow` × its colour (HDR, over the bloom threshold; was 1), `opacity` (was 0.68), its
+       * light (`light`, was 25), and small to very small sparks round it (officeHandWarnSparks.js, in its blue: `sparks`).
+       */
+      const CHARGER_FX = {
+        glow: 1.8,
+        opacity: 1.6,
+        light: 40,
+        sparks: {
+          ...OFFICE_HAND_WARN_SPARKS,
+          color: 0x4f6cff, // the effect's blue
+          max: 420,
+          perSec: 170,
+          growth: 1, // all of them as it shows
+          radius: 0.55,
+          lift: [-0.6, 1.6], // over the effect's base (CHARGER_EFFECT_ABOVE_CUP over the cup)
+          burst: [0.15, 0.7],
+          rise: [0.5, 1.5],
+          life: [0.6, 1.5],
+          size: [0.015, 0.1], // small to very small (the game camera is ~20 away)
+          sizeSkew: 2.6,
+          brightness: 16,
+        },
+      };
+      const chargerSparks = createOfficeHandWarnSparks({ THREE, scene, settings: CHARGER_FX.sparks });
       const chargerParticleMat = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        // Over what is behind it, on the colour only (the HDR image's alpha, the bloom weight, stays as it is).
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.AddEquation,
+        blendSrc: THREE.SrcAlphaFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+        blendSrcAlpha: THREE.ZeroFactor,
+        blendDstAlpha: THREE.OneFactor,
         uniforms: {
+          uGlow: { value: CHARGER_FX.glow },
+          uOpacity: { value: CHARGER_FX.opacity },
           uSize: { value: 755 },
           uTime: { value: 0 },
           uFade: { value: 0 },
@@ -12625,6 +12659,8 @@ let _officeSceneAnimationFrame = 0;
         varying float vHeight;
         uniform float uFade;
         uniform float uStack;
+        uniform float uGlow;
+        uniform float uOpacity;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
           float d = length(c) * 2.0;
@@ -12653,8 +12689,8 @@ let _officeSceneAnimationFrame = 0;
           lum = dot(fireColor, vec3(0.299, 0.587, 0.114));
           fireColor = mix(vec3(lum), fireColor, 1.15);
           fireColor = max(fireColor, vec3(0.0));
-          fireColor *= vec3(1.0, 0.96, 1.08);
-          gl_FragColor = vec4(fireColor, a * 0.68);
+          fireColor *= vec3(1.0, 0.96, 1.08) * uGlow;
+          gl_FragColor = vec4(fireColor, clamp(a * uOpacity, 0.0, 1.0)); // (a float target: not clamped for the blend)
         }
       `,
       });
@@ -12676,6 +12712,11 @@ let _officeSceneAnimationFrame = 0;
         const f = THREE.MathUtils.clamp(_chargerFxFade, 0, 1);
         chargerParticles.visible = f > 0.01;
         chargerParticleMat.uniforms.uFade.value = f;
+        if (cupWorldPos) {
+          _chargerFxWorldPos.copy(cupWorldPos);
+          _chargerFxWorldPos.y += CHARGER_EFFECT_ABOVE_CUP;
+        }
+        chargerSparks.update(dt, touching ? f : 0, cupWorldPos ? _chargerFxWorldPos : null, cupWorldPos ? cupWorldPos.y : 0);
         if (!chargerParticles.visible || !cupWorldPos) {
           chargerPointLight.intensity = 0;
           return;
@@ -12707,7 +12748,7 @@ let _officeSceneAnimationFrame = 0;
         posAttr.needsUpdate = true;
         chargerPointLight.position.copy(_chargerFxWorldPos);
         chargerPointLight.position.y += 1.2;
-        chargerPointLight.intensity = f * 25;
+        chargerPointLight.intensity = f * CHARGER_FX.light;
       }
 
       function createHandWalkFxTableSpill(radius, hexColor) {
