@@ -14461,7 +14461,10 @@ let _officeSceneAnimationFrame = 0;
         if (!_introParticleCar) {
           car.visible = true; // (sampled as it shows)
           // Its light: the charger's, borrowed (off through the intro: the car's not on the charger then).
-          _introParticleCar = createOfficeIntroParticleCar({ THREE, scene, car, screenMesh: macScreenMesh, light: chargerPointLight });
+          // Its dots' colours: the car's as it shows in dark mode (lit by its dark-mode fills).
+          _introParticleCar = createOfficeIntroParticleCar({
+            THREE, scene, car, screenMesh: macScreenMesh, light: chargerPointLight, darkFill: GAMING_DARK.carFill,
+          });
         }
         const start = officeIntro.shotStart("macBuild");
         const tau = (officeIntro.state === "playing" ? officeIntro.t : 0) - start;

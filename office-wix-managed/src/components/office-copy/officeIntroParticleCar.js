@@ -28,11 +28,13 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   count: 8000, // dots (was 6000: a denser shell of them over the car before it's solid)
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
   colors: ["#ff5a1a", "#ff2448", "#d0189e", "#6a1cff", "#1f4dff", "#36c8ff"],
-  // Each dot in the colour of the car's part it lands on (and the ghost in each part's own; "gradient": the colours
-  // above, low → high, as it was). Dark parts lifted to `dark` (their dots would not show) where under `darkBelow`
-  // (luminance); each `saturate` × more saturated.
-  colorFrom: "car",
-  carColor: { dark: "#4a4f6e", darkBelow: 0.12, saturate: 1.25 },
+  // Each dot in the colour of the car's part it lands on, as the car looks in dark mode ("carDark": lit by the dark
+  // mode's fills on the car, `darkFill` from the scene: a white key from the front and above, a blue rim from
+  // behind, a little ambient; `fillGain` × them), and the ghost in the car's own dark-mode shading; "car": the
+  // parts' plain colours (was); "gradient": the colours above, low → high. Dark parts lifted to `dark` (their
+  // dots would not show) where under `darkBelow` (luminance); each `saturate` × more saturated.
+  colorFrom: "carDark",
+  carColor: { dark: "#3a3f5e", darkBelow: 0.12, saturate: 1.25, fillGain: 1.0 }, // (dark was #4a4f6e)
   deep: "#14102e", // a landed dot facing the viewer: dim, the rims glow
   sparkle: 0.025, // share of white dots
   // On the screen: scattered all over it, drifting (`drift`: screen widths a second; `sway` its wobble), `dotPx`.
@@ -158,7 +160,7 @@ const gatherAt = (G, t) => {
   return x * x * (3 - 2 * x);
 };
 
-export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, light = null, settings = OFFICE_INTRO_PARTICLE_CAR }) {
+export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, light = null, darkFill = null, settings = OFFICE_INTRO_PARTICLE_CAR }) {
   const S = settings;
   const n = S.count;
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -233,6 +235,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const stopsRaw = S.colors.map((c) => new THREE.Color().setHex(new THREE.Color(c).getHex(), THREE.LinearSRGBColorSpace));
   const cL = new THREE.Color();
   const _dark = new THREE.Color(S.carColor.dark);
+  const _rimC = new THREE.Color();
   const cS = new THREE.Color();
   const lerpStops = (arr, h, out) => {
     const x = Math.min(0.9999, Math.max(0, h)) * (arr.length - 1);
@@ -243,7 +246,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   for (let i = 0; i < n; i++) {
     const px = (local[i * 3] - box.min.x) / sx, py = (local[i * 3 + 1] - box.min.y) / sy, pz = (local[i * 3 + 2] - box.min.z) / sz;
     const h = Math.min(1, Math.max(0, py + (Math.random() - 0.5) * 0.18));
-    if (S.colorFrom === "car") {
+    if (S.colorFrom === "car" || S.colorFrom === "carDark") {
       // Its part's colour, a little more saturated, dark ones lifted (so they show).
       const CC = S.carColor;
       cL.fromArray(partCol, i * 3);
@@ -251,6 +254,21 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       cL.setHSL(hsl.h, Math.min(1, hsl.s * CC.saturate), hsl.l);
       const lum = 0.2126 * cL.r + 0.7152 * cL.g + 0.0722 * cL.b;
       if (lum < CC.darkBelow) cL.lerp(_dark, 1 - lum / CC.darkBelow);
+      if (S.colorFrom === "carDark" && darkFill) {
+        // Lit as in dark mode (its fills turn with the car: fixed in its own space, its front +z).
+        const nx = normal[i * 3], ny = normal[i * 3 + 1], nz = normal[i * 3 + 2];
+        const kd = Math.max(0, (nx * 0 + ny * 1 + nz * darkFill.key.forward) / Math.hypot(1, darkFill.key.forward));
+        const rd = Math.max(0, (ny * darkFill.rim.up - nz) / Math.hypot(1, darkFill.rim.up));
+        const g = CC.fillGain;
+        _rimC.setHex(darkFill.rim.color);
+        const kI = (darkFill.ambient + darkFill.key.intensity * kd) * g;
+        const rI = darkFill.rim.intensity * rd * g;
+        cL.setRGB(cL.r * (kI + _rimC.r * rI), cL.g * (kI + _rimC.g * rI), cL.b * (kI + _rimC.b * rI));
+        // (a rim of blue on its back faces even where the part is dark: as the car shows it)
+        cL.r += _rimC.r * rI * 0.25;
+        cL.g += _rimC.g * rI * 0.25;
+        cL.b += _rimC.b * rI * 0.25;
+      }
       cL.toArray(gradL, i * 3);
       cS.copy(cL).convertLinearToSRGB().toArray(gradS, i * 3); // (the screen's target: sRGB values as they are)
     } else {
@@ -554,7 +572,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     uBuildSoft: { value: R.soft },
     uBuildRim: { value: R.rim },
     uBuildFrame: { value: 0 },
-    uBuildOwn: { value: S.colorFrom === "car" ? 1 : 0 },
+    uBuildOwn: { value: S.colorFrom === "car" ? 1 : S.colorFrom === "carDark" ? 2 : 0 },
     uBuildGlowK: { value: R.glow },
     uBuildDark: { value: new THREE.Color(S.carColor.dark) },
     uBuildDarkBelow: { value: S.carColor.darkBelow },
@@ -611,7 +629,11 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   #else
     float bRim = 0.5;
   #endif
-  if (uBuildOwn > 0.5) { // its own colour (as its dots), dark lifted
+  if (uBuildOwn > 1.5) { // as it shows (its dark-mode shading), dark lifted: as its dots
+    vec3 bS = gl_FragColor.rgb;
+    float bL = dot(bS, vec3(0.2126, 0.7152, 0.0722));
+    bCol = mix(bS, uBuildDark, 1.0 - clamp(bL / uBuildDarkBelow, 0.0, 1.0)) * uBuildGlowK;
+  } else if (uBuildOwn > 0.5) { // its own colour (as its dots), dark lifted
     float bL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     bCol = mix(diffuseColor.rgb, uBuildDark, 1.0 - clamp(bL / uBuildDarkBelow, 0.0, 1.0)) * uBuildGlowK;
   }
@@ -620,7 +642,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
 }
 #include <dithering_fragment>`);
       };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild6";
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild7";
       m.needsUpdate = true;
     }
   });
