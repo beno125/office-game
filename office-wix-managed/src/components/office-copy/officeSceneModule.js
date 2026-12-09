@@ -12592,7 +12592,7 @@ let _officeSceneAnimationFrame = 0;
         hot: 0.9,
         puffSize: 0.45, // its glowing points this share of their size (was 1): the ring's particles, round its smoke (officeChargerFlame.js)
         scale: 1.4, // the whole effect this much bigger (its column, its puffs and the sparks' cloud; was 1)
-        bottomFade: 0.3, // its base: faded in over this height, evenly (was over 0.92, steeply: ^4, uneven)
+        pointsFrom: [0.9, 1.8], // its glowing points faded in between these heights (its own units; was from 0 over 0.3): none low down, where the big ones hid the smoke
         shrinkTo: 0.25, // its puffs smaller the higher they are: this share of their size …
         shrinkTop: 3.2, // … by this height (the effect's own units; was the same size all the way up)
         /**
@@ -12636,7 +12636,7 @@ let _officeSceneAnimationFrame = 0;
         blendDstAlpha: THREE.OneFactor,
         uniforms: {
           uGlow: { value: CHARGER_FX.glow },
-          uBottom: { value: CHARGER_FX.bottomFade },
+          uPointsFrom: { value: new THREE.Vector2(CHARGER_FX.pointsFrom[0], CHARGER_FX.pointsFrom[1]) },
           uShrink: { value: new THREE.Vector2(CHARGER_FX.shrinkTo, CHARGER_FX.shrinkTop) },
           uLighten: { value: CHARGER_FX.lighten },
           uSat: { value: CHARGER_FX.saturate },
@@ -12672,7 +12672,7 @@ let _officeSceneAnimationFrame = 0;
         uniform float uStack;
         uniform float uGlow;
         uniform float uOpacity;
-        uniform float uBottom;
+        uniform vec2 uPointsFrom;
         uniform float uLighten;
         uniform vec3 uLight;
         uniform float uSat;
@@ -12684,7 +12684,7 @@ let _officeSceneAnimationFrame = 0;
           float core = exp(-(d * d) / (0.24 + aa * 0.45));
           float halo = exp(-(d * d) * (1.05 + aa * 0.35)) * 0.42;
           float a = core * 0.34 + halo * 0.14;
-          float bottomFade = smoothstep(0.0, uBottom, vHeight); // an even base
+          float bottomFade = smoothstep(uPointsFrom.x, uPointsFrom.y, vHeight); // only up high (the big ones low down hid the smoke)
           a *= bottomFade * uFade * uStack;
           vec3 fireColor = vColor * 0.72;
           float tip = smoothstep(0.0, 3.35, vHeight);
