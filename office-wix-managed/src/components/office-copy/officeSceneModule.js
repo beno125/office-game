@@ -33,6 +33,7 @@ import { addBloomGroup, addThresholdBloom, BLOOM_EMISSIVE, HEADLIGHT_BLOOM, HEAD
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
+import { createOfficeHandWarnSparks } from "./officeHandWarnSparks.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
 import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
@@ -4427,16 +4428,29 @@ let _officeSceneAnimationFrame = 0;
         _handHitCooldown = Math.max(0, _handHitCooldown - dt);
         if (touching && !_handCarWasTouching && _handHitCooldown === 0 && _handWalkZPhase === 0) {
           _handHitT = 0;
+          _handHitInsideAt = _handTriggerInsideTime;
           _handHitCooldown = HAND_HIT_FX.cooldownSec;
           playHandWalkWarningAnimation();
           initHandWalkSmallFxFlameOn();
         }
         _handCarWasTouching = touching;
         _handHitFx = 0;
+        _handHitSparks = 0;
+        if (_handHitT >= 0 && _handWalkZPhase !== 0) _handHitT = -1; // the walk has started: its own effect takes over
         if (_handHitT >= 0) {
           _handHitT += dt;
-          if (_handHitT < HAND_HIT_FX.holdSec) _handHitFx = 1;
-          else _handHitT = -1;
+          // On until the walk starts (the car still in the zone, counting to HAND_TRIGGER_HOLD_SEC), at least holdSec.
+          const toWalk = _handTriggerInsideTime > 0 && !_handWalkZTriggeredThisVisit;
+          if (_handHitT < HAND_HIT_FX.holdSec || toWalk) {
+            _handHitFx = 1;
+            if (toWalk) {
+              _handHitSparks = THREE.MathUtils.clamp(
+                (_handTriggerInsideTime - _handHitInsideAt) / Math.max(0.1, HAND_TRIGGER_HOLD_SEC - _handHitInsideAt),
+                0,
+                1,
+              );
+            }
+          } else _handHitT = -1;
         }
       }
 
@@ -6376,7 +6390,7 @@ let _officeSceneAnimationFrame = 0;
        * zone for HAND_TRIGGER_HOLD_SEC.
        */
       const HAND_HIT_FX = {
-        holdSec: 1.4, // the green flame stays on this long after a hit, then fades
+        holdSec: 1.4, // the green flame stays on at least this long after a hit, then fades (also on until the walk starts, while the car stays in the zone: HAND_TRIGGER_HOLD_SEC)
         cooldownSec: 2, // a new hit plays it again only after this
       };
       let _handCarTouchedThisFrame = false; // set by the car's hand collision (resolveCarHandPhysicsBlock)
@@ -6384,6 +6398,8 @@ let _officeSceneAnimationFrame = 0;
       let _handHitT = -1; // seconds since the last hit (-1: none showing)
       let _handHitCooldown = 0;
       let _handHitFx = 0; // 0..1: the first mode's flame (read by updateHandWalkTriggerEffects)
+      let _handHitInsideAt = 0; // the car's time in the zone (_handTriggerInsideTime) at the hit
+      let _handHitSparks = 0; // 0..1: the first mode's sparks (officeHandWarnSparks.js): 0 at the hit, 1 as the walk starts
       let _handWalkZMoveT = 0;
       let _handWalkZTriggeredThisVisit = false;
       const HAND_TRIGGER_HOLD_SEC = 3;
@@ -13314,6 +13330,9 @@ let _officeSceneAnimationFrame = 0;
         scene,
         lightLayers: [TABLE_TOP_SHADOW_LAYER, TABLE_WALL_SHADOW_LAYER],
       });
+      /** The first mode's sparks round its flame (officeHandWarnSparks.js): more and more until the walk starts. */
+      const handWarnSparks = createOfficeHandWarnSparks({ THREE, scene });
+      const _handWarnSparksPos = new THREE.Vector3();
 
       function createHandWalkBigFxSoftHalo() {
         const count = 520;
@@ -13570,6 +13589,8 @@ let _officeSceneAnimationFrame = 0;
           _handWalkBigFxWind,
           _handWalkBigFxWindSign,
         );
+        if (pivotPos) _handWarnSparksPos.set(pivotPos.x + 0.12, pivotPos.y + 0.75, pivotPos.z - 1.0); // the small flame's centre (as below)
+        handWarnSparks.update(dt, _handHitFx > 0 ? _handHitSparks : 0, pivotPos ? _handWarnSparksPos : null, tableSurfaceY);
         handWalkExtraFx.update(
           dt,
           _handWalkBigFxFade,
