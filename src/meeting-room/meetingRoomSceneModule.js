@@ -35,6 +35,10 @@ import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
 import { addLightHalo } from "../game/lightHalo.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { addBloomGroup, HEADLIGHT_BLOOM } from "../game/thresholdBloom.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "./meetingRoomRockets.js";
 
@@ -3135,6 +3139,7 @@ function buildArenaCar(carScene, opts = {}) {
             polygonOffsetUnits: -2,
               });
           node.renderOrder = 3;
+          _mrHeadlightFx.mark(node.material); // their glow in the intro
         }
         if (node.name === "rearLights") {
           node.material = new THREE.MeshStandardMaterial({
@@ -3348,6 +3353,45 @@ function resize() {
 
 window.addEventListener("resize", resize);
 resize();
+
+/**
+ * The intro only: the frame drawn through a composer with the car's headlights' own glow (HEADLIGHT_BLOOM, in the lit
+ * part's shape); in play the scene is drawn straight to the screen, as before. (Not in the headset.)
+ */
+const _mrHeadlightFx = (() => {
+  const composer = new EffectComposer(
+    renderer,
+    new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }), // multisampled, like the screen's antialias
+  );
+  const scenePass = new RenderPass(scene, camera);
+  composer.addPass(scenePass);
+  composer.addPass(new OutputPass()); // tone mapping and colour space, as on the screen
+  const group = addBloomGroup({
+    THREE,
+    composer,
+    afterPass: scenePass,
+    settings: { ...HEADLIGHT_BLOOM, strength: HEADLIGHT_BLOOM.introStrength },
+  });
+  const size = new THREE.Vector2();
+  let w = 0;
+  let h = 0;
+  let pr = 0;
+  return {
+    mark: (material) => group.mark(material),
+    render(dt) {
+      renderer.getSize(size);
+      const r = renderer.getPixelRatio();
+      if (size.x !== w || size.y !== h || r !== pr) {
+        w = size.x;
+        h = size.y;
+        pr = r;
+        composer.setPixelRatio(r);
+        composer.setSize(w, h);
+      }
+      composer.render(dt);
+    },
+  };
+})();
 const _mountForResize = getMeetingRoomSceneMount();
 if (_mountForResize && _mountForResize !== document.body) {
   const _meetingRoomResizeObserver = new ResizeObserver(() => resize());
@@ -13237,7 +13281,8 @@ function animate() {
   applyCameraShake(dt);
   const introCam = applyMeetingRoomIntroCamera(dt);
   const cineCam = !introCam && applyMrCineCamera(dt);
-  renderer.render(scene, camera);
+  if (introCam && !renderer.xr.isPresenting) _mrHeadlightFx.render(dt); // the intro: with the headlights' glow
+  else renderer.render(scene, camera);
   if (introCam) _mrIntro.restoreCamera();
   if (cineCam) restoreMrCineCamera();
   clearCameraShake();

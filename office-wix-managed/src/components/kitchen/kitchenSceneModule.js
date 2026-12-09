@@ -32,7 +32,7 @@ import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 import { createCinematicIntro, introEaseSine, introLerp } from "../game/cinematicIntro.js";
 import { createPortalRing, portalGlowTexture } from "../game/portalRing.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
-import { addBloomGroup, addThresholdBloom, keepBelowBloomThreshold, setBloomWeight } from "../game/thresholdBloom.js";
+import { addBloomGroup, addThresholdBloom, HEADLIGHT_BLOOM, keepBelowBloomThreshold, setBloomWeight } from "../game/thresholdBloom.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
       import { createGameXR, isXrPresenting } from "../game/xr/gameXR.js";
 import { createKitchenFood, trayFromMesh, addTrayShapes, KITCHEN_FOOD } from "./kitchenFood.js";
@@ -1440,6 +1440,14 @@ export function isKitchenSceneReady() {
         settings: PESEL_BLOOM,
         getCamera: () => renderScenePass.camera,
       });
+      // The car's headlights: their own glow in the lit part's shape, during the intro only (off in play: as before).
+      const headlightBloom = addBloomGroup({
+        THREE,
+        composer: finalComposer,
+        afterPass: peselBloom.pass,
+        settings: { ...HEADLIGHT_BLOOM, strength: HEADLIGHT_BLOOM.introStrength },
+      });
+      headlightBloom.pass.enabled = false;
       // Slow-motion vignette (edge darkening): last, off unless a jump is slowed.
       const jumpVignettePass = new ShaderPass({
         uniforms: { tDiffuse: { value: null }, uStrength: { value: 0 } },
@@ -14181,6 +14189,7 @@ let _worldSwitched = false;
                 polygonOffsetUnits: -2,
               });
               node.renderOrder = 3;
+              headlightBloom.mark(node.material); // their glow in the intro (HEADLIGHT_BLOOM)
             }
             if (node.name === "rearLights") {
               node.material = new THREE.MeshStandardMaterial({
@@ -15357,6 +15366,7 @@ let _worldSwitched = false;
           updateTableLightReflections();
           if (_shelfJars) _shelfJars.update(camera); // the cheap glass's copies back to front
           updateKitchenCarLights();
+          headlightBloom.pass.enabled = _kIntro.state === "playing"; // the headlights' glow: the intro only
           finalComposer.render();
           restoreKitchenCountdownCamera();
           restoreKitchenJumpCamera();

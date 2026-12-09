@@ -13,8 +13,6 @@
 export const LIGHT_HALO = {
   /** The light bars (lightBar1 and its copies), seen from every side. */
   bar: { color: 0xff2020, strength: 0.6, spread: 0.9, power: 2.2, parts: 1, facing: false },
-  /** The headlights (frontLights: both lamps in one mesh), only from in front. */
-  front: { color: 0xfff6e8, strength: 0.22, spread: 0.25, power: 1.6, parts: 2, facing: true, faceFrom: -0.1, faceFull: 0.6 },
   segments: 20, // the ellipsoid's rings (× 2 around)
   dither: 0.6, // in 8-bit steps
 };

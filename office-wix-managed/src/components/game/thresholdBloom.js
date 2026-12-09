@@ -28,6 +28,13 @@ export const BLOOM_WEIGHT_ALPHA_BASE = 4;
  */
 export const BLOOM_GROUP_ALPHA_BASE = 8;
 /** Emissive intensity for parts that should glow (comfortably above the threshold). */
+/**
+ * The cars' headlights (frontLights): a bloom of their own (addBloomGroup: only their pixels feed it), so the glow has
+ * the lit part's own shape on screen. `strength` in play (the office only; the other levels have none in play),
+ * `introStrength` during every level's intro (stronger). `radius` (0 tight .. 1 wide), where it starts (`threshold`,
+ * brightest channel, HDR) and its soft `knee` above it; at `resolutionScale` of the frame (the pass halves it once more).
+ */
+export const HEADLIGHT_BLOOM = { strength: 0.6, introStrength: 2, radius: 0.3, threshold: 1, knee: 2, resolutionScale: 0.5 };
 export const BLOOM_EMISSIVE = {
   /** The car's light bar (lightBar1 and its copies), in its own red. */
   lightBar: 18,

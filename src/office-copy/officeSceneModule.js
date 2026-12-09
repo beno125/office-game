@@ -29,14 +29,13 @@ import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 import { createCarLighting, CAR_REVERSE_LIGHT, CAR_REAR_IDLE_LIGHT, pickRearLightMaterial, isCarReversing } from "../game/carLighting.js";
 import { wheelEdgeDrop } from "../game/carGroundTilt.js";
 import { createTouchDrive } from "../game/touch/touchDrive.js";
-import { addThresholdBloom, BLOOM_EMISSIVE, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
+import { addBloomGroup, addThresholdBloom, BLOOM_EMISSIVE, HEADLIGHT_BLOOM, BLOOM_WEIGHT_ALPHA_BASE, setBloomWeight } from "../game/thresholdBloom.js";
 import { createPortalRing, PORTAL_RING_DEFAULTS } from "../game/portalRing.js";
 import { createImpactSparks, scaleImpactSparks } from "../game/impactSparks.js";
 import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
 import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
-import { addLightHalo } from "../game/lightHalo.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
@@ -1793,6 +1792,8 @@ let _officeSceneAnimationFrame = 0;
       // Selective bloom by threshold (shared with the kitchen): the light bar, the
       // monitors' LEDs and the screens' edges glow; nothing else crosses it.
       const officeBloom = addThresholdBloom({ THREE, composer: finalComposer, afterPass: renderScenePass });
+      // The car's headlights (frontLights): their own glow, in the lit part's shape (HEADLIGHT_BLOOM, stronger in the intro).
+      const headlightBloom = addBloomGroup({ THREE, composer: finalComposer, afterPass: officeBloom.pass, settings: HEADLIGHT_BLOOM });
 
       smaaPass.enabled = perfSettings.smaa;
       sharpenPass.enabled = false;
@@ -17455,6 +17456,7 @@ diffuseColor.a = 1.0;
                         emissiveIntensity: 6.5,
                         roughness: 0.3,
                       });
+                      headlightBloom.mark(node.material); // their own glow (HEADLIGHT_BLOOM)
                       node.layers.enable(CAR_LIGHTS_BLOOM_LAYER);
                     }
                     if (node.name === "rearLights") {
@@ -17759,7 +17761,6 @@ diffuseColor.a = 1.0;
                   tableSpawn.y = car.position.y;
                 }
                 applyTextureAnisotropyToRoot(car);
-                addLightHalo(THREE, car.getObjectByName("frontLights"), "front", car); // the headlights' glow (game/lightHalo.js)
                 const carBox = new THREE.Box3().setFromObject(car);
                 const carSize = carBox.getSize(new THREE.Vector3());
                 _macCarSize.copy(carSize);
@@ -20943,6 +20944,8 @@ diffuseColor.a = 1.0;
           renderMacFrontCameraFeed();
           if (shadowRefresh && macScreenMesh && macScreenMesh.castShadow)
             renderer.shadowMap.needsUpdate = true; // mac pass hid the screen
+          headlightBloom.pass.strength =
+            officeIntro.state === "playing" ? HEADLIGHT_BLOOM.introStrength : HEADLIGHT_BLOOM.strength; // stronger in the intro
           finalComposer.render();
           if (_officeWarmupUnculled.length) endOfficeWarmupUncull();
           if (sceneBloomEnabled) setCarLightsEmissiveForMainPass(false);
