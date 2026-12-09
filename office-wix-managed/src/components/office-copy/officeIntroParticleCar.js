@@ -72,7 +72,7 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // s: at once, unseen, as they match it; no fade), and they go, each at its own time (`dotsOut` s, over `dotFade`).
   // `flyEase`: their flight eases in and out (the higher, the softer its start and end; was eased out only).
   // `settle`: the share of its flight over which a landing dot spreads into its splat (slower: more of it).
-  build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.35, 13.0], dotFade: 0.3, shrink: 0.85, // (dotsOut was 12.4-13.4, dotFade 0.4, shrink 0.3) // (were 7.4-10.6, 10.9, 11.0-11.9)
+  build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.34, 12.54], dotFade: 0.2, shrink: 0, // (were 12.35-13.0, each at its own time over 0.3 s, shrinking 0.85: it looked like the car drying; now all together, evenly, as they match it)
     flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25, // (cover was 1.35, settle 0.12)
     // Before the car switches in, the landed dots close every gap (their splats grow to `closeCover` × their
     // spacing over `close` s; was a speckled shell, then the solid car at once: a jump) and the car's shadow comes
@@ -605,7 +605,6 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   }
 
   // ---- The real car's materials: coming in under the dots, evenly (a fine fade; no mask) ----
-  const CAP_LAYER = 7; // the hidden image's: the car and the lights only
   const B = {
     uBuildOn: { value: 1 },
     uBuildFade: { value: 0 },
@@ -615,7 +614,6 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const carSpots = []; // [light, its intensity]
   const unpatched = []; // meshes the build can't hide (shader materials): hidden till the car switches in
   car.traverse((o) => {
-    o.layers.enable(CAP_LAYER);
     if (o.isLight) carSpots.push([o, o.intensity]);
     if (!o.isMesh) return;
     const ms = Array.isArray(o.material) ? o.material : [o.material];
@@ -649,9 +647,6 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       m.needsUpdate = true;
     }
   });
-  scene.traverse((o) => {
-    if (o.isLight) o.layers.enable(CAP_LAYER); // (lit as it shows)
-  });
   // The hidden image of the car as it shows (colour and depth), from the camera.
   let capRT = null;
   const _capSize = new THREE.Vector2();
@@ -669,21 +664,22 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       rMat.uniforms.uCap.value = capRT.texture;
       rMat.uniforms.uCapDepth.value = capRT.depthTexture;
     }
-    const was = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), mask: camera.layers.mask,
+    const was = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(),
       bg: scene.background, vis: car.visible, shadow: renderer.shadowMap.needsUpdate, on: B.uBuildOn.value };
     renderer.getClearColor(_clear);
     car.visible = true;
     B.uBuildOn.value = 0; // (all of it)
     scene.background = null;
-    camera.layers.set(CAP_LAYER);
+    rPoints.visible = false; // (all of the scene but the dots: was the car and the lights only, which left out
+    // some of its light, so the dots came out redder than the car and it looked like drying as they went)
     renderer.shadowMap.needsUpdate = false; // (this frame's shadows as they are)
     renderer.setRenderTarget(capRT);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(scene, camera);
+    rPoints.visible = true;
     renderer.setRenderTarget(was.target);
     renderer.setClearColor(_clear, was.alpha);
-    camera.layers.mask = was.mask;
     scene.background = was.bg;
     car.visible = was.vis;
     B.uBuildOn.value = was.on;
