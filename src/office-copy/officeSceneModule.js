@@ -2110,7 +2110,9 @@ let _officeSceneAnimationFrame = 0;
        * (`endScale` × its distance), all seen from the desk's front (`yaw`, the camera `rise` × the distance over the
        * centre), with one ease over the whole shot.
        */
-      const OFFICE_INTRO_DUCK_SPRING = { yaw: -0.45, rise: 0.3, fov: 44, startMargin: 0.55, endScale: 1 }; // from the front-left (from the right the side panel is in the way)
+      // From the front-left (from the right the side panel is in the way); `near`: each framing's distance (× the one that
+      // fits it: the duck and slinky, the machine, the right side), close in for drama (was 1, 1, 1; rise was 0.3).
+      const OFFICE_INTRO_DUCK_SPRING = { yaw: -0.45, rise: 0.2, fov: 44, startMargin: 0.55, near: [0.6, 0.65, 0.8] };
       const OFFICE_INTRO_DUCK_SPRING_NAMES = ["duckBody", "officeSlinky"];
       /**
        * That shot frames the gum machine together with the rest of the desk's right side (was the machine alone, yaw
@@ -2449,9 +2451,9 @@ let _officeSceneAnimationFrame = 0;
         if (!rig.duckSpring || !rig.gumsMachine || !side) return (_gumsPath = null);
         const frame = (box, scale, margin) =>
           introFramePose(box, D.yaw, D.rise, D.fov, { pos: new THREE.Vector3(), look: new THREE.Vector3() }, scale, margin);
-        const a = frame(rig.duckSpring, 1, D.startMargin);
-        const b = frame(rig.gumsMachine, 1, OFFICE_INTRO_FRAME_MARGIN);
-        const c = frame(side, D.endScale, OFFICE_INTRO_FRAME_MARGIN);
+        const a = frame(rig.duckSpring, D.near[0], D.startMargin);
+        const b = frame(rig.gumsMachine, D.near[1], OFFICE_INTRO_FRAME_MARGIN);
+        const c = frame(side, D.near[2], OFFICE_INTRO_FRAME_MARGIN);
         _gumsPath = {
           pos: new THREE.CatmullRomCurve3([a.pos, b.pos, c.pos], false, "centripetal"),
           look: new THREE.CatmullRomCurve3([a.look, b.look, c.look], false, "centripetal"),
