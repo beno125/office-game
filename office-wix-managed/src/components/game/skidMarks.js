@@ -21,14 +21,14 @@ export const SKID_MARKS = {
   lift: 0.008, // above the ground (plus a polygon offset)
   on: CAR_ENGINE_SOUND.squealOn, // turn amount that starts the marks (the squeal's start) …
   off: CAR_ENGINE_SOUND.squealOff, // … and below which they stop
-  opacity: [0.08, 0.55], // the marks' darkness as the squeal starts / ends and at the turn's peak (was [0.62, 0.9])
+  opacity: [0.05, 0.38], // the marks' darkness as the squeal starts / ends and at the turn's peak (was [0.08, 0.55])
   peak: 0.85, // turn amount at which a mark is its darkest (from `off` up to this it darkens gradually)
   rise: 0.4, // s: a new squeal's marks darken in over this (faint at its start)
   life: 4.5, // s: gone after this …
   fadeFrom: 2.2, // … fading out from this age
   tread: 9, // tread stripes per unit along the strip
-  treadDepth: 0.25, // the stripes' lighter share
-  edge: 0.15, // share of the width (each side) that softens to the edge
+  treadDepth: 0.35, // the stripes' lighter share (was 0.25: a softer tread)
+  edge: 0.3, // share of the width (each side) that softens to the edge (was 0.15: softer edges)
 };
 
 /** A set for a scene whose cars are `size` times as big (the widths and steps scale). */

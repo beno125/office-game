@@ -34,6 +34,7 @@ import { createCameraDrag } from "../game/cameraDrag.js";
 import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
+import { addLightHalo } from "../game/lightHalo.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "./meetingRoomRockets.js";
 
@@ -2743,6 +2744,7 @@ function setupTableLightReflections(carRoot) {
   carRoot.traverse((node) => {
     if (!node.isMesh || node.name !== "lightBar1") return;
     if (_carLightBarMeshes.indexOf(node) < 0) _carLightBarMeshes.push(node);
+    addLightHalo(THREE, node, "bar"); // their glow (this scene has no bloom pass; game/lightHalo.js)
   });
 }
 

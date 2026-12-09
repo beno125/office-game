@@ -36,6 +36,7 @@ import { createOfficeHandWalkFx } from "./officeHandWalkFx.js";
 import { createOfficeHandWalkCamera } from "./officeHandWalkCamera.js";
 import { createOfficeHandWalkGait } from "./officeHandWalkGait.js";
 import { createSkidMarks, SKID_MARKS } from "../game/skidMarks.js";
+import { addLightHalo } from "../game/lightHalo.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
@@ -2093,7 +2094,16 @@ let _officeSceneAnimationFrame = 0;
        * closer it ends, `low` how far below the machine's centre the camera sits
        * (× its height). Was a fixed 5.6 → 5.0 radius, too close to read.
        */
-      const OFFICE_INTRO_GUMS = { yaw: -0.85, sweep: -0.35, push: 0.07, low: 0.08, fov: 44 };
+      const OFFICE_INTRO_GUMS = { yaw: -1.3, sweep: -0.2, push: 0.07, low: -0.75, fov: 44 };
+      /**
+       * That shot frames the gum machine together with the rest of the desk's right side (was the machine alone, yaw
+       * -0.85, sweep -0.35, low 0.08: from below its centre): the bottle, the pen holder and pens, the headphones, the
+       * certified card, the phone charger and the magnet, seen toward the side wall from a little above (low < 0).
+       */
+      const OFFICE_INTRO_RIGHT_SIDE_NAMES = [
+        "bottleBody", "bottleBase", "bottleCup", "panHolder", "pen1", "pen2", "headphonesBase", "headphonesEars",
+        "certifiedBody", "phoneCharger", "techDesignerMagnet",
+      ];
       /**
        * Orbit → pull-back (OFFICE_INTRO_ORBIT_PULLBACK_SEC), one ease over the
        * whole move: the camera starts low (`height` vs. the car's centre) at
@@ -2192,6 +2202,9 @@ let _officeSceneAnimationFrame = 0;
             return b;
           })(),
           gumsMachine,
+          rightSide: OFFICE_INTRO_RIGHT_SIDE_NAMES.map(box)
+            .filter(Boolean)
+            .reduce((acc, b) => acc.union(b), gumsMachine ? gumsMachine.clone() : new THREE.Box3()),
           gumsBase: gums
             ? gums.getCenter(new THREE.Vector3()).setY(gums.min.y)
             : look.clone(),
@@ -2264,7 +2277,7 @@ let _officeSceneAnimationFrame = 0;
         if (name === "gums") {
           const s = OFFICE_INTRO_GUMS;
           const e = introEaseSine(u);
-          const box = rig.gumsMachine;
+          const box = rig.rightSide && !rig.rightSide.isEmpty() ? rig.rightSide : rig.gumsMachine;
           const c = box.getCenter(_introBlindsAway);
           const h = box.max.y - box.min.y;
           const d = introFitDistance(box, s.fov, OFFICE_INTRO_FRAME_MARGIN) * (1 - s.push * e);
@@ -3966,6 +3979,41 @@ let _officeSceneAnimationFrame = 0;
       const LAND_CAM_SHAKE_DURATION = 0.35;
       const LAND_CAM_SHAKE_LOOK = 0.55;
       const CAR_DRIVEABLE_PROP_MAX_STEP = 0.65;
+      /**
+       * A thing standing on a prop the car drives onto (the duck on the dock) stops the car only once the car's bottom is
+       * up within this of that prop's top (was always: its box caught the car's nose while its wheels were still on the
+       * table, short of the dock's edge, so the dock could only be climbed away from it).
+       */
+      const CAR_STANDS_ON_CLIMB_SLACK = 0.15;
+      /**
+       * While the car climbs onto the prop such a thing stands on: its wheels kept out of the thing's box (world axes),
+       * each pushed out on its axis of least overlap and the car with it (it stops); true if one was.
+       */
+      function blockCarWheelsByBox(he, bx, bz) {
+        const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
+        let hit = false;
+        for (let wi = 0; wi < 4; wi++) {
+          const w = wheels[wi];
+          if (!w) continue;
+          const wr = (w._physRadius || WHEEL_RADIUS) * storedCarScale;
+          const dx = _wheelSyncWorldPos[wi].x - bx;
+          const dz = _wheelSyncWorldPos[wi].z - bz;
+          const ox = he.x + wr - Math.abs(dx);
+          const oz = he.z + wr - Math.abs(dz);
+          if (ox <= 0 || oz <= 0) continue;
+          const mx = ox < oz ? Math.sign(dx) * ox : 0;
+          const mz = ox < oz ? 0 : Math.sign(dz) * oz;
+          car.position.x += mx;
+          car.position.z += mz;
+          for (let k = 0; k < 4; k++) {
+            _wheelSyncWorldPos[k].x += mx;
+            _wheelSyncWorldPos[k].z += mz;
+          }
+          carState.speed = 0;
+          hit = true;
+        }
+        return hit;
+      }
       const CAR_STEP_SURF_DELTA_MIN = 0.004;
       const CAR_STEP_HEIGHT_LERP = 18;
       const CAR_STEP_TILT_LERP = 14;
@@ -9735,6 +9783,7 @@ let _officeSceneAnimationFrame = 0;
         panHolderPhysBody = _propBodies["panHolderPhysic"] || null;
         if (musaPhysBody) musaPhysBody._noClimb = true;
         if (duckBodyPhysBody) duckBodyPhysBody._noClimb = true;
+        if (duckBodyPhysBody && dockingStationPhysBody) duckBodyPhysBody._standsOn = dockingStationPhysBody; // it stands on the dock
         if (panHolderPhysBody) panHolderPhysBody._noClimb = true;
 
       }
@@ -11305,6 +11354,7 @@ let _officeSceneAnimationFrame = 0;
               node.material = phoneChargerLightMaterial;
             }
             node.position.y += 0.08;
+            node.visible = false; // the light itself isn't shown, only its glow on the cup (it still places that glow)
           }
         });
         patchPhoneChargerLightGlow(phoneChargerLightMaterial);
@@ -11323,15 +11373,16 @@ let _officeSceneAnimationFrame = 0;
        */
       const PHONE_CHARGER_GLOW = {
         periodSec: 2.6, // one slow breath
-        low: 0.2, // the glow at the pulse's low (× full)
+        low: 0.1, // the glow at the pulse's low (× full; was 0.2: a clearer blink)
         bloomWeight: 0.9, // bloom at full glow (0..1, thresholdBloom.js weight)
         edgeInner: 0.35, // the glow is full inside this share of the disc's radius…
         edgeOuter: 1.0, // …and fades out to here (the rim)
         edgeFloor: 0.15, // what's left of the glow at the rim
         cup: {
-          strength: 2.6, // the cup's glow at its centre (emissive, × the light's colour)
-          innerShare: 0.2, // full inside this × the light's radius…
-          outerShare: 2.5, // …fading out to zero here (soft, past the light's own rim)
+          strength: 1.5, // the cup's glow at its centre (emissive, × the light's colour; was 2.6: strong red turns pink-white in the tone mapping)
+          tint: 0.05, // the cup's own colour under the glow, at full glow (× its grey; was 1: the red read as pink)
+          innerShare: 0.5, // full inside this × the light's radius (was 0.2: a fuller disc of colour)…
+          outerShare: 1.5, // …fading out to zero here (soft, past the light's own rim; was 2.5: a smaller light)
           bloomWeight: 1.0, // bloom of the cup's glow at full (× the glow's falloff)
         },
       };
@@ -11393,6 +11444,7 @@ let _officeSceneAnimationFrame = 0;
               `#include <emissivemap_fragment>
               float cupGlowD = length(vCupGlowWorld.xz - uCupGlowCenter.xz) / uCupGlowRadius;
               cupGlowFall = 1.0 - smoothstep(${C.innerShare.toFixed(3)}, ${C.outerShare.toFixed(3)}, cupGlowD);
+              diffuseColor.rgb *= mix(1.0, ${C.tint.toFixed(3)}, uCupGlow * cupGlowFall); // a deep colour, not washed with the cup's grey (out to the glow's edge)
               cupGlowFall *= cupGlowFall; // softer toward the edge
               totalEmissiveRadiance += uCupGlowColor * (${C.strength.toFixed(3)} * uCupGlow * cupGlowFall);`,
             )
@@ -14523,6 +14575,9 @@ let _officeSceneAnimationFrame = 0;
         );
         decal.name = decalChildName;
         decal.renderOrder = 6;
+        // the same dark-mode desk light as the left page (it read darker than the left page without it: it is built
+        // after the desk's materials were set up, so it missed that light)
+        patchDeskRestoreMaterial(decal.material);
         page.add(decal);
         applyTextureAnisotropyToRoot(decal);
         scheduleRebuildBloomDarkenLists();
@@ -17704,6 +17759,7 @@ diffuseColor.a = 1.0;
                   tableSpawn.y = car.position.y;
                 }
                 applyTextureAnisotropyToRoot(car);
+                addLightHalo(THREE, car.getObjectByName("frontLights"), "front", car); // the headlights' glow (game/lightHalo.js)
                 const carBox = new THREE.Box3().setFromObject(car);
                 const carSize = carBox.getSize(new THREE.Vector3());
                 _macCarSize.copy(carSize);
@@ -18194,6 +18250,15 @@ diffuseColor.a = 1.0;
                 const propTop = by + he.y;
                 const carBottom = car.position.y - carBottomOffsetY;
                 if (carBottom >= propTop - 0.05) continue;
+                if (pb._standsOn) {
+                  const sup = pb._standsOn;
+                  const supHe = sup.shapes[0] ? getShapeHalfExtents(sup.shapes[0]) : null;
+                  if (supHe && carBottom < sup.position.y + supHe.y - CAR_STANDS_ON_CLIMB_SLACK) {
+                    // not up on it yet: only its wheels are kept out (its nose may reach over while it climbs)
+                    if (blockCarWheelsByBox(he, bx, bz)) anyOverlap = true;
+                    continue;
+                  }
+                }
                 const stepHeight = propTop - carBottom;
                 const allowDriveOnto =
                   pb._driveableStep != null &&
@@ -18741,6 +18806,46 @@ diffuseColor.a = 1.0;
       }
 
       const GUM_CAR_DISTURB_MS = 900;
+      /**
+       * The car's push on the gums: its physics bodies' speed is capped at maxVel (was 12: the car drives up to 17, so at
+       * speed the gums were pushed slower than it went); a gum it hits also gets kick × the car's speed toward it, once
+       * every everyMs, on top of the push (was none: it only left at the car's own speed, shoved aside).
+       */
+      const OFFICE_GUM_CAR_PUSH = { maxVel: 24, kick: 0.5, everyMs: 150 };
+      /** Kicks waiting for the end of the physics step: [body, vx, vz] (added after the solver, which would even them out). */
+      const _gumCarKicks = [];
+      let _gumCarKickHooked = false;
+      function applyGumCarKicks() {
+        for (let i = 0; i < _gumCarKicks.length; i++) {
+          const k = _gumCarKicks[i];
+          k[0].velocity.x += k[1];
+          k[0].velocity.z += k[2];
+        }
+        _gumCarKicks.length = 0;
+      }
+      /** A gum the car hit: the extra push away from the car (on the table plane), as hard as the car moves toward it. */
+      function kickGumFromCar(body, e) {
+        const P = OFFICE_GUM_CAR_PUSH;
+        const now = performance.now();
+        if (body._carKickAt && now - body._carKickAt < P.everyMs) return;
+        const c = e.contact;
+        let nx = c.ni.x;
+        let nz = c.ni.z;
+        if (c.bi === body) (nx = -nx), (nz = -nz); // from the car to the gum
+        const len = Math.hypot(nx, nz);
+        if (len < 0.3) return; // the car on top of it, not into it
+        nx /= len;
+        nz /= len;
+        const cv = e.body.velocity;
+        const along = cv.x * nx + cv.z * nz;
+        if (along <= 0) return;
+        body._carKickAt = now;
+        if (!_gumCarKickHooked && physicsWorld) {
+          physicsWorld.addEventListener("postStep", applyGumCarKicks);
+          _gumCarKickHooked = true;
+        }
+        _gumCarKicks.push([body, nx * along * P.kick, nz * along * P.kick]);
+      }
 
       function wakeGumFromCarHit(body) {
         if (!body) return;
@@ -18777,7 +18882,10 @@ diffuseColor.a = 1.0;
       let _tableGumHitAt = 0; // performance.now() of the last refill
       function bindGumCarCollide(body) {
         body.addEventListener("collide", (e) => {
-          if (e.body && e.body.material === carMaterial) wakeGumFromCarHit(body);
+          if (e.body && e.body.material === carMaterial) {
+            wakeGumFromCarHit(body);
+            kickGumFromCar(body, e);
+          }
           if (e.body && e.body.material === gumMaterial && e.body.id < body.id) return;
           const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
           const H = OFFICE_GUM_HIT_SOUND;
@@ -19574,7 +19682,7 @@ diffuseColor.a = 1.0;
               if (!w || !wb || !w._canonMesh) continue;
               w._canonMesh.getWorldPosition(_canonWorldPos);
               w._canonMesh.getWorldQuaternion(_canonWorldQuat);
-              const MAX_CAR_PHYS_VEL = 12;
+              const MAX_CAR_PHYS_VEL = OFFICE_GUM_CAR_PUSH.maxVel;
               let cvx = (_canonWorldPos.x - wb.position.x) * _syncInvDt;
               let cvy = (_canonWorldPos.y - wb.position.y) * _syncInvDt;
               let cvz = (_canonWorldPos.z - wb.position.z) * _syncInvDt;
@@ -19591,7 +19699,7 @@ diffuseColor.a = 1.0;
             if (canonBodyPhys && canonBodyMesh) {
               const cbCenter = _canonBodyBoxTmp.setFromObject(canonBodyMesh).getCenter(_canonWorldPos);
               canonBodyMesh.getWorldQuaternion(_canonWorldQuat);
-              const MAX_CAR_PHYS_VEL = 12;
+              const MAX_CAR_PHYS_VEL = OFFICE_GUM_CAR_PUSH.maxVel;
               let cvx = (_canonWorldPos.x - canonBodyPhys.position.x) * _syncInvDt;
               let cvy = (_canonWorldPos.y - canonBodyPhys.position.y) * _syncInvDt;
               let cvz = (_canonWorldPos.z - canonBodyPhys.position.z) * _syncInvDt;
