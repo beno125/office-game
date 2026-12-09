@@ -23,10 +23,15 @@ export const OFFICE_CHARGER_FLAME = {
   size: [1.1, 1.8], // a puff's size at the base …
   topSize: 0.35, // … × this at the top
   alpha: 0.75, // (the ring's 0.5)
-  glow: 1.6, // (the ring's 1.15)
+  glow: 1.9, // (the ring's 1.15; was 1.6)
   innerGlow: 0.9,
   noiseScale: 2.6,
   noiseSpeed: 0.55,
+  patch: 1, // each colour's patch round it: this share of its slice of the circle (1: its slice)
+  core: 0.35, // its puffs this share of the radius out at least (fewer on the axis, where they all overlap)
+  saturate: 1.8, // its colours' saturation × (over the white panel and table: as vivid as the ring's in the dark drawer)
+  white: 0, // the white added in its core (the ring's 0.15: here it washed it out)
+  dense: 0.6, // its density ^ this (under 1: more opaque, the background shows through less)
 };
 
 const SMOKE_VS = `
@@ -46,6 +51,7 @@ const SMOKE_VS = `
   }`;
 const SMOKE_FS = `
   uniform float uTime; uniform float uAlpha; uniform float uGlowS; uniform float uInner; uniform vec2 uNoise;
+  uniform float uSat; uniform float uWhite; uniform float uDense;
   varying vec2 vUv; varying vec3 vColor; varying float vSeed; varying float vA; varying float vCore;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
@@ -64,8 +70,10 @@ const SMOKE_FS = `
     // Rising noise (the flame's licks: upward).
     float n = fbm(vUv * uNoise.x + vec2(vSeed * 17.0, -uTime * uNoise.y) + fbm(vUv * 1.7 + vec2(0.0, -uTime * uNoise.y * 0.5)));
     float dens = soft * smoothstep(0.2, 0.75, n);
-    float a = dens * uAlpha * vA;
-    vec3 col = vColor * uGlowS * (0.65 + uInner * vCore) + vec3(0.15) * dens * vCore;
+    float a = clamp(pow(dens, uDense) * uAlpha * vA, 0.0, 1.0);
+    float l = dot(vColor, vec3(0.299, 0.587, 0.114));
+    vec3 sat = max(mix(vec3(l), vColor, uSat), vec3(0.0)); // as saturated as the ring's look in the dark drawer
+    vec3 col = sat * uGlowS * (0.65 + uInner * vCore) + vec3(uWhite) * dens * vCore;
     gl_FragColor = vec4(col, a);
   }`;
 
@@ -91,11 +99,13 @@ export function createOfficeChargerFlame({ THREE, scene, settings = OFFICE_CHARG
     u[i] = Math.random();
     speed[i] = rand(S.speed[0], S.speed[1]);
     height[i] = rand(S.height[0], S.height[1]);
-    angle[i] = Math.random() * Math.PI * 2;
-    radShare[i] = Math.sqrt(Math.random());
+    // Its colours in patches round it (each its own side, as in the ring: not blended into one in the middle).
+    const ci = i % TRANSITION_STRIP_COLORS.length;
+    angle[i] = ((ci + (Math.random() - 0.5) * S.patch) / TRANSITION_STRIP_COLORS.length) * Math.PI * 2;
+    radShare[i] = S.core + (1 - S.core) * Math.sqrt(Math.random());
     size[i] = rand(S.size[0], S.size[1]);
     aSeed[i] = Math.random();
-    col.set(TRANSITION_STRIP_COLORS[i % TRANSITION_STRIP_COLORS.length]);
+    col.set(TRANSITION_STRIP_COLORS[ci]);
     aColor[i * 3] = col.r;
     aColor[i * 3 + 1] = col.g;
     aColor[i * 3 + 2] = col.b;
@@ -114,6 +124,9 @@ export function createOfficeChargerFlame({ THREE, scene, settings = OFFICE_CHARG
       uInner: { value: S.innerGlow },
       uNoise: { value: new THREE.Vector2(S.noiseScale, S.noiseSpeed) },
       uScale: { value: 1 },
+      uSat: { value: S.saturate },
+      uWhite: { value: S.white },
+      uDense: { value: S.dense },
     },
     vertexShader: SMOKE_VS,
     fragmentShader: SMOKE_FS,
@@ -145,8 +158,6 @@ export function createOfficeChargerFlame({ THREE, scene, settings = OFFICE_CHARG
       u[i] += dt * speed[i];
       if (u[i] >= 1) {
         u[i] -= 1;
-        angle[i] = Math.random() * Math.PI * 2;
-        radShare[i] = Math.sqrt(Math.random());
       }
       const k = u[i];
       const r = (S.baseRadius + (S.topRadius - S.baseRadius) * k) * radShare[i];
