@@ -28,6 +28,11 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   count: 8000, // dots (was 6000: a denser shell of them over the car before it's solid)
   // Colours, low → high over the car (the reference: orange / red at the bottom, pink, violet, blue and cyan up top).
   colors: ["#ff5a1a", "#ff2448", "#d0189e", "#6a1cff", "#1f4dff", "#36c8ff"],
+  // Each dot in the colour of the car's part it lands on (and the ghost in each part's own; "gradient": the colours
+  // above, low → high, as it was). Dark parts lifted to `dark` (their dots would not show) where under `darkBelow`
+  // (luminance); each `saturate` × more saturated.
+  colorFrom: "car",
+  carColor: { dark: "#4a4f6e", darkBelow: 0.12, saturate: 1.25 },
   deep: "#14102e", // a landed dot facing the viewer: dim, the rims glow
   sparkle: 0.025, // share of white dots
   // On the screen: scattered all over it, drifting (`drift`: screen widths a second; `sway` its wobble), `dotPx`.
@@ -177,6 +182,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const totalArea = meshes.reduce((a, m) => a + m.area, 0) || 1;
   const local = new Float32Array(n * 3);
   const normal = new Float32Array(n * 3);
+  const partCol = new Float32Array(n * 3); // its part's colour (linear)
   {
     let k = 0;
     const p = new THREE.Vector3();
@@ -187,7 +193,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       const want = mi === meshes.length - 1 ? n - k : Math.round((m.area / totalArea) * n);
       const toCar = new THREE.Matrix4().multiplyMatrices(invCar, m.o.matrixWorld);
       nm.getNormalMatrix(toCar);
+      const mat = Array.isArray(m.o.material) ? m.o.material[0] : m.o.material;
+      const mc = mat && mat.color ? mat.color : new THREE.Color(1, 1, 1);
       for (let j = 0; j < want && k < n; j++, k++) {
+        mc.toArray(partCol, k * 3);
         m.sampler.sample(p, q);
         p.applyMatrix4(toCar);
         q.applyMatrix3(nm).normalize();
@@ -223,6 +232,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   const stops = S.colors.map((c) => new THREE.Color(c));
   const stopsRaw = S.colors.map((c) => new THREE.Color().setHex(new THREE.Color(c).getHex(), THREE.LinearSRGBColorSpace));
   const cL = new THREE.Color();
+  const _dark = new THREE.Color(S.carColor.dark);
   const cS = new THREE.Color();
   const lerpStops = (arr, h, out) => {
     const x = Math.min(0.9999, Math.max(0, h)) * (arr.length - 1);
@@ -233,8 +243,20 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   for (let i = 0; i < n; i++) {
     const px = (local[i * 3] - box.min.x) / sx, py = (local[i * 3 + 1] - box.min.y) / sy, pz = (local[i * 3 + 2] - box.min.z) / sz;
     const h = Math.min(1, Math.max(0, py + (Math.random() - 0.5) * 0.18));
-    lerpStops(stops, h, cL).toArray(gradL, i * 3);
-    lerpStops(stopsRaw, h, cS).toArray(gradS, i * 3);
+    if (S.colorFrom === "car") {
+      // Its part's colour, a little more saturated, dark ones lifted (so they show).
+      const CC = S.carColor;
+      cL.fromArray(partCol, i * 3);
+      const hsl = cL.getHSL({});
+      cL.setHSL(hsl.h, Math.min(1, hsl.s * CC.saturate), hsl.l);
+      const lum = 0.2126 * cL.r + 0.7152 * cL.g + 0.0722 * cL.b;
+      if (lum < CC.darkBelow) cL.lerp(_dark, 1 - lum / CC.darkBelow);
+      cL.toArray(gradL, i * 3);
+      cS.copy(cL).convertLinearToSRGB().toArray(gradS, i * 3); // (the screen's target: sRGB values as they are)
+    } else {
+      lerpStops(stops, h, cL).toArray(gradL, i * 3);
+      lerpStops(stopsRaw, h, cS).toArray(gradS, i * 3);
+    }
     spark[i] = Math.random() < S.sparkle ? 1 : 0;
     seed[i] = Math.random();
     order[i] = patchAt(px, py, pz, R.patch) * (1 - R.mix) + Math.random() * R.mix;
@@ -532,6 +554,10 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     uBuildSoft: { value: R.soft },
     uBuildRim: { value: R.rim },
     uBuildFrame: { value: 0 },
+    uBuildOwn: { value: S.colorFrom === "car" ? 1 : 0 },
+    uBuildGlowK: { value: R.glow },
+    uBuildDark: { value: new THREE.Color(S.carColor.dark) },
+    uBuildDarkBelow: { value: S.carColor.darkBelow },
     uBuildLow: { value: new THREE.Color(R.low).multiplyScalar(R.glow) },
     uBuildHigh: { value: new THREE.Color(R.high).multiplyScalar(R.glow) },
   };
@@ -554,7 +580,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
           "uniform mat4 uToCar;\nvarying vec3 vBuildP;\n" +
           sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n  vBuildP = (uToCar * modelMatrix * vec4(transformed, 1.0)).xyz;");
         sh.fragmentShader =
-          "uniform float uBuildOn; uniform float uBuildQ; uniform vec3 uBuildMin; uniform vec3 uBuildSize; uniform float uBuildPatch; uniform float uBuildMix; uniform float uBuildGrain; uniform float uBuildSoft; uniform float uBuildRim; uniform float uBuildFrame; uniform float uBuildEdge; uniform vec3 uBuildLow; uniform vec3 uBuildHigh;\nvarying vec3 vBuildP;\n" +
+          "uniform float uBuildOn; uniform float uBuildQ; uniform vec3 uBuildMin; uniform vec3 uBuildSize; uniform float uBuildPatch; uniform float uBuildMix; uniform float uBuildGrain; uniform float uBuildSoft; uniform float uBuildRim; uniform float uBuildFrame; uniform float uBuildEdge; uniform vec3 uBuildLow; uniform vec3 uBuildHigh; uniform float uBuildOwn; uniform float uBuildGlowK; uniform vec3 uBuildDark; uniform float uBuildDarkBelow;\nvarying vec3 vBuildP;\n" +
           PATCH_GLSL +
           "\n" +
           sh.fragmentShader
@@ -585,12 +611,16 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
   #else
     float bRim = 0.5;
   #endif
+  if (uBuildOwn > 0.5) { // its own colour (as its dots), dark lifted
+    float bL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    bCol = mix(diffuseColor.rgb, uBuildDark, 1.0 - clamp(bL / uBuildDarkBelow, 0.0, 1.0)) * uBuildGlowK;
+  }
   vec3 bGhost = bCol * (0.35 + uBuildRim * bRim * bRim);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, bGhost, bEdge);
 }
 #include <dithering_fragment>`);
       };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild5";
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : "") + "|carBuild6";
       m.needsUpdate = true;
     }
   });
