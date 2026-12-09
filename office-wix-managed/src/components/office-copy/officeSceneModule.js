@@ -2619,6 +2619,7 @@ let _officeSceneAnimationFrame = 0;
         const active = t >= on && t < start + sec - OFFICE_INTRO_HAND_FX_END_SEC;
         if (active && !_introHandFxStarted) {
           _introHandFxStarted = true;
+          playHandWalkWarningAnimation(); // its short move as its green flame comes on (as when the car hits it)
           initHandWalkSmallFxFlameOn();
         }
         _introHandFxDemo = active ? 1 : 0;
@@ -4226,6 +4227,11 @@ let _officeSceneAnimationFrame = 0;
         }
       }
 
+      /** The intro's hand shot: its short move (playHandWalkWarningAnimation, as its flame comes on) still playing. */
+      function isIntroHandMovePlaying() {
+        return officeIntro.state === "playing" && !!_officeArmatureAction && _officeArmatureAction.isRunning();
+      }
+
       function stopOfficeArmatureAnimation() {
         if (_officeArmatureAction) {
           _officeArmatureAction.stop();
@@ -4683,7 +4689,8 @@ let _officeSceneAnimationFrame = 0;
         const inside = _handWalkTriggerBox.containsPoint(car.position);
         if (!inside) {
           _handWalkTriggerWasInside = false;
-          if (_handWalkZPhase === 0 && _handHitT < 0 && _handIdle.phase === "wait") stopOfficeArmatureAnimation(); // not while a hit's move or the idle move plays
+          if (_handWalkZPhase === 0 && _handHitT < 0 && _handIdle.phase === "wait" && !isIntroHandMovePlaying())
+            stopOfficeArmatureAnimation(); // not while a hit's move, the idle move or the intro's move plays
           if (_handWalkZTriggeredThisVisit && _handWalkZPhase === 0) {
             resetHandWalkTriggerCycle();
           } else if (!_handWalkZTriggeredThisVisit) {
