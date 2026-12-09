@@ -27,6 +27,8 @@ export const OFFICE_HAND_WARN_SPARKS = {
   rim: 1.4, // their green × this (drawn over what is behind them: green on the white monitor too, where light added is lost)
   brightness: 15, // their hot core: HDR (over the bloom threshold: they glow)
   flicker: 0.45, // their brightness flickers by this much
+  // Optional (the charger's): `colors` (a list: each spark one of them at random; none: all `color`), and `cone`
+  // (degrees: each flies up in a random direction up to this far off straight up, at its `rise` speed; none: straight up).
 };
 
 /** Over what is behind (premultiplied) on the colour only: the HDR image's alpha (the bloom weight, thresholdBloom.js) stays as it is. */
@@ -52,6 +54,10 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
   const age = new Float32Array(n).fill(1e9);
   const life = new Float32Array(n).fill(1);
   const seed = new Float32Array(n);
+  const colorAttr = new Float32Array(n * 3);
+  const palette = (S.colors && S.colors.length ? S.colors : [S.color]).map((c) => new THREE.Color(c));
+  for (let i = 0; i < n; i++) palette[0].toArray(colorAttr, i * 3);
+  const cone = ((S.cone || 0) * Math.PI) / 180;
   let next = 0;
   let time = 0;
   let owed = 0;
@@ -62,21 +68,29 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
   geo.setAttribute("position", aPos);
   geo.setAttribute("size", aSize);
   geo.setAttribute("alpha", aAlpha);
+  const aColor = new THREE.BufferAttribute(colorAttr, 3).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute("aColor", aColor);
   const viewH = { value: 1 };
-  const green = new THREE.Color(S.color);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: green.clone().multiplyScalar(S.rim) },
-      uHot: { value: green.clone().lerp(new THREE.Color(1, 1, 1), 0.25).multiplyScalar(S.brightness) },
+      uRim: { value: S.rim },
+      uBright: { value: S.brightness },
       uViewH: viewH,
     },
     vertexShader: `
       attribute float size;
       attribute float alpha;
+      attribute vec3 aColor;
       uniform float uViewH;
+      uniform float uRim;
+      uniform float uBright;
       varying float vA;
+      varying vec3 vColor;
+      varying vec3 vHot;
       void main() {
         vA = alpha;
+        vColor = aColor * uRim;
+        vHot = mix(aColor, vec3(1.0), 0.25) * uBright;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         float px = size * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
@@ -84,15 +98,15 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
         vA *= min(1.0, px); // under a pixel: dimmer, not bigger
       }`,
     fragmentShader: `
-      uniform vec3 uColor;
-      uniform vec3 uHot;
       varying float vA;
+      varying vec3 vColor;
+      varying vec3 vHot;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         if (d > 1.0) discard;
         float cov = (1.0 - smoothstep(0.55, 1.0, d)) * clamp(vA, 0.0, 1.0); // a round dot
         float hot = 1.0 - smoothstep(0.0, 0.5, d); // its hot core
-        vec3 c = mix(uColor, uHot, hot * hot);
+        vec3 c = mix(vColor, vHot, hot * hot);
         gl_FragColor = vec4(c * cov, cov);
       }`,
     transparent: true,
@@ -124,6 +138,16 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
     vel[i * 3] = Math.cos(a) * b;
     vel[i * 3 + 1] = rand(S.rise[0], S.rise[1]);
     vel[i * 3 + 2] = Math.sin(a) * b;
+    if (cone > 0) {
+      // Up, in a random direction (up to `cone` off straight up).
+      const tilt = Math.acos(1 - Math.random() * (1 - Math.cos(cone)));
+      const az = Math.random() * Math.PI * 2;
+      const v = vel[i * 3 + 1];
+      vel[i * 3] += Math.sin(tilt) * Math.cos(az) * v;
+      vel[i * 3 + 1] = Math.cos(tilt) * v;
+      vel[i * 3 + 2] += Math.sin(tilt) * Math.sin(az) * v;
+    }
+    if (palette.length > 1) palette[Math.floor(Math.random() * palette.length)].toArray(colorAttr, i * 3);
     age[i] = 0;
     life[i] = rand(S.life[0], S.life[1]);
     size[i] = S.size[0] + (S.size[1] - S.size[0]) * Math.pow(Math.random(), S.sizeSkew);
@@ -200,7 +224,7 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
       alpha[i] = Math.min(1, t / 0.08) * (1 - t * t) * flick;
     }
     points.visible = live > 0;
-    if (live > 0) aPos.needsUpdate = aSize.needsUpdate = aAlpha.needsUpdate = true;
+    if (live > 0) aPos.needsUpdate = aSize.needsUpdate = aAlpha.needsUpdate = aColor.needsUpdate = true;
   }
 
   function dispose() {

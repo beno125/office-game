@@ -12608,14 +12608,17 @@ let _officeSceneAnimationFrame = 0;
         sparks: {
           ...OFFICE_HAND_WARN_SPARKS,
           color: 0x4f6cff, // the effect's blue
+          colors: TRANSITION_STRIP_COLORS, // the smoke's colours, each spark one at random (was all the blue above)
+          cone: 40, // up, in random directions up to this far off straight up (was straight up)
           max: 1000, // (was 420)
           perSec: 400, // more of them (was 170)
           growth: 1, // all of them as it shows
           radius: 0.55 * 1.4, // (× CHARGER_FX.scale)
           lift: [-0.6 * 1.4, 1.6 * 1.4], // over the effect's base (CHARGER_EFFECT_ABOVE_CUP over the cup)
           burst: [0.15, 0.7],
-          rise: [0.5, 1.5],
-          life: [0.6, 1.5],
+          rise: [1.2, 2.6], // higher (was 0.5–1.5)
+          float: 0.9, // (was 0.6)
+          life: [0.9, 2.0], // (was 0.6–1.5)
           size: [0.006, 0.06], // smaller: small to very small (was 0.015–0.1)
           sizeSkew: 3, // most of them tiny (was 2.6)
           brightness: 16,
