@@ -12590,6 +12590,8 @@ let _officeSceneAnimationFrame = 0;
         lightColor: 0x3a78ff, // electric blue
         saturate: 1.9,
         hot: 0.9,
+        buildSec: 2.5, // it builds up to its full look over this long once the car is on the charger (was ~0.15 s)
+        buildEase: 1.6, // … eased in (a small start, growing faster)
         puffSize: 0.45, // its glowing points this share of their size (was 1): the ring's particles, round its smoke (officeChargerFlame.js)
         scale: 1.4, // the whole effect this much bigger (its column, its puffs and the sparks' cloud; was 1)
         pointsFrom: [0.9, 1.8], // its glowing points faded in between these heights (its own units; was from 0 over 0.3): none low down, where the big ones hid the smoke
@@ -12623,6 +12625,8 @@ let _officeSceneAnimationFrame = 0;
           life: [0.9, 2.0], // (was 0.6–1.5)
           size: [0.006, 0.06], // smaller: small to very small (was 0.015–0.1)
           sizeSkew: 3, // most of them tiny (was 2.6)
+          smallRise: 1.2, // the smaller they are the higher they fly: the smallest rise × (1 + this) (was all alike) …
+          smallLife: 0.6, // … and live × (1 + this) longer
           brightness: 16,
         },
       };
@@ -12886,9 +12890,10 @@ let _officeSceneAnimationFrame = 0;
       function updateChargerEffect(dt, cupWorldPos, touching) {
         const around = updateChargerCarObstacle(dt);
         const fadeTarget = touching ? 1 : 0;
-        _chargerFxFade +=
-          (fadeTarget - _chargerFxFade) * Math.min(1, dt * 6.5);
-        const f = THREE.MathUtils.clamp(_chargerFxFade, 0, 1);
+        // Builds up while the car stands on it (over CHARGER_FX.buildSec, eased in; was in ~0.15 s), and goes out fast.
+        if (touching) _chargerFxFade = Math.min(1, _chargerFxFade + dt / CHARGER_FX.buildSec);
+        else _chargerFxFade += (fadeTarget - _chargerFxFade) * Math.min(1, dt * 6.5);
+        const f = THREE.MathUtils.clamp(_chargerFxFade, 0, 1) ** CHARGER_FX.buildEase;
         chargerParticles.visible = f > 0.01;
         chargerParticleMat.uniforms.uFade.value = f;
         chargerParticleMat.uniforms.uGlow.value = CHARGER_FX.glow / (1 - CHARGER_FX.dim * f); // as bright as before in the darker scene

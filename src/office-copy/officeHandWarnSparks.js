@@ -28,7 +28,7 @@ export const OFFICE_HAND_WARN_SPARKS = {
   rim: 1.4, // their green × this (drawn over what is behind them: green on the white monitor too, where light added is lost)
   brightness: 15, // their hot core: HDR (over the bloom threshold: they glow)
   flicker: 0.45, // their brightness flickers by this much
-  // Optional (the charger's): `colors` (a list: each spark one of them at random; none: all `color`), and `cone`
+  // Optional (the charger's): `smallRise` / `smallLife` (the smallest fly higher and live longer), `colors` (a list: each spark one of them at random; none: all `color`), and `cone`
   // (degrees: each flies up in a random direction up to this far off straight up, at its `rise` speed; none: straight up).
 };
 
@@ -151,7 +151,11 @@ export function createOfficeHandWarnSparks({ THREE, scene, settings = OFFICE_HAN
     if (palette.length > 1) palette[Math.floor(Math.random() * palette.length)].toArray(colorAttr, i * 3);
     age[i] = 0;
     life[i] = rand(S.life[0], S.life[1]);
-    size[i] = S.size[0] + (S.size[1] - S.size[0]) * Math.pow(Math.random(), S.sizeSkew);
+    const sk = Math.pow(Math.random(), S.sizeSkew);
+    size[i] = S.size[0] + (S.size[1] - S.size[0]) * sk;
+    // Optional: the smaller the higher (`smallRise`) and longer (`smallLife`).
+    if (S.smallRise) vel[i * 3 + 1] *= 1 + S.smallRise * (1 - sk);
+    if (S.smallLife) life[i] *= 1 + S.smallLife * (1 - sk);
     seed[i] = Math.random();
   }
 
