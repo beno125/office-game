@@ -20,13 +20,13 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const OFFICE_INTRO_PARTICLE_CAR = {
   enabled: true, // false: revert to the intro without it
-  sec: 14, // its shot (after the opening; was 16: the car comes in faster)
+  sec: 14.5, // its shot (after the opening; was 14: the build slower)
   // Its camera (officeSceneModule.js): the screen and the car's place in frame (from `yaw`, `rise` up, `fov`; pushing
   // in from `dist` to `distEnd` × the fit) until `carFrom` s, then over `blendSec` onto the car (from `carYaw`,
   // `carRise` up, `carFov`, `carDist` × its fit, closing in to `carDistEnd` by the end).
   view: { yaw: 0.42, rise: 0.16, fov: 44, dist: 1.12, distEnd: 1.0, carFrom: 6.9, blendSec: 3.2, // (was 3.6, 2.4)
     carYaw: 0.75, carRise: 0.32, carFov: 40, carDist: 1.35, carDistEnd: 1.15 },
-  count: 30000, // dots (was 16000: a layer of tiny ones added over the drying)
+  count: 45000, // dots (was 30000: smaller ones build the car, finer)
   small: { share: 0.35, scale: 0.5 }, // that share of them `scale` × the size (was 0.65 of 16000)
   // Tiny ones (that share, `scale` × the size).
   tiny: { share: 0.47, scale: 0.26 }, // (they stay on the car longer: assemble.tinyHold)
@@ -70,8 +70,10 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // `flyGlow` × brighter. Landing, each spreads into a splat (`cover` × the spacing between them: they close the
   // car's surface), so the dots themselves make the car; once all are in, the car switches in under them (`carIn`
   // s: at once, unseen, as they match it; no fade), and they go, each at its own time (`dotsOut` s, over `dotFade`).
-  build: { land: [7.4, 10.6], carIn: [10.9, 10.92], dotsOut: [11.0, 11.9], dotFade: 0.4, shrink: 0.3,
-    flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.35 },
+  // `flyEase`: their flight eases in and out (the higher, the softer its start and end; was eased out only).
+  // `settle`: the share of its flight over which a landing dot spreads into its splat (slower: more of it).
+  build: { land: [7.4, 12.0], carIn: [12.3, 12.32], dotsOut: [12.4, 13.4], dotFade: 0.4, shrink: 0.3, // (were 7.4-10.6, 10.9, 11.0-11.9)
+    flyGlow: 1.6, capScale: 0.5, behind: 0.05, cover: 1.25, flyEase: 2.4, settle: 0.25 }, // (cover was 1.35, settle 0.12)
   // In the room
   dotSize: 0.032, // world units
   brightness: 2.2, // HDR (the bloom's glow)
@@ -471,6 +473,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uBehind: { value: R.behind },
       uFlyGlow: { value: R.flyGlow },
       uSplat: { value: R.cover * Math.sqrt(totalArea / n) }, // a landed dot's size (world units)
+      uFlyEase: { value: R.flyEase },
+      uSettle: { value: R.settle },
     },
     vertexShader: `
       attribute vec3 aStart; attribute vec3 aNormal; attribute vec3 aGrad; attribute float aSpark;
@@ -478,13 +482,14 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uniform float uTime; uniform mat4 uCar; uniform float uViewH; uniform float uSize;
       uniform float uArc; uniform float uScatter; uniform vec3 uDeep; uniform float uDotFade; uniform float uShrink; uniform float uMaxPx;
       uniform sampler2D uCap; uniform sampler2D uCapDepth; uniform float uCapOn; uniform float uNear; uniform float uFar;
-      uniform float uBehind; uniform float uBright; uniform float uFlyGlow; uniform float uSplat;
+      uniform float uBehind; uniform float uBright; uniform float uFlyGlow; uniform float uSplat; uniform float uFlyEase; uniform float uSettle;
       varying vec3 vC; varying float vA; varying float vHot; varying float vSolid;
       #include <packing>
       ${COMMON_FN}
       void main() {
         float k = clamp((uTime - aLeave) / aDur, 0.0, 1.0);
-        float e = 1.0 - pow(1.0 - k, 1.6); // out steady, settling in (was 2.2: out fast)
+        float kA = pow(k, uFlyEase);
+        float e = kA / (kA + pow(1.0 - k, uFlyEase)); // eased in and out (was eased out only)
         vec3 b = (uCar * vec4(position, 1.0)).xyz;
         vec3 a = aStart;
         float L = distance(a, b);
@@ -520,7 +525,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
         float gone = smoothstep(aGone, aGone + uDotFade, uTime);
         vA = (uTime >= aLeave ? 1.0 : 0.0) * (1.0 - gone) * seen;
         // Landing, it spreads into a splat (they close the car's surface), its edge firmer.
-        vSolid = uCapOn > 0.5 ? smoothstep(0.88, 1.0, k) : 0.0;
+        vSolid = uCapOn > 0.5 ? smoothstep(1.0 - uSettle, 1.0, k) : 0.0;
         float px = mix(uSize * aScale, uSplat, vSolid) * projectionMatrix[1][1] * 0.5 * uViewH / max(0.05, -mv.z);
         gl_PointSize = vA <= 0.0 ? 0.0 : clamp(px * mix(0.8 + 0.5 * rim, 1.0, vSolid) * (1.0 - uShrink * gone), 1.0, mix(uMaxPx, 64.0, vSolid));
         vA *= min(1.0, px);
