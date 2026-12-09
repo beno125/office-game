@@ -35,13 +35,17 @@ export const OFFICE_INTRO_PARTICLE_CAR = {
   // Into the screen from all round its edges, at random (each from a random point on them; was the nearest edge,
   // four triangles): from `from` s (+ up to `jitter`), `sec` + `perDist` × its way in (screen widths) long, from
   // `off` beyond the edge; `flash` × brighter and `grow` × bigger as it flies in, `trail` ghosts `trailGap` s apart.
-  enter: { from: 0.2, jitter: 1.8, sec: 0.5, perDist: 0.8, // (was 0.1, 0.9, 0.3, 0.45)
-     off: [0.02, 0.2], flash: 2.2, grow: 1.8, trail: 3, trailGap: 0.03 },
+  // Few at first, more and more (`rise`: when each starts is from + jitter × random^(1 / rise); 1: evenly, was), each
+  // on its own curved way (`bend`: its swerve, screen widths at most), `ease` how hard it slows into its place
+  // (was 4: in very fast).
+  enter: { from: 0.2, jitter: 2.8, sec: 0.9, perDist: 1.1, rise: 2.2, bend: 0.22, ease: 2.2, // (was 0.2, 1.8, 0.5, 0.8)
+     off: [0.02, 0.35], flash: 2.2, grow: 1.8, trail: 3, trailGap: 0.035 }, // (off was [0.02, 0.2])
   // Then toward the middle (`from` … `to` s), into a soft, uneven cloud (was each scaled toward it: a square): each
   // dot to its own place round the middle, the way it was from it, `sigma` (screen heights) out at random (denser
   // in the middle, thinning out), its edge uneven (`lobes`), `wide` × wider than high; the cloud slowly turning
   // (`swirl` rad a second) and each dot wandering (`wander` screen heights).
-  gather: { from: 3.6, to: 5.6, sigma: 0.15, lobes: 0.28, wide: 1.35, swirl: 0.22, wander: 0.018 },
+  gather: { from: 4.4, to: 5.9, // (was 3.6, 5.6: after they're all in)
+    sigma: 0.15, lobes: 0.28, wide: 1.35, swirl: 0.22, wander: 0.018 },
   // Gathered, it charges up before the burst: `glow` × brighter and `pulse` × throbbing over the last `sec` s.
   charge: { sec: 0.9, glow: 1.9, pulse: 0.25 },
   // Times (s into the shot; were 1.5-2.6 gathering, 2.7-3.1 burst, 4.0-6.6 landing)
@@ -254,7 +258,7 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
     const f = per % 1, side = Math.floor(per);
     const fu = side === 0 ? -off : side === 1 ? 1 + off : f;
     const fv = side < 2 ? f : side === 2 ? -off : 1 + off;
-    enterA[i * 4] = E.from + Math.random() * E.jitter;
+    enterA[i * 4] = E.from + E.jitter * Math.pow(Math.random(), 1 / E.rise);
     enterA[i * 4 + 1] = E.sec + Math.hypot(tu - fu, tv - fv) * E.perDist * (0.8 + 0.4 * Math.random());
     enterA[i * 4 + 2] = fu;
     enterA[i * 4 + 3] = fv;
@@ -292,6 +296,8 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       uSway: { value: scr.sway },
       uFlash: { value: S.enter.flash },
       uGrow: { value: S.enter.grow },
+      uBend: { value: S.enter.bend },
+      uEase: { value: S.enter.ease },
       uGhost: { value: 0 }, // 0: the dot itself; > 0: a trail ghost (that share faded, only while flying in)
       uGather: { value: 0 },
       uCharge: { value: 0 },
@@ -304,14 +310,18 @@ export function createOfficeIntroParticleCar({ THREE, scene, car, screenMesh, li
       attribute vec4 aScr; attribute float aPh; attribute vec3 aGrad; attribute float aSpark; attribute float aLeave; attribute float aSeed;
       attribute vec4 aEnter; attribute vec2 aGTarget;
       uniform float uTime; uniform float uDotPx; uniform float uSway; uniform float uFlash; uniform float uGrow; uniform float uGhost;
+      uniform float uBend; uniform float uEase;
       uniform float uGather; uniform float uGFrom; uniform float uGSwirl; uniform float uGWander; uniform float uAspect;
       varying vec3 vC; varying float vA;
       void main() {
         vec2 uv = fract(aScr.xy + aScr.zw * uTime + uSway * vec2(sin(uTime * 1.3 + aPh), cos(uTime * 1.1 + aPh * 1.7)));
         // Flying in from its edge: fast, settling into its place.
         float k = clamp((uTime - aEnter.x) / aEnter.y, 0.0, 1.0);
-        float e = 1.0 - pow(1.0 - k, 4.0);
-        uv = mix(aEnter.zw, uv, e);
+        float e = 1.0 - pow(1.0 - k, uEase);
+        vec2 dIn = uv - aEnter.zw;
+        vec2 side = normalize(vec2(-dIn.y, dIn.x) + 1e-5);
+        float bend = (fract(aSeed * 91.7) - 0.5) * 2.0 * uBend; // its own swerve (either way)
+        uv = mix(aEnter.zw, uv, e) + side * bend * sin(3.14159 * e);
         // Toward the middle (a loose cloud: each its own scale), turning a little.
         if (uGather > 0.0) {
           float a = uGSwirl * max(0.0, uTime - uGFrom), c = cos(a), s = sin(a);
