@@ -2104,6 +2104,14 @@ let _officeSceneAnimationFrame = 0;
        */
       const OFFICE_INTRO_GUMS = { yaw: -1.3, sweep: -0.2, push: 0.07, low: -0.75, fov: 44 };
       /**
+       * It opens on the duck and the slinky (on the dock, left of the machine at the desk's back: framed from in front,
+       * `yaw` round from +z, at `fit` × the distance that fits them, `high` × their height over their centre) and moves
+       * on to its old framing of the right side (where it ends, as before), the look and the camera gliding from one
+       * to the other (was a near still shot on the right side only).
+       */
+      const OFFICE_INTRO_DUCK_SPRING = { yaw: 0.35, fit: 1.15, high: 0.6 };
+      const OFFICE_INTRO_DUCK_SPRING_NAMES = ["duckBody", "officeSlinky"];
+      /**
        * That shot frames the gum machine together with the rest of the desk's right side (was the machine alone, yaw
        * -0.85, sweep -0.35, low 0.08: from below its centre): the bottle, the pen holder and pens, the headphones, the
        * certified card, the phone charger and the magnet, seen toward the side wall from a little above (low < 0).
@@ -2158,6 +2166,8 @@ let _officeSceneAnimationFrame = 0;
       let _officeCarLoadedAt = 0;
       const _introBlindsLook = new THREE.Vector3();
       const _introBlindsAway = new THREE.Vector3();
+      const _introGumsFrom = new THREE.Vector3();
+      const _introGumsPos = new THREE.Vector3();
       const _introArrivalTo = new THREE.Vector3();
 
       function buildOfficeIntroRig() {
@@ -2213,6 +2223,9 @@ let _officeSceneAnimationFrame = 0;
           rightSide: OFFICE_INTRO_RIGHT_SIDE_NAMES.map(box)
             .filter(Boolean)
             .reduce((acc, b) => acc.union(b), gumsMachine ? gumsMachine.clone() : new THREE.Box3()),
+          duckSpring: OFFICE_INTRO_DUCK_SPRING_NAMES.map(box)
+            .filter(Boolean)
+            .reduce((acc, b) => (acc ? acc.union(b) : b.clone()), null),
           gumsBase: gums
             ? gums.getCenter(new THREE.Vector3()).setY(gums.min.y)
             : look.clone(),
@@ -2292,6 +2305,17 @@ let _officeSceneAnimationFrame = 0;
           const yaw = s.yaw + s.sweep * e;
           out.pos.set(c.x + Math.sin(yaw) * d, c.y - h * s.low, c.z + Math.cos(yaw) * d);
           out.look.copy(c);
+          if (rig.duckSpring) {
+            // From the duck and the slinky (in front of them) on to that framing.
+            const D = OFFICE_INTRO_DUCK_SPRING;
+            const k = introSmoother(u);
+            const dc = rig.duckSpring.getCenter(_introGumsFrom);
+            const dh = rig.duckSpring.max.y - rig.duckSpring.min.y;
+            const dd = introFitDistance(rig.duckSpring, s.fov, OFFICE_INTRO_FRAME_MARGIN) * D.fit;
+            _introGumsPos.set(dc.x + Math.sin(D.yaw) * dd, dc.y + dh * D.high, dc.z + Math.cos(D.yaw) * dd);
+            out.pos.lerpVectors(_introGumsPos, out.pos, k);
+            out.look.lerpVectors(dc, c, k);
+          }
           out.fov = s.fov;
           out.roll = 0;
           return out;
