@@ -4024,7 +4024,7 @@ let _officeSceneAnimationFrame = 0;
 
       const MAX_STEER_DEG = 28;
       const MAX_STEER_RAD = (MAX_STEER_DEG * Math.PI) / 180;
-      const CAR_SCALE_MULTIPLIER = 1.3; // the car's size on the desk (was 1.24)
+      const CAR_SCALE_MULTIPLIER = 1.36; // the car's size on the desk (was 1.3; 1.24 before)
       /** The car's size against the 1.24 the fixed car-sized values (the hit sparks) were tuned for. */
       const CAR_SIZE_SHARE = CAR_SCALE_MULTIPLIER / 1.24;
       const carState = {
