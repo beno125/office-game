@@ -132,7 +132,14 @@ export const MR_ROCKETS = {
   chipFriction: 0.55, // … and of its sliding speed it keeps
   chipLife: [1.2, 2.1], // s each lasts …
   chipShrinkSec: 0.35, // … shrinking away over its last this many s
-  chipMax: 180, // at once (was 120) (the oldest reused past this)
+  chipMax: 180, // at once (was 120)
+  // Motion blur on the chips flying near the camera: fading copies of each along its way, as a camera's shutter sees it
+  chipBlurNear: 1.8, // within this far of the camera (car lengths) … (full at 60% of it)
+  chipBlurSec: 0.05, // … the shutter (s of real time: in slow motion a shorter streak, as it's slower …
+  chipBlurMinScale: 0.5, // … but no shorter than at this game speed: a streak that shows in the slow motion too)
+  chipBlurMax: 2.2, // … the streak at most this many of its own sizes long
+  chipBlurGhosts: 8, // … this many copies along it (overlapping: a smooth smear, not separate stones) …
+  chipBlurOpacity: 0.22, // … the nearest this see-through, fainter further back (the oldest reused past this)
   chipShapes: 6, // that many broken-stone shapes, each its own (was one jittered 20-faced ball for all)
   chipCutsPerShape: [4, 7], // flat fracture faces on each
   chipTint: [0.78, 1.04], // each a little lighter or darker (× the table's colour)
@@ -762,6 +769,7 @@ export function createMeetingRoomRockets(deps) {
     onCinematic = () => {}, // ({ point, dir, rocket, ctx }) → a rocket about to hit (ctx: the car): the shot begins
     onCinematicImpact = () => {}, // (point, directCtx) → that rocket's blast (directCtx null: it missed the car)
     getShotCamera = () => null, // the slow-motion shot's camera position (a Vector3) while it films, else null
+    getTimeScale = () => 1, // the game's speed (share of real time: the slow motion's)
   } = deps;
   const S = settings;
 
@@ -985,13 +993,54 @@ export function createMeetingRoomRockets(deps) {
   }
   /** Chip i's place: its shape's mesh (i % chipShapes), its slot there. */
   const setChipMatrix = (i, m) => chipMeshes[i % S.chipShapes].setMatrixAt((i / S.chipShapes) | 0, m);
+  // its motion-blur copies: per copy (nearest first) one see-through mesh per shape, the same slots
+  const blurMats = [];
+  const blurMeshes = []; // [copy][shape]
+  for (let g = 0; g < S.chipBlurGhosts; g++) {
+    const bm = new THREE.MeshStandardMaterial();
+    blurMats.push(bm);
+    const row = [];
+    for (let k = 0; k < S.chipShapes; k++) {
+      const m = new THREE.InstancedMesh(chipMeshes[k].geometry, bm, chipPerMesh);
+      m.name = "rocketTableChipsBlur";
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.visible = false;
+      m.renderOrder = 4;
+      for (let s = 0; s < chipPerMesh; s++) m.setMatrixAt(s, new THREE.Matrix4().makeScale(0, 0, 0));
+      scene.add(m);
+      row.push(m);
+    }
+    blurMeshes.push(row);
+  }
+  const setBlurMatrix = (g, i, m) => blurMeshes[g][i % S.chipShapes].setMatrixAt((i / S.chipShapes) | 0, m);
+  /** The blur copies look like the chips (the table's look), see-through. */
+  function matchBlurToChips() {
+    for (let g = 0; g < blurMats.length; g++) {
+      const bm = blurMats[g];
+      const relink = bm.map !== chipMat.map || bm.envMap !== chipMat.envMap;
+      bm.copy(chipMat);
+      bm.transparent = true;
+      bm.depthWrite = false;
+      bm.opacity = S.chipBlurOpacity * (1 - g / S.chipBlurGhosts);
+      if (relink) bm.needsUpdate = true;
+    }
+  }
+  const _blurCam = new THREE.Vector3();
+  const _blurDir = new THREE.Vector3();
+  const _blurP = new THREE.Vector3();
+  let blurOn = false;
+  function clearBlur(i, c) {
+    for (let g = 0; g < S.chipBlurGhosts; g++) setBlurMatrix(g, i, _zeroM);
+    c.blur = false;
+  }
   const _chipTint = new THREE.Color();
   const setChipsVisible = (on) => {
     for (const m of chipMeshes) m.visible = on;
   };
   const chips = [];
   for (let i = 0; i < S.chipMax; i++) {
-    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0, delay: 0 });
+    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0, delay: 0, blur: false });
   }
   const _chipM = new THREE.Matrix4();
   const _chipQ = new THREE.Quaternion();
@@ -1097,6 +1146,15 @@ export function createMeetingRoomRockets(deps) {
   function updateChips(dt) {
     if (!chipsAlive && !chipMeshes[0].visible) return;
     matchChipsToTable();
+    // the camera the chips are seen from (the slow-motion shot's while it films), for their motion blur
+    const shot = getShotCamera();
+    const camNow = getCamera();
+    const haveCam = !!(shot || camNow);
+    if (shot) _blurCam.copy(shot);
+    else if (camNow) camNow.getWorldPosition(_blurCam);
+    const blurLen = Math.max(1e-4, getCarLength() || 0);
+    const shutter = S.chipBlurSec * Math.max(S.chipBlurMinScale, getTimeScale());
+    let anyBlur = false;
     const g = S.chipGravity * Math.max(1e-4, getCarLength() || 0);
     chipsAlive = 0;
     for (let i = 0; i < chips.length; i++) {
@@ -1106,6 +1164,7 @@ export function createMeetingRoomRockets(deps) {
       if (c.t >= c.life) {
         c.t = -1;
         setChipMatrix(i, _zeroM);
+        if (c.blur) clearBlur(i, c);
         continue;
       }
       chipsAlive++;
@@ -1138,9 +1197,40 @@ export function createMeetingRoomRockets(deps) {
       _chipS.copy(c.s).multiplyScalar(k);
       _chipM.compose(c.p, c.q, _chipS);
       setChipMatrix(i, _chipM);
+      // its motion blur: near the camera, fading copies back along its way (a shutter's streak)
+      let streak = 0;
+      if (haveCam) {
+        const near = S.chipBlurNear * blurLen;
+        const d = c.p.distanceTo(_blurCam);
+        const w = THREE.MathUtils.clamp((near - d) / (near * 0.4), 0, 1);
+        if (w > 0) {
+          const sp = c.v.length();
+          streak = Math.min(sp * shutter, S.chipBlurMax * c.size) * w;
+          if (streak < c.size * 0.3) streak = 0;
+          else _blurDir.copy(c.v).multiplyScalar(1 / sp);
+        }
+      }
+      if (streak > 0) {
+        anyBlur = true;
+        c.blur = true;
+        for (let g = 0; g < S.chipBlurGhosts; g++) {
+          _blurP.copy(c.p).addScaledVector(_blurDir, (-streak * (g + 1)) / S.chipBlurGhosts);
+          _chipM.compose(_blurP, c.q, _chipS);
+          setBlurMatrix(g, i, _chipM);
+        }
+      } else if (c.blur) clearBlur(i, c);
     }
     for (const m of chipMeshes) m.instanceMatrix.needsUpdate = true;
     if (!chipsAlive) setChipsVisible(false);
+    if (anyBlur || blurOn) {
+      if (anyBlur) matchBlurToChips();
+      for (const row of blurMeshes)
+        for (const m of row) {
+          m.instanceMatrix.needsUpdate = true;
+          m.visible = anyBlur;
+        }
+      blurOn = anyBlur;
+    }
   }
 
   // ---- the target marker

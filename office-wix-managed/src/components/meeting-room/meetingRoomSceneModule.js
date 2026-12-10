@@ -12904,8 +12904,8 @@ const MR_HIT_CINE = {
   orbitDeg: 32, // the slow turn round the impact over the shot
   fov: 40, // a long lens (was 30: the blast and the car cut off)
   roll: 0.05, // a slight dutch tilt (rad)
-  lookLift: 0.85, // after the hit the aim rises with the cloud (car lengths; was 0.55: its top cut off)
-  carFrame: 0.4, // the aim this share of the way from the impact to the hit car's middle (it in frame, not cut at the edge)
+  lookLift: 0.45, // after the hit the aim rises with the cloud (car lengths; was 0.85: the car low in the frame)
+  carFrame: 1, // the aim this share of the way from the impact to the hit car's middle (was 0.4: now the car in the middle)
   letterbox: 0.1, // bars' height (share of the screen)
   edgeMargin: 0.4, // the camera kept this far inside the table's edge (car lengths)
 };
@@ -13135,6 +13135,7 @@ const _mrRockets = createMeetingRoomRockets({
   onCinematic: mrCineStart,
   onCinematicImpact: mrCineImpact,
   getShotCamera: () => (_mrCine.on && _mrCine.w > 0 ? _cineObj.position : null), // (its chips fly at it)
+  getTimeScale: () => _mrCine.scale, // the game's speed (the slow motion's: the chips' motion blur in real time)
   // a rival's launcher: the other cars on the table, and whether it can fire now (the round on, it driving on the table)
   getRivals: (ctx) => {
     _syncActiveCarCtx();
