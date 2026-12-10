@@ -12904,8 +12904,9 @@ const MR_HIT_CINE = {
   orbitDeg: 32, // the slow turn round the impact over the shot
   fov: 40, // a long lens (was 30: the blast and the car cut off)
   roll: 0.05, // a slight dutch tilt (rad)
-  lookLift: 0.45, // after the hit the aim rises with the cloud (car lengths; was 0.85: the car low in the frame)
-  carFrame: 1, // the aim this share of the way from the impact to the hit car's middle (was 0.4: now the car in the middle)
+  lookLift: 0.12, // after the hit the aim a little over the car's middle (car lengths; was 0.45: the car below the centre)
+  followRate: 5, // the shot centred on the hit car's middle the whole time (was the impact, the aim only turned to the
+  // car after it): it follows the car as it's thrown, this fast (1/s)
   letterbox: 0.1, // bars' height (share of the screen)
   edgeMargin: 0.4, // the camera kept this far inside the table's edge (car lengths)
 };
@@ -12921,6 +12922,8 @@ const _mrCine = {
   side: new THREE.Vector3(),
   rocket: null,
   car: null, // the car being hit (its scene object)
+  carMidY: 0, // its middle's height over its origin
+  focus: new THREE.Vector3(), // what the shot is centred on: the hit car's middle (smoothed as it's thrown)
   look: new THREE.Vector3(),
   barsK: 0,
   bars: null,
@@ -12930,6 +12933,13 @@ const _mrCine = {
   overriding: false,
 };
 const _cineObj = new THREE.PerspectiveCamera(); // a camera's lookAt (it looks down its -z)
+const _cineBox = new THREE.Box3();
+/** Where the shot is centred: the hit car's middle (or the impact, with no car). */
+function mrCineFocusTarget(out) {
+  const C = _mrCine;
+  if (C.car) return out.set(C.car.position.x, C.car.position.y + C.carMidY, C.car.position.z);
+  return out.copy(C.point);
+}
 const _cineV = new THREE.Vector3();
 const _cineV2 = new THREE.Vector3();
 function mrCineCanStart() {
@@ -12944,7 +12954,11 @@ function mrCineCanStart() {
 }
 function mrCineStart({ point, dir, rocket, ctx }) {
   const C = _mrCine;
-  C.car = (ctx && ctx.car) || null; // the car about to be hit (kept in frame)
+  C.car = (ctx && ctx.car) || null; // the car about to be hit: the shot's centre
+  if (C.car) {
+    _cineBox.setFromObject(C.car);
+    C.carMidY = (_cineBox.min.y + _cineBox.max.y) * 0.5 - C.car.position.y;
+  }
   C.on = true;
   C.phase = "approach";
   C.t = 0;
@@ -12960,7 +12974,8 @@ function mrCineStart({ point, dir, rocket, ctx }) {
   // the side toward the table's middle (room for the camera over the table)
   if (_cineV2.set(tablePlateCenter.x - C.point.x, 0, tablePlateCenter.z - C.point.z).dot(side) < 0) side.negate();
   side.addScaledVector(dh, -MR_HIT_CINE.behind).normalize();
-  C.look.copy(rocket ? rocket.position : point).lerp(C.point, 0.5);
+  mrCineFocusTarget(C.focus);
+  C.look.copy(C.focus);
 }
 function mrCineImpact(point, directCtx) {
   const C = _mrCine;
@@ -12974,6 +12989,12 @@ function mrCineImpact(point, directCtx) {
   }
   C.point.copy(point);
   C.point.y = Math.max(C.point.y, tableSurfaceY);
+  if (directCtx.car && directCtx.car !== C.car) {
+    // (another car than foreseen took it: the shot on that one)
+    C.car = directCtx.car;
+    _cineBox.setFromObject(C.car);
+    C.carMidY = (_cineBox.min.y + _cineBox.max.y) * 0.5 - C.car.position.y;
+  }
   C.phase = "hold";
   C.t = 0;
   C.rocket = null;
@@ -13061,25 +13082,19 @@ function applyMrCineCamera(dt) {
   const qe = q * q * (3 - 2 * q);
   // round the impact: a slow orbit, closing in
   const d = V.dist * len * (1 - V.pushIn * qe);
+  // centred on the hit car (followed smoothly as it's thrown)
+  C.focus.lerp(mrCineFocusTarget(_cineV2), Math.min(1, dt * V.followRate));
   const off = _cineV.copy(C.side).applyAxisAngle(_cineObj.up.set(0, 1, 0), THREE.MathUtils.degToRad(V.orbitDeg) * (qe - 0.5));
-  _cineObj.position.copy(C.point).addScaledVector(off, d);
+  _cineObj.position.copy(C.focus).addScaledVector(off, d);
   _cineObj.position.y = tableSurfaceY + V.height * len;
   // kept over the table (not among the chairs past its edge)
   const m = V.edgeMargin * len;
   _cineObj.position.x = THREE.MathUtils.clamp(_cineObj.position.x, tablePlateCenter.x - tablePlateHalfX + m, tablePlateCenter.x + tablePlateHalfX - m);
   _cineObj.position.z = THREE.MathUtils.clamp(_cineObj.position.z, tablePlateCenter.z - tablePlateHalfZ + m, tablePlateCenter.z + tablePlateHalfZ - m);
-  // the aim: between the rocket and the impact as it comes in, then up with the cloud
-  if (C.rocket && C.phase === "approach") _cineV2.copy(C.rocket.position).lerp(C.point, 0.55);
-  else {
-    const rise = C.phase === "approach" ? 0 : Math.min(1, (C.phase === "hold" ? C.t : V.holdSec) / V.holdSec);
-    _cineV2.copy(C.point);
-    if (C.car) {
-      // toward the hit car's middle (it in frame as it's thrown, along with the blast)
-      _cineV2.x += (C.car.position.x - C.point.x) * V.carFrame;
-      _cineV2.z += (C.car.position.z - C.point.z) * V.carFrame;
-    }
-    _cineV2.y += V.lookLift * len * (1 - Math.pow(1 - rise, 2));
-  }
+  // the aim: the hit car's middle, the whole shot (the rocket comes in to it; the cloud and the chips round it)
+  const rise = C.phase === "approach" ? 0 : Math.min(1, (C.phase === "hold" ? C.t : V.holdSec) / V.holdSec);
+  _cineV2.copy(C.focus);
+  _cineV2.y += V.lookLift * len * (1 - Math.pow(1 - rise, 2));
   C.look.lerp(_cineV2, Math.min(1, dt * 7));
   _cineObj.up.set(0, 1, 0);
   _cineObj.lookAt(C.look);
