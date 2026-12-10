@@ -101,9 +101,11 @@ export const MR_ROCKETS = {
   crackSize: [0.5, 0.8], // across, as a share of the scorch's
   crackOpacity: 0.9, // fading with the scorch
   // Chips of the table thrown out by a blast on it: small faceted stones in the table's own colour and finish
-  chipCount: [18, 28], // per blast (at random in this range; was 14-22)
+  chipCount: [26, 38], // per blast (at random in this range; was 18-28)
   chipSize: [0.03, 0.09], // each one's size (car lengths) …
-  chipBigShare: 0.12, // … but this share of them bigger:
+  chipSmallShare: 0.4, // … this share of them small bits instead (the dust and grit of it) …
+  chipSmallSize: [0.012, 0.028],
+  chipBigShare: 0.12, // … and this share bigger:
   chipBigSize: [0.1, 0.16], // this size (car lengths)
   chipOut: [1.2, 3.4], // its speed outward (car lengths / s), every way round …
   chipFarShare: 0.25, // … this share of them thrown farther:
@@ -130,7 +132,7 @@ export const MR_ROCKETS = {
   chipFriction: 0.55, // … and of its sliding speed it keeps
   chipLife: [1.2, 2.1], // s each lasts …
   chipShrinkSec: 0.35, // … shrinking away over its last this many s
-  chipMax: 120, // at once (the oldest reused past this)
+  chipMax: 180, // at once (was 120) (the oldest reused past this)
   chipShapes: 6, // that many broken-stone shapes, each its own (was one jittered 20-faced ball for all)
   chipCutsPerShape: [4, 7], // flat fracture faces on each
   chipTint: [0.78, 1.04], // each a little lighter or darker (× the table's colour)
@@ -1028,7 +1030,9 @@ export function createMeetingRoomRockets(deps) {
       c.delay = 0;
       c.born = ++chipBorn;
       c.life = randIn(S.chipLife);
-      c.size = randIn(Math.random() < (cine ? S.chipCineBigShare : S.chipBigShare) ? S.chipBigSize : S.chipSize) * len;
+      const pick = Math.random();
+      const bigShare = cine ? S.chipCineBigShare : S.chipBigShare;
+      c.size = randIn(pick < bigShare ? S.chipBigSize : pick < bigShare + S.chipSmallShare ? S.chipSmallSize : S.chipSize) * len;
       c.s.set(c.size * (0.7 + Math.random() * 0.6), c.size * (0.5 + Math.random() * 0.5), c.size * (0.7 + Math.random() * 0.6));
       const a = Math.random() * Math.PI * 2;
       const r = Math.random() * len * 0.15;
