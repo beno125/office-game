@@ -165,6 +165,16 @@ const CUP_HIT_CURVE = 0.7; // … strength ^ this (soft hits still heard)
 const CUP_HIT_PITCH = [0.85, 1.2]; // its playback rate (at random: small and big cups, different knocks)
 const CUP_HIT_RANDOM_VOLUME = [0.7, 1]; // × this (at random)
 const CUP_HIT_GAP = 0.035; // s at least between two (a collapse: a clatter, not one wall of sound)
+/**
+ * The office hand's push, its slow motion only (loaded with handSlowMo): 431129__teddy1282__monster-sounds.m4a with
+ * its dead stretches cut (6.3-6.95, 10.3-10.7, 13.5-14.95, 20.75-22.4, 24.75-26.2 s and the end from 29.5 s; 30 ms
+ * joins, a 150 ms fade at its end): 23.75 s of growls, from its start as the slow motion begins, faded out as it ends.
+ * Not slowed with the slow motion (already a slow, deep sound).
+ */
+const HAND_SLOWMO_FILE = "hand-slowmo-monster.m4a";
+const HAND_SLOWMO_VOLUME = 0.7;
+const HAND_SLOWMO_FADE_IN = 0.08; // s
+const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
 /** Seconds the launch sound fades out over when its rocket hits (cut there, not left to ring on). */
 const ROCKET_LAUNCH_CUT_FADE = 0.06;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -272,7 +282,7 @@ function sharedClip(ctx, url) {
  * @param {{ baseUrl: string, settings?: Partial<typeof CAR_ENGINE_SOUND> }} opts
  * baseUrl: folder holding engine-start.m4a, engine-idle.m4a, engine-rev.m4a, engine-decel.m4a.
  */
-export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRocketHit = false }) {
+export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRocketHit = false, handSlowMo: withHandSlowMo = false }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC)
@@ -291,6 +301,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       carShock() {},
       carCrash() {},
       cupHit() {},
+      updateHandSlowMo() {},
       setActive() {},
       dispose() {},
     };
@@ -322,6 +333,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let carShockBuffer = null;
   let carCrashBuffer = null;
   let cupHitBuffer = null;
+  let handSlowMoBuffer = null;
+  let handSlowMo = null; // { src, gain } while it plays
   let cupHitAt = -1e9;
   let carCrashLast = -1e9;
   let cableSpark = null; // { src, gain } while its loop plays
@@ -394,6 +407,11 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     sharedClip(ctx, `${baseUrl}${CAR_CRASH_FILE}`)
       .then((b) => (carCrashBuffer = b))
       .catch((e) => console.warn("Car crash sound failed to load:", e));
+    if (withHandSlowMo) {
+      sharedClip(ctx, `${baseUrl}${HAND_SLOWMO_FILE}`)
+        .then((b) => (handSlowMoBuffer = b))
+        .catch((e) => console.warn("Hand slow motion sound failed to load:", e));
+    }
     if (withRocketHit) {
       sharedClip(ctx, `${baseUrl}${ROCKET_HIT_FILE}`)
         .then((b) => (rocketHitBuffer = b))
@@ -785,6 +803,39 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     }
   }
 
+  /** The hand's slow motion (on: it's slowed now): its sound from the start as it begins, faded out as it ends. */
+  function updateHandSlowMo(on) {
+    if (disposed || !ctx) return;
+    const now = ctx.currentTime;
+    if (on && !handSlowMo) {
+      if (!handSlowMoBuffer || ctx.state !== "running" || !active) return;
+      const src = ctx.createBufferSource();
+      src.buffer = handSlowMoBuffer;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(HAND_SLOWMO_VOLUME, now + HAND_SLOWMO_FADE_IN);
+      src.connect(gain).connect(master);
+      src.start(now);
+      const h = { src, gain };
+      src.onended = () => {
+        gain.disconnect();
+        if (handSlowMo === h) handSlowMo = null;
+      };
+      handSlowMo = h;
+    } else if (!on && handSlowMo) {
+      const { src, gain } = handSlowMo;
+      handSlowMo = null;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + HAND_SLOWMO_FADE_OUT);
+      try {
+        src.stop(now + HAND_SLOWMO_FADE_OUT + 0.02);
+      } catch (e) {
+        /* already stopped */
+      }
+    }
+  }
+
   /** One bottle impact: `strength` 0..1 (the scene maps the impact speed); a random flick, not the last one. */
   function bottleHit(strength) {
     if (disposed || !bottleHitBuffers || !ctx || ctx.state !== "running" || !active) return;
@@ -1009,6 +1060,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     carShock,
     carCrash,
     cupHit,
+    updateHandSlowMo,
     setActive,
     dispose,
   };

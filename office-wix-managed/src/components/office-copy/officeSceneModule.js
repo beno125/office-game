@@ -4270,6 +4270,17 @@ let _officeSceneAnimationFrame = 0;
         firstBlend: 0.16, // … over this share (the rest, and the car's fall, as they were)
       };
       let _handWalkSlowInT = 0; // s (real) since the walk out reached the slow motion
+      /**
+       * The hand's slow motion's sound (_officeEngine.updateHandSlowMo): on while the push / the car's fall is slowed
+       * below `below` (not the burst before it, over 1), off after `holdSec` back above it (a moment's gap between the
+       * push's slow motion and the fall's: one sound).
+       */
+      const HAND_SLOW_MO_SOUND = { below: 0.9, holdSec: 0.3 };
+      let _handSlowSoundOffT = 1e9; // s (real) the hand's slow motion has been over
+      function updateHandSlowMoSound(realDt, scale) {
+        _handSlowSoundOffT = scale < HAND_SLOW_MO_SOUND.below ? 0 : _handSlowSoundOffT + realDt;
+        _officeEngine.updateHandSlowMo(_handSlowSoundOffT < HAND_SLOW_MO_SOUND.holdSec);
+      }
       function updateHandWalkSlowMoClock(realDt) {
         const p = _handWalkZMoveT / HAND_WALK_Z_MOVE_SEC;
         _handWalkSlowInT = _handWalkZPhase === 1 && p >= HAND_WALK_SLOW_MO.from ? _handWalkSlowInT + realDt : 0;
@@ -16173,7 +16184,7 @@ diffuseColor.a = 1.0;
         groundY: () => tableSurfaceY,
       });
       /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
-      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, handSlowMo: true });
       /**
        * Bottle hit sounds: each sudden change in the bottle's velocity (units/s in one physics step, beyond gravity)
        * plays a can flick, its strength from `minSpeed` (silent below) to `fullSpeed`. Measured: rolling 1-2, tipping
@@ -20057,7 +20068,9 @@ diffuseColor.a = 1.0;
           const rawDt = clock.getDelta();
           updateHandWalkCarFall(Math.min(rawDt, 0.1)); // the car pushed off by the hand: its slow motion's clock
           updateHandWalkSlowMoClock(Math.min(rawDt, 0.1)); // the walk's own: its way into the slow motion
-          let simTimeScale = getRampJumpSlowMoScale() * getHandWalkSlowMoScale(); // the ramp jump's / the hand walk's slow motion
+          const handSlowScale = getHandWalkSlowMoScale();
+          let simTimeScale = getRampJumpSlowMoScale() * handSlowScale; // the ramp jump's / the hand walk's slow motion
+          updateHandSlowMoSound(Math.min(rawDt, 0.1), handSlowScale); // its sound, the slow motion only
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
           const nowSec = performance.now() / 1000;
