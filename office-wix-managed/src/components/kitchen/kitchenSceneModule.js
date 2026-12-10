@@ -3260,6 +3260,13 @@ let _worldSwitched = false;
       // Car ↔ prop response (momentum based):
       const KITCHEN_PROP_CAR_RESTITUTION = 0.15; // bounce on a hit
       const KITCHEN_PROP_IMPACT_MIN_SPEED = 2; // closing speed that counts as a hit
+      /** A pyramid cup's hit sound (cupHit): its impact speed (along the contact) from which it's heard, and full. */
+      const KITCHEN_CUP_HIT = {
+        minSpeed: 0.8,
+        fullSpeed: 5,
+        cooldown: 0.15, // s at least between one cup's two sounds (a bounce, not a buzz)
+        touchGap: 0.3, // s apart from the last touch of the same body that counts as a new hit (else one lasting contact)
+      };
       const KITCHEN_PROP_CAR_MIN_KEEP = 0.35; // a hit never takes more than 65% of the speed
       const KITCHEN_PROP_PUSH_DRAG = 0.9; // pushing drag, × (prop mass / car mass), speed / s
 
@@ -3662,6 +3669,23 @@ let _worldSwitched = false;
             body._propCup = true;
             body.sleep();
             _cupBodies.push(body);
+            // its sound as it hits something (another cup, the table, the floor, a car), not as it rests
+            body._cupHitAt = -1e9;
+            body._cupTouch = new Map(); // other body's id → when last touching (s)
+            body.addEventListener("collide", (e) => {
+              const now = performance.now() / 1000;
+              const other = e.body;
+              // only a contact's start (cannon reports a lasting one every step: a cup pushed along, sliding on another)
+              const last = body._cupTouch.get(other.id);
+              body._cupTouch.set(other.id, now);
+              if (last !== undefined && now - last < KITCHEN_CUP_HIT.touchGap) return;
+              if (other._propCup && other.id < body.id) return; // cup on cup: one sound (the other's)
+              const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+              if (v <= KITCHEN_CUP_HIT.minSpeed) return;
+              if (now - body._cupHitAt < KITCHEN_CUP_HIT.cooldown) return;
+              body._cupHitAt = now;
+              _kitchenEngine.cupHit((v - KITCHEN_CUP_HIT.minSpeed) / (KITCHEN_CUP_HIT.fullSpeed - KITCHEN_CUP_HIT.minSpeed));
+            });
           }
           // Each visual's pose relative to the body, kept while it moves, but
           // the group seated on the body's bottom: the model's visuals sit

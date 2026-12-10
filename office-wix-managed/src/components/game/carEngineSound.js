@@ -154,6 +154,17 @@ const CAR_CRASH_VOLUME = 0.7; // at full strength …
 const CAR_CRASH_MIN_SHARE = 0.3; // … the lightest counted hit this share of it
 const CAR_CRASH_PITCH = [0.9, 1.1]; // its playback rate (at random)
 const CAR_CRASH_GAP = 0.08; // s at least between two (one contact over a few steps: one sound)
+/**
+ * A plastic cup knocked off the kitchen's cup pyramid hitting something: 401773__oztrum__plastic-cup-dropping.wav from
+ * its first clack (0.02 s: the silence before it cut, a 3 ms fade in) to 0.48 s (its quiet tail cut, a 60 ms fade
+ * out): 0.46 s, mono. Many at once in a collapse: a little apart, each its own pitch and loudness.
+ */
+const CUP_HIT_FILE = "cup-hit.m4a";
+const CUP_HIT_VOLUME = 0.55; // at full strength …
+const CUP_HIT_CURVE = 0.7; // … strength ^ this (soft hits still heard)
+const CUP_HIT_PITCH = [0.85, 1.2]; // its playback rate (at random: small and big cups, different knocks)
+const CUP_HIT_RANDOM_VOLUME = [0.7, 1]; // × this (at random)
+const CUP_HIT_GAP = 0.035; // s at least between two (a collapse: a clatter, not one wall of sound)
 /** Seconds the launch sound fades out over when its rocket hits (cut there, not left to ring on). */
 const ROCKET_LAUNCH_CUT_FADE = 0.06;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -279,6 +290,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       updateCableSpark() {},
       carShock() {},
       carCrash() {},
+      cupHit() {},
       setActive() {},
       dispose() {},
     };
@@ -309,6 +321,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let cableSparkBuffer = null;
   let carShockBuffer = null;
   let carCrashBuffer = null;
+  let cupHitBuffer = null;
+  let cupHitAt = -1e9;
   let carCrashLast = -1e9;
   let cableSpark = null; // { src, gain } while its loop plays
   let cableSparkQuietSince = -1; // context time its level went to 0 (the loop stops a moment after)
@@ -374,6 +388,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
         tryStart();
       })
       .catch((e) => console.warn("Engine sound failed to load:", e));
+    sharedClip(ctx, `${baseUrl}${CUP_HIT_FILE}`)
+      .then((b) => (cupHitBuffer = b))
+      .catch((e) => console.warn("Cup hit sound failed to load:", e));
     sharedClip(ctx, `${baseUrl}${CAR_CRASH_FILE}`)
       .then((b) => (carCrashBuffer = b))
       .catch((e) => console.warn("Car crash sound failed to load:", e));
@@ -684,6 +701,24 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   function carShock(volumeScale = 1) {
     playRocketClip(carShockBuffer, CAR_SHOCK_VOLUME * volumeScale);
   }
+  /** A pyramid cup hitting something: strength 0..1 (how hard). */
+  function cupHit(strength) {
+    if (disposed || !cupHitBuffer || !ctx || ctx.state !== "running" || !active) return;
+    const st = Math.min(1, Math.max(0, strength));
+    if (st <= 0) return;
+    const now = ctx.currentTime;
+    if (now - cupHitAt < CUP_HIT_GAP) return;
+    cupHitAt = now;
+    const src = ctx.createBufferSource();
+    src.buffer = cupHitBuffer;
+    src.playbackRate.value = (CUP_HIT_PITCH[0] + Math.random() * (CUP_HIT_PITCH[1] - CUP_HIT_PITCH[0])) * slowPitch;
+    const gain = ctx.createGain();
+    const rv = CUP_HIT_RANDOM_VOLUME[0] + Math.random() * (CUP_HIT_RANDOM_VOLUME[1] - CUP_HIT_RANDOM_VOLUME[0]);
+    gain.gain.value = CUP_HIT_VOLUME * Math.pow(st, CUP_HIT_CURVE) * rv;
+    src.connect(gain).connect(muffle);
+    src.start(now);
+    src.onended = () => gain.disconnect();
+  }
   /** A crash (car into car, or into a rail): strength 0..1 (how hard). */
   function carCrash(strength = 1) {
     if (!ctx) return;
@@ -973,6 +1008,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     updateCableSpark,
     carShock,
     carCrash,
+    cupHit,
     setActive,
     dispose,
   };
