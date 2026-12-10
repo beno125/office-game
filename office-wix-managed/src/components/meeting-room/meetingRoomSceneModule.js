@@ -34,11 +34,10 @@ import { createCameraDrag } from "../game/cameraDrag.js";
 import { boxWheelSurfaceY, carGroundAngles } from "../game/carGroundTilt.js";
 import { createCarEngineSound, createRivalCarSound, tireSquealTurn, engineReversing } from "../game/carEngineSound.js";
 import { createSkidMarks, tyreWidthOf, SKID_MARKS } from "../game/skidMarks.js";
-import { addLightHalo } from "../game/lightHalo.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { addBloomGroup, HEADLIGHT_BLOOM, HEADLIGHT_DEPTH_OFFSET } from "../game/thresholdBloom.js";
+import { addBloomGroup, BLOOM_SETTINGS, HEADLIGHT_BLOOM, HEADLIGHT_DEPTH_OFFSET } from "../game/thresholdBloom.js";
 import { createCarSuspension } from "../game/carSuspension.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "./meetingRoomRockets.js";
 
@@ -2749,7 +2748,7 @@ function setupTableLightReflections(carRoot) {
   carRoot.traverse((node) => {
     if (!node.isMesh || node.name !== "lightBar1") return;
     if (_carLightBarMeshes.indexOf(node) < 0) _carLightBarMeshes.push(node);
-    addLightHalo(THREE, node, "bar"); // their glow (this scene has no bloom pass; game/lightHalo.js)
+    _mrHeadlightFx.markBar(node.material); // their glow (its bloom, as in the other levels)
   });
 }
 
@@ -3356,8 +3355,10 @@ window.addEventListener("resize", resize);
 resize();
 
 /**
- * The intro only: the frame drawn through a composer with the car's headlights' own glow (HEADLIGHT_BLOOM, in the lit
- * part's shape); in play the scene is drawn straight to the screen, as before. (Not in the headset.)
+ * The frame drawn through a composer (not in the headset): the light bars' bloom, the same as in the kitchen and the
+ * office (addThresholdBloom, BLOOM_SETTINGS: lightBar1 and its copies, emissive 18, are above its threshold; was a
+ * halo mesh round each, game/lightHalo.js, which looked stuck on), and in the intro also the car's headlights' own
+ * glow (HEADLIGHT_BLOOM, in the lit part's shape).
  */
 const _mrHeadlightFx = (() => {
   const composer = new EffectComposer(
@@ -3374,13 +3375,30 @@ const _mrHeadlightFx = (() => {
     settings: { ...HEADLIGHT_BLOOM, strength: HEADLIGHT_BLOOM.introStrength },
     getCamera: () => camera, // the lamps' coverage image (a smooth, still glow)
   });
+  // The light bars' glow: a bloom of their own (only they feed it: the tablet's beam, the cable's arcs and the
+  // rockets' flames, also that bright here, stay as they were), with the kitchen's / office's look (BLOOM_SETTINGS)
+  const barBloom = addBloomGroup({
+    THREE,
+    composer,
+    afterPass: scenePass,
+    settings: { ...BLOOM_SETTINGS, knee: BLOOM_SETTINGS.softness },
+  });
+  const barMarked = new Set();
   const size = new THREE.Vector2();
   let w = 0;
   let h = 0;
   let pr = 0;
   return {
     addMesh: (mesh, weight, opts) => group.addMesh(mesh, weight, opts),
-    render(dt) {
+    /** A light bar's material into the bars' bloom (once each). */
+    markBar(material) {
+      if (!material || barMarked.has(material)) return;
+      barMarked.add(material);
+      barBloom.mark(material, 1);
+    },
+    /** The headlights' glow on (the intro) or off (in play). */
+    render(dt, headlights = true) {
+      group.pass.enabled = headlights;
       renderer.getSize(size);
       const r = renderer.getPixelRatio();
       if (size.x !== w || size.y !== h || r !== pr) {
@@ -13292,7 +13310,8 @@ function animate() {
   applyCameraShake(dt);
   const introCam = applyMeetingRoomIntroCamera(dt);
   const cineCam = !introCam && applyMrCineCamera(dt);
-  if (introCam && !renderer.xr.isPresenting) _mrHeadlightFx.render(dt); // the intro: with the headlights' glow
+  // With the light bars' bloom (and the headlights' glow in the intro); in the headset straight to it, as before
+  if (!renderer.xr.isPresenting) _mrHeadlightFx.render(dt, !!introCam);
   else renderer.render(scene, camera);
   if (introCam) _mrIntro.restoreCamera();
   if (cineCam) restoreMrCineCamera();
