@@ -12818,6 +12818,7 @@ function mrRocketBlast(point, radius, directCtx) {
   }
   mrRocketBlastCabled(point, radius, len);
   noteRocketShake(); // every blast (a car hit or not)
+  _meetingRoomEngine.rocketHit(); // its sound (every blast too)
 }
 /**
  * The blast on the tablet and the table microphone (their own physics): pushed
@@ -13185,7 +13186,7 @@ function updateLoadedCarSkidMarks(dt, turn) {
 }
 
 /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
-const _meetingRoomEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+const _meetingRoomEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, rocketHit: true });
 /** One car's sounds this frame (run with that car loaded, withCar). */
 function updateLoadedCarSound(sound, dt) {
   const playing = _meetingRoomSceneReady && _carReady && (!_mrIntro.enabled || _mrIntro.state === "done");
