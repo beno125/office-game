@@ -96,6 +96,10 @@ export const MR_ROCKETS = {
   scorchShapes: 6, // different marks (each drawn with its own random blotches and streaks), one picked per hit …
   scorchStretch: [0.75, 1.3], // … stretched longer one way by up to this (each way at random) …
   scorchDarkness: [0.75, 1], // … and this share of scorchOpacity dark
+  // With it, small cracks in the table round a little dent where it hit (one of crackShapes, turned at random)
+  crackShapes: 6,
+  crackSize: [0.5, 0.8], // across, as a share of the scorch's
+  crackOpacity: 0.9, // fading with the scorch
   // Chips of the table thrown out by a blast on it: small faceted stones in the table's own colour and finish
   chipCount: [18, 28], // per blast (at random in this range; was 14-22)
   chipSize: [0.03, 0.09], // each one's size (car lengths) …
@@ -256,6 +260,90 @@ function makeScorchTexture(THREE, seed = 11) {
   // inside its square: a soft round edge
   g.globalCompositeOperation = "destination-in";
   const edge = g.createRadialGradient(c, c, N * 0.25, c, c, N * 0.5);
+  edge.addColorStop(0, "rgba(255,255,255,1)");
+  edge.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = edge;
+  g.fillRect(0, 0, N, N);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Cracks round a dent: a small dark dent (lit on one side, its shadow on the other, as if pressed in), and jagged
+ * cracks out of it, tapering, some branching, each with a faint light edge beside it (its depth). Each `seed` its own.
+ */
+function makeCrackTexture(THREE, seed = 5) {
+  const N = 256;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  seed = (seed * 7919 + 29) % 2147483646 + 1;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 5; i++) rnd();
+  const c = N / 2;
+  const dentR = N * (0.07 + rnd() * 0.05);
+  const lightA = rnd() * Math.PI * 2; // the side the dent's rim catches the light
+  // the dent: dark in, its far wall lit, its near wall in shadow
+  let gr = g.createRadialGradient(c, c, 0, c, c, dentR * 1.25);
+  gr.addColorStop(0, "rgba(8,5,3,0.8)");
+  gr.addColorStop(0.7, "rgba(8,5,3,0.45)");
+  gr.addColorStop(1, "rgba(8,5,3,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, N, N);
+  const lx = c + Math.cos(lightA) * dentR * 0.75;
+  const ly = c + Math.sin(lightA) * dentR * 0.75;
+  gr = g.createRadialGradient(lx, ly, 0, lx, ly, dentR * 0.7);
+  gr.addColorStop(0, "rgba(255,232,196,0.32)");
+  gr.addColorStop(1, "rgba(255,232,196,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, N, N);
+  const sx = c - Math.cos(lightA) * dentR * 0.6;
+  const sy = c - Math.sin(lightA) * dentR * 0.6;
+  gr = g.createRadialGradient(sx, sy, 0, sx, sy, dentR * 0.8);
+  gr.addColorStop(0, "rgba(0,0,0,0.55)");
+  gr.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, N, N);
+  // the cracks: jagged lines out of the dent's edge, thinner as they go, now and then a branch
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  const ex = Math.cos(lightA) * 1.2; // its light edge, a pixel or so toward the light
+  const ey = Math.sin(lightA) * 1.2;
+  const crack = (x, y, a, len, w, depth) => {
+    const pts = [[x, y]];
+    let px = x;
+    let py = y;
+    let ang = a;
+    const steps = 5 + Math.floor(rnd() * 5);
+    const seg = len / steps;
+    for (let s = 0; s < steps; s++) {
+      ang += (rnd() - 0.5) * 0.9;
+      px += Math.cos(ang) * seg * (0.6 + rnd() * 0.8);
+      py += Math.sin(ang) * seg * (0.6 + rnd() * 0.8);
+      pts.push([px, py]);
+      if (depth < 2 && rnd() < 0.18) crack(px, py, ang + (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.7), len * (0.25 + rnd() * 0.3), w * 0.6, depth + 1);
+    }
+    for (const [col, ox, oy, wk] of [["rgba(255,232,196,0.16)", ex, ey, 1], ["rgba(6,4,2,0.92)", 0, 0, 1]]) {
+      for (let s = 1; s < pts.length; s++) {
+        g.strokeStyle = col;
+        g.lineWidth = Math.max(0.6, w * wk * (1 - (s / pts.length) * 0.85));
+        g.beginPath();
+        g.moveTo(pts[s - 1][0] + ox, pts[s - 1][1] + oy);
+        g.lineTo(pts[s][0] + ox, pts[s][1] + oy);
+        g.stroke();
+      }
+    }
+  };
+  const n = 5 + Math.floor(rnd() * 6);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.8;
+    const r0 = dentR * (0.6 + rnd() * 0.3);
+    crack(c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, N * (0.14 + rnd() * 0.24), N * (0.008 + rnd() * 0.01), 0);
+  }
+  // soft round edge (nothing reaches its square's rim)
+  g.globalCompositeOperation = "destination-in";
+  const edge = g.createRadialGradient(c, c, N * 0.3, c, c, N * 0.5);
   edge.addColorStop(0, "rgba(255,255,255,1)");
   edge.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = edge;
@@ -729,6 +817,24 @@ export function createMeetingRoomRockets(deps) {
   const scorchTexs = [];
   for (let i = 0; i < S.scorchShapes; i++) scorchTexs.push(makeScorchTexture(THREE, 11 + i * 97));
   const scorchClip = { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }; // min x, min z, max x, max z
+  const crackTexs = [];
+  for (let i = 0; i < S.crackShapes; i++) crackTexs.push(makeCrackTexture(THREE, 7 + i * 131));
+  /** Cut at the table's edges (scorchClip) in its shader. */
+  function clipToTable(m, key) {
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uScorchClip = scorchClip;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vScorchXZ;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvScorchXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform vec4 uScorchClip;\nvarying vec2 vScorchXZ;")
+        .replace(
+          "void main() {",
+          "void main() {\n  if (any(lessThan(vScorchXZ, uScorchClip.xy)) || any(greaterThan(vScorchXZ, uScorchClip.zw))) discard;",
+        );
+    };
+    m.customProgramCacheKey = () => key;
+  }
   const scorches = [];
   for (let i = 0; i < S.scorchMax; i++) {
     const m = new THREE.MeshBasicMaterial({
@@ -760,7 +866,23 @@ export function createMeetingRoomRockets(deps) {
     mesh.visible = false;
     mesh.renderOrder = 2;
     scene.add(mesh);
-    scorches.push({ mesh, t: -1, born: 0, dark: S.scorchOpacity });
+    const cm = new THREE.MeshBasicMaterial({
+      map: crackTexs[i % crackTexs.length],
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3, // over the scorch
+      polygonOffsetUnits: -3,
+    });
+    clipToTable(cm, "rocketCrack");
+    const crack = new THREE.Mesh(ringGeo, cm);
+    crack.name = "rocketCrack";
+    crack.visible = false;
+    crack.renderOrder = 3;
+    scene.add(crack);
+    scorches.push({ mesh, crack, t: -1, born: 0, dark: S.scorchOpacity });
   }
   let scorchBorn = 0;
   /** A scorch mark on the table at (x, z), its top at y. */
@@ -780,6 +902,14 @@ export function createMeetingRoomRockets(deps) {
     sc.dark = S.scorchOpacity * (S.scorchDarkness[0] + Math.random() * (S.scorchDarkness[1] - S.scorchDarkness[0]));
     sc.mesh.material.opacity = sc.dark;
     sc.mesh.visible = true;
+    // its cracks round the dent: their own shape and turn, a share of its size
+    const cd = (S.scorchRadius * len * 2) * (S.crackSize[0] + Math.random() * (S.crackSize[1] - S.crackSize[0]));
+    sc.crack.position.set(x, y + len * 0.004, z);
+    sc.crack.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    sc.crack.scale.set(cd, 1, cd);
+    sc.crack.material.map = crackTexs[(Math.random() * crackTexs.length) | 0];
+    sc.crack.material.opacity = S.crackOpacity;
+    sc.crack.visible = true;
   }
 
   // The table's chips: one instanced mesh of faceted stones (a jittered icosahedron, made once); their material
@@ -2029,9 +2159,12 @@ export function createMeetingRoomRockets(deps) {
       if (k >= 1) {
         sc.t = -1;
         sc.mesh.visible = false;
+        sc.crack.visible = false;
         continue;
       }
-      sc.mesh.material.opacity = k <= 0 ? sc.dark : sc.dark * (1 - k * k * (3 - 2 * k));
+      const fade = k <= 0 ? 1 : 1 - k * k * (3 - 2 * k);
+      sc.mesh.material.opacity = sc.dark * fade;
+      sc.crack.material.opacity = S.crackOpacity * fade;
     }
     for (let i = blasts.length - 1; i >= 0; i--) {
       const B = blasts[i];
