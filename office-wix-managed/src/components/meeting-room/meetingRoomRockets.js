@@ -93,6 +93,9 @@ export const MR_ROCKETS = {
   scorchHoldSec: 4, // s it stays fully dark …
   scorchFadeSec: 5, // … then s it fades out over
   scorchMax: 8, // marks at once (the oldest one reused past this)
+  scorchShapes: 6, // different marks (each drawn with its own random blotches and streaks), one picked per hit …
+  scorchStretch: [0.75, 1.3], // … stretched longer one way by up to this (each way at random) …
+  scorchDarkness: [0.75, 1], // … and this share of scorchOpacity dark
   // Chips of the table thrown out by a blast on it: small faceted stones in the table's own colour and finish
   chipCount: [14, 22], // per blast (at random in this range)
   chipSize: [0.03, 0.09], // each one's size (car lengths)
@@ -192,14 +195,18 @@ void main() {
 }`;
 
 /** A soft, lumpy puff (white, its shape in alpha). */
-/** The scorch mark: a dark burnt centre, blotchy soot round it and a few streaks out, soft ragged edges (alpha). */
-function makeScorchTexture(THREE) {
+/**
+ * A scorch mark: a dark burnt centre (off the middle a little), blotchy soot round it and streaks out, soft ragged
+ * edges (alpha). Each `seed` gives a different one: how many blotches and streaks, where, how big, how long.
+ */
+function makeScorchTexture(THREE, seed = 11) {
   const N = 256;
   const cv = document.createElement("canvas");
   cv.width = cv.height = N;
   const g = cv.getContext("2d");
-  let seed = 11;
+  seed = (seed * 7919 + 13) % 2147483646 + 1;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 5; i++) rnd(); // (the first values of a close seed are alike)
   const blot = (x, y, r, a) => {
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
     gr.addColorStop(0, `rgba(255,255,255,${a})`);
@@ -208,27 +215,32 @@ function makeScorchTexture(THREE) {
     g.fillRect(x - r, y - r, r * 2, r * 2);
   };
   const c = N / 2;
-  blot(c, c, N * 0.3, 0.95); // the burnt centre
-  for (let i = 0; i < 26; i++) {
+  const cx = c + (rnd() - 0.5) * N * 0.08;
+  const cy = c + (rnd() - 0.5) * N * 0.08;
+  blot(cx, cy, N * (0.22 + rnd() * 0.12), 0.85 + rnd() * 0.15); // the burnt centre
+  const lean = rnd() * Math.PI * 2; // the soot heaps more on one side
+  const blots = 14 + Math.floor(rnd() * 22);
+  for (let i = 0; i < blots; i++) {
     // soot blotches round it
-    const a = rnd() * Math.PI * 2;
-    const d = N * (0.06 + rnd() * 0.22);
-    blot(c + Math.cos(a) * d, c + Math.sin(a) * d, N * (0.05 + rnd() * 0.1), 0.35 + rnd() * 0.35);
+    const a = rnd() < 0.4 ? lean + (rnd() - 0.5) * 1.6 : rnd() * Math.PI * 2;
+    const d = N * (0.04 + rnd() * 0.26);
+    blot(cx + Math.cos(a) * d, cy + Math.sin(a) * d, N * (0.03 + rnd() * 0.11), 0.25 + rnd() * 0.45);
   }
   g.lineCap = "round";
-  for (let i = 0; i < 14; i++) {
+  const streaks = 6 + Math.floor(rnd() * 16);
+  for (let i = 0; i < streaks; i++) {
     // streaks thrown out by the blast
     const a = rnd() * Math.PI * 2;
-    const r0 = N * 0.12;
-    const r1 = N * (0.3 + rnd() * 0.17);
-    const gr = g.createLinearGradient(c + Math.cos(a) * r0, c + Math.sin(a) * r0, c + Math.cos(a) * r1, c + Math.sin(a) * r1);
-    gr.addColorStop(0, "rgba(255,255,255,0.45)");
+    const r0 = N * (0.08 + rnd() * 0.08);
+    const r1 = N * (0.24 + rnd() * 0.24);
+    const gr = g.createLinearGradient(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    gr.addColorStop(0, `rgba(255,255,255,${0.25 + rnd() * 0.35})`);
     gr.addColorStop(1, "rgba(255,255,255,0)");
     g.strokeStyle = gr;
-    g.lineWidth = N * (0.012 + rnd() * 0.025);
+    g.lineWidth = N * (0.008 + rnd() * 0.03);
     g.beginPath();
-    g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
-    g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+    g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
     g.stroke();
   }
   // inside its square: a soft round edge
@@ -704,13 +716,15 @@ export function createMeetingRoomRockets(deps) {
 
   // The scorch marks on the table (a few, made once and reused, so no material compiles mid-game). Cut at the
   // table's edges (in their shader: the table's top in world x / z), not hanging past them in the air.
-  const scorchTex = makeScorchTexture(THREE);
+  const scorchTexs = [];
+  for (let i = 0; i < S.scorchShapes; i++) scorchTexs.push(makeScorchTexture(THREE, 11 + i * 97));
   const scorchClip = { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }; // min x, min z, max x, max z
   const scorches = [];
   for (let i = 0; i < S.scorchMax; i++) {
     const m = new THREE.MeshBasicMaterial({
-      map: scorchTex,
+      map: scorchTexs[i % scorchTexs.length],
       color: 0x050403,
+      side: THREE.DoubleSide, // (seen either way when mirrored: a negative scale)
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -736,7 +750,7 @@ export function createMeetingRoomRockets(deps) {
     mesh.visible = false;
     mesh.renderOrder = 2;
     scene.add(mesh);
-    scorches.push({ mesh, t: -1, born: 0 });
+    scorches.push({ mesh, t: -1, born: 0, dark: S.scorchOpacity });
   }
   let scorchBorn = 0;
   /** A scorch mark on the table at (x, z), its top at y. */
@@ -746,11 +760,15 @@ export function createMeetingRoomRockets(deps) {
     sc.t = 0;
     sc.born = ++scorchBorn;
     scorchClip.value.set(table.cx - table.hx, table.cz - table.hz, table.cx + table.hx, table.cz + table.hz);
-    const d = S.scorchRadius * len * 2 * (0.85 + Math.random() * 0.3);
+    const d = S.scorchRadius * len * 2 * (0.8 + Math.random() * 0.4);
+    const st = S.scorchStretch[0] + Math.random() * (S.scorchStretch[1] - S.scorchStretch[0]);
+    const flip = Math.random() < 0.5 ? -1 : 1; // mirrored half the time
     sc.mesh.position.set(x, y + len * 0.003, z);
     sc.mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
-    sc.mesh.scale.set(d, 1, d);
-    sc.mesh.material.opacity = S.scorchOpacity;
+    sc.mesh.scale.set(d * st * flip, 1, d / st);
+    sc.mesh.material.map = scorchTexs[(Math.random() * scorchTexs.length) | 0]; // (same kind of texture: no recompile)
+    sc.dark = S.scorchOpacity * (S.scorchDarkness[0] + Math.random() * (S.scorchDarkness[1] - S.scorchDarkness[0]));
+    sc.mesh.material.opacity = sc.dark;
     sc.mesh.visible = true;
   }
 
@@ -1966,7 +1984,7 @@ export function createMeetingRoomRockets(deps) {
         sc.mesh.visible = false;
         continue;
       }
-      sc.mesh.material.opacity = k <= 0 ? S.scorchOpacity : S.scorchOpacity * (1 - k * k * (3 - 2 * k));
+      sc.mesh.material.opacity = k <= 0 ? sc.dark : sc.dark * (1 - k * k * (3 - 2 * k));
     }
     for (let i = blasts.length - 1; i >= 0; i--) {
       const B = blasts[i];
