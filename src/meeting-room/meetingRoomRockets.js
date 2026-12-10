@@ -308,8 +308,8 @@ function makeCrackTexture(THREE, seed = 5) {
   // the cracks: jagged lines out of the dent's edge, thinner as they go, now and then a branch
   g.lineCap = "round";
   g.lineJoin = "round";
-  const ex = Math.cos(lightA) * 1.2; // its light edge, a pixel or so toward the light
-  const ey = Math.sin(lightA) * 1.2;
+  const ex = Math.cos(lightA) * 0.7; // its light edge, under a pixel toward the light
+  const ey = Math.sin(lightA) * 0.7;
   const crack = (x, y, a, len, w, depth) => {
     const pts = [[x, y]];
     let px = x;
@@ -327,7 +327,7 @@ function makeCrackTexture(THREE, seed = 5) {
     for (const [col, ox, oy, wk] of [["rgba(255,232,196,0.16)", ex, ey, 1], ["rgba(6,4,2,0.92)", 0, 0, 1]]) {
       for (let s = 1; s < pts.length; s++) {
         g.strokeStyle = col;
-        g.lineWidth = Math.max(0.6, w * wk * (1 - (s / pts.length) * 0.85));
+        g.lineWidth = Math.max(0.35, w * wk * (1 - (s / pts.length) * 0.85));
         g.beginPath();
         g.moveTo(pts[s - 1][0] + ox, pts[s - 1][1] + oy);
         g.lineTo(pts[s][0] + ox, pts[s][1] + oy);
@@ -339,7 +339,7 @@ function makeCrackTexture(THREE, seed = 5) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.8;
     const r0 = dentR * (0.6 + rnd() * 0.3);
-    crack(c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, N * (0.14 + rnd() * 0.24), N * (0.008 + rnd() * 0.01), 0);
+    crack(c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, N * (0.14 + rnd() * 0.24), N * (0.003 + rnd() * 0.0035), 0); // thin (was 0.008-0.018 of it)
   }
   // soft round edge (nothing reaches its square's rim)
   g.globalCompositeOperation = "destination-in";
