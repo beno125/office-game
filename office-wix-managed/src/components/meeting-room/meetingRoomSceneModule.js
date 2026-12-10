@@ -1523,6 +1523,7 @@ function applyCableTipImpulse(contact, impulseDir, linMag, yawMag, bounceY, spin
     applyImpactYawHeading(PHYS_FIXED_DT);
   }
   triggerCarHitSparks();
+  _meetingRoomEngine.carShock(); // its zap as its shock starts
 }
 
 /**
@@ -7818,7 +7819,12 @@ function updateFreeCableAssembly(dt) {
   }
   if (dt > 0 && !drive) updateCableCarImpactAll(dt);
   updateFreeCableSparks(cable, dt, alert);
+  // its sound while it's active (not at rest): by its sparks' strength
+  const atRest = alert < 0.18 && cable.phase === "rest";
+  _mrCableSparkLevel = atRest || !cable.spark ? 0 : Math.min(1, cable.spark.intensity);
 }
+/** The electric cable's activity this frame (0 at rest, up to 1), for its sound (taken, and cleared, each frame). */
+let _mrCableSparkLevel = 0;
 
 function poseCableHead(cable, liveTip, pts, alert) {
   cable.vC.subVectors(liveTip, pts[FREE_CABLE_SAMPLES - 4]);
@@ -13254,6 +13260,8 @@ function animate() {
   stepCarPhysics(sdt);
   resolveArenaCarCollisions();
   updateMeetingRoomCarSound(dt);
+  _meetingRoomEngine.updateCableSpark(_mrCableSparkLevel); // the electric cable's hum while it's active
+  _mrCableSparkLevel = 0;
   updateArenaRound(sdt);
   syncCarCamera();
   updateCameraDirector(dt);

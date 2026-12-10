@@ -130,6 +130,21 @@ const ROCKET_HIT_VOLUME = 0.8;
 /** A rocket launching, as its motor lights (441500__lilmati__rocket-02.wav, whole, 3.75 s); loaded with rocketHit. */
 const ROCKET_LAUNCH_FILE = "rocket-launch.m4a";
 const ROCKET_LAUNCH_VOLUME = 0.3; // (was 0.6)
+/**
+ * The meeting room's electric cable while it's active (loaded with rocketHit): a looped hum with pops, from
+ * 466477__bethanyjodenton__jacobs-ladder-electricity.wav without its dead parts (its quiet lead-in 0-1.55 s, a
+ * drop at 19.05-19.28 s and its end), crossfaded into a seamless 19.1 s loop.
+ */
+const CABLE_SPARK_FILE = "cable-spark.m4a";
+const CABLE_SPARK_VOLUME = 0.9; // at full activity (the clip itself is quiet, ~-33 dB)
+const CABLE_SPARK_FADE = 0.12; // seconds the volume takes to follow the cable's activity
+/**
+ * A car electrocuted by the cable (meeting room, loaded with rocketHit): 160421__bigkahuna360__electrical-shock-zap.wav
+ * from 0.55 s (its rising whistle before cut off, a 10 ms fade in) to 3.4 s (its silent end cut off): 2.85 s; the
+ * car's shock lasts 3 s (CAR_HIT_SPARK_DURATION).
+ */
+const CAR_SHOCK_FILE = "car-shock.m4a";
+const CAR_SHOCK_VOLUME = 0.55;
 /** Seconds the launch sound fades out over when its rocket hits (cut there, not left to ring on). */
 const ROCKET_LAUNCH_CUT_FADE = 0.06;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -252,6 +267,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       updateFire() {},
       rocketHit() {},
       rocketLaunch() {},
+      updateCableSpark() {},
+      carShock() {},
       setActive() {},
       dispose() {},
     };
@@ -279,6 +296,10 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let gumHitBuffer = null;
   let rocketHitBuffer = null;
   let rocketLaunchBuffer = null;
+  let cableSparkBuffer = null;
+  let carShockBuffer = null;
+  let cableSpark = null; // { src, gain } while its loop plays
+  let cableSparkQuietSince = -1; // context time its level went to 0 (the loop stops a moment after)
   let bottleHitBuffers = null;
   let rollBuffer = null;
   let rollSteadyRms = 1; // the steady part's loudness: each segment is matched to it
@@ -348,6 +369,12 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       sharedClip(ctx, `${baseUrl}${ROCKET_LAUNCH_FILE}`)
         .then((b) => (rocketLaunchBuffer = b))
         .catch((e) => console.warn("Rocket launch sound failed to load:", e));
+      sharedClip(ctx, `${baseUrl}${CABLE_SPARK_FILE}`)
+        .then((b) => (cableSparkBuffer = b))
+        .catch((e) => console.warn("Cable spark sound failed to load:", e));
+      sharedClip(ctx, `${baseUrl}${CAR_SHOCK_FILE}`)
+        .then((b) => (carShockBuffer = b))
+        .catch((e) => console.warn("Car shock sound failed to load:", e));
     }
     return ctx;
   }
@@ -638,6 +665,10 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   function rocketHit(volumeScale = 1) {
     playRocketClip(rocketHitBuffer, ROCKET_HIT_VOLUME * volumeScale);
   }
+  /** A car electrocuted by the cable. */
+  function carShock(volumeScale = 1) {
+    playRocketClip(carShockBuffer, CAR_SHOCK_VOLUME * volumeScale);
+  }
   /** A rocket launching (its flight starting); returns a stop() that cuts it (a short fade) as the rocket hits. */
   function rocketLaunch(volumeScale = 1) {
     const p = playRocketClip(rocketLaunchBuffer, ROCKET_LAUNCH_VOLUME * volumeScale);
@@ -656,6 +687,41 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
         /* already ended */
       }
     };
+  }
+
+  /**
+   * The electric cable's hum, each frame: `level` 0..1 (0 = the cable at rest). Its loop starts when it's active,
+   * its volume follows the level, and it stops a moment after it's back at rest.
+   */
+  function updateCableSpark(level) {
+    if (disposed || !cableSparkBuffer || !ctx || ctx.state !== "running") return;
+    const lv = Math.min(1, Math.max(0, level || 0));
+    const now = ctx.currentTime;
+    if (lv > 0.001 && !cableSpark) {
+      const src = ctx.createBufferSource();
+      src.buffer = cableSparkBuffer;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(gain).connect(master);
+      src.start(now, Math.random() * cableSparkBuffer.duration); // from anywhere in it: not the same start each time
+      cableSpark = { src, gain };
+    }
+    if (!cableSpark) return;
+    cableSpark.gain.gain.setTargetAtTime(CABLE_SPARK_VOLUME * lv, now, CABLE_SPARK_FADE / 3);
+    if (lv > 0.001) cableSparkQuietSince = -1;
+    else if (cableSparkQuietSince < 0) cableSparkQuietSince = now;
+    else if (now - cableSparkQuietSince > CABLE_SPARK_FADE * 3) {
+      const { src, gain } = cableSpark;
+      cableSpark = null;
+      cableSparkQuietSince = -1;
+      try {
+        src.stop();
+      } catch (e) {
+        /* already stopped */
+      }
+      src.onended = () => gain.disconnect();
+    }
   }
 
   /** One bottle impact: `strength` 0..1 (the scene maps the impact speed); a random flick, not the last one. */
@@ -878,6 +944,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     updateFire,
     rocketHit,
     rocketLaunch,
+    updateCableSpark,
+    carShock,
     setActive,
     dispose,
   };
