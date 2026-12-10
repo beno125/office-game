@@ -117,10 +117,11 @@ export const MR_ROCKETS = {
   // In a slow-motion hit shot (cineEvery): more of them, bigger, and a few right at the shot's camera, in frame
   chipCineMul: 1.8, // × chipCount
   chipCineBigShare: 0.35, // share of them big (chipBigSize; was chipBigShare)
-  chipCineCam: [3, 5], // how many fly at the shot's camera (at random in this range) …
-  chipCineCamSec: [0.18, 0.34], // … each getting there in this long (s of game time: ~1.1-2.1 s on screen in the slow motion) …
-  chipCineCamMiss: [0.04, 0.2], // … passing this share of the way off its lens
-  chipCineCamDelay: [0, 0.05], // … thrown this long after the blast (s of game time)
+  chipCineCam: [5, 8], // how many fly at the shot's camera (at random in this range; was 3-5) …
+  chipCineCamSec: [0.1, 0.24], // … each getting there in this long (s of game time: ~0.6-1.5 s on screen, within the slow
+  // motion's hold of ~0.3 s of game time; was 0.18-0.34, some came after it, sped up)
+  chipCineCamMiss: [0.02, 0.12], // … passing this share of the way off its lens (was 0.04-0.2: closer, still past it)
+  chipCineCamDelay: [0, 0.07], // … thrown this long after the blast (s of game time; was 0-0.05: one after another)
   chipCineSpin: 1.6, // their tumble × this (it shows in slow motion)
   chipUp: [1.6, 4.2], // and up
   chipSpin: 14, // its tumble (rad / s, up to)
@@ -756,7 +757,7 @@ export function createMeetingRoomRockets(deps) {
     onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
     onLaunch = () => {}, // () → a rocket leaves the launcher and starts its flight: its sound (returns its stop())
     canCinematic = () => false, // a slow-motion shot can start now
-    onCinematic = () => {}, // ({ point, dir, rocket }) → a rocket about to hit: the shot begins
+    onCinematic = () => {}, // ({ point, dir, rocket, ctx }) → a rocket about to hit (ctx: the car): the shot begins
     onCinematicImpact = () => {}, // (point, directCtx) → that rocket's blast (directCtx null: it missed the car)
     getShotCamera = () => null, // the slow-motion shot's camera position (a Vector3) while it films, else null
   } = deps;
@@ -1483,7 +1484,7 @@ export function createMeetingRoomRockets(deps) {
     }
     const hit = { point: carHit.point.clone() };
     rk.cine = true;
-    onCinematic({ point: hit.point, dir: _cB.clone().sub(_cA).normalize(), rocket: rk.group });
+    onCinematic({ point: hit.point, dir: _cB.clone().sub(_cA).normalize(), rocket: rk.group, ctx: carHit.ctx });
   }
 
   // ---- the curve

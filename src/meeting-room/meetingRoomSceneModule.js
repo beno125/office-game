@@ -12896,14 +12896,16 @@ const MR_HIT_CINE = {
   rampOutSec: 0.85, // … then back to full speed over this long
   blendInSec: 0.35, // the camera into the shot …
   blendOutSec: 0.9, // … and back out
-  dist: 3.3, // the camera's distance from the impact (car lengths) …
-  pushIn: 0.22, // … closing in by this share over the shot
-  height: 0.65, // its height over the table (car lengths): a little over the cars
+  // its frame wide enough for the car, the chips and the whole blast (its mushroom ~2.1 car lengths high)
+  dist: 3.9, // the camera's distance from the impact (car lengths; was 3.3) …
+  pushIn: 0.1, // … closing in by this share over the shot (was 0.22: it ended too tight for the blast)
+  height: 0.75, // its height over the table (car lengths; was 0.65): a little over the cars and the chips
   behind: 0.35, // a little back along the rocket's way (share of the distance): it comes in across the frame
   orbitDeg: 32, // the slow turn round the impact over the shot
-  fov: 30, // a long lens
+  fov: 40, // a long lens (was 30: the blast and the car cut off)
   roll: 0.05, // a slight dutch tilt (rad)
-  lookLift: 0.55, // after the hit the aim rises with the cloud (car lengths)
+  lookLift: 0.85, // after the hit the aim rises with the cloud (car lengths; was 0.55: its top cut off)
+  carFrame: 0.4, // the aim this share of the way from the impact to the hit car's middle (it in frame, not cut at the edge)
   letterbox: 0.1, // bars' height (share of the screen)
   edgeMargin: 0.4, // the camera kept this far inside the table's edge (car lengths)
 };
@@ -12918,6 +12920,7 @@ const _mrCine = {
   point: new THREE.Vector3(),
   side: new THREE.Vector3(),
   rocket: null,
+  car: null, // the car being hit (its scene object)
   look: new THREE.Vector3(),
   barsK: 0,
   bars: null,
@@ -12939,8 +12942,9 @@ function mrCineCanStart() {
     clock.elapsedTime - _mrCine.lastEnd >= MR_HIT_CINE.minGapSec
   );
 }
-function mrCineStart({ point, dir, rocket }) {
+function mrCineStart({ point, dir, rocket, ctx }) {
   const C = _mrCine;
+  C.car = (ctx && ctx.car) || null; // the car about to be hit (kept in frame)
   C.on = true;
   C.phase = "approach";
   C.t = 0;
@@ -13069,6 +13073,11 @@ function applyMrCineCamera(dt) {
   else {
     const rise = C.phase === "approach" ? 0 : Math.min(1, (C.phase === "hold" ? C.t : V.holdSec) / V.holdSec);
     _cineV2.copy(C.point);
+    if (C.car) {
+      // toward the hit car's middle (it in frame as it's thrown, along with the blast)
+      _cineV2.x += (C.car.position.x - C.point.x) * V.carFrame;
+      _cineV2.z += (C.car.position.z - C.point.z) * V.carFrame;
+    }
     _cineV2.y += V.lookLift * len * (1 - Math.pow(1 - rise, 2));
   }
   C.look.lerp(_cineV2, Math.min(1, dt * 7));
