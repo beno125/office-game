@@ -127,6 +127,9 @@ const GUM_HIT_FILE = "gum-hit.wav";
 const ROCKET_HIT_FILE = "rocket-hit.m4a";
 /** Its volume (into the master, so the sound's own volume and mute apply too). */
 const ROCKET_HIT_VOLUME = 0.8;
+/** A rocket launching, as its motor lights (441500__lilmati__rocket-02.wav, whole, 3.75 s); loaded with rocketHit. */
+const ROCKET_LAUNCH_FILE = "rocket-launch.m4a";
+const ROCKET_LAUNCH_VOLUME = 0.6;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
 const SQUEAL_STEADY = [
   [0.35, 0.78],
@@ -246,6 +249,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       igniteFire() {},
       updateFire() {},
       rocketHit() {},
+      rocketLaunch() {},
       setActive() {},
       dispose() {},
     };
@@ -272,6 +276,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let squealBuffers = null;
   let gumHitBuffer = null;
   let rocketHitBuffer = null;
+  let rocketLaunchBuffer = null;
   let bottleHitBuffers = null;
   let rollBuffer = null;
   let rollSteadyRms = 1; // the steady part's loudness: each segment is matched to it
@@ -338,6 +343,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       sharedClip(ctx, `${baseUrl}${ROCKET_HIT_FILE}`)
         .then((b) => (rocketHitBuffer = b))
         .catch((e) => console.warn("Rocket hit sound failed to load:", e));
+      sharedClip(ctx, `${baseUrl}${ROCKET_LAUNCH_FILE}`)
+        .then((b) => (rocketLaunchBuffer = b))
+        .catch((e) => console.warn("Rocket launch sound failed to load:", e));
     }
     return ctx;
   }
@@ -612,16 +620,24 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     src.onended = () => gain.disconnect();
   }
 
-  /** A rocket hitting its target: the whole clip, once (several may overlap). */
-  function rocketHit(volumeScale = 1) {
-    if (disposed || !rocketHitBuffer || !ctx || ctx.state !== "running" || !active) return;
+  /** A whole clip, once, into the master (several may overlap). */
+  function playRocketClip(buffer, volume) {
+    if (disposed || !buffer || !ctx || ctx.state !== "running" || !active) return;
     const src = ctx.createBufferSource();
-    src.buffer = rocketHitBuffer;
+    src.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = ROCKET_HIT_VOLUME * volumeScale;
+    gain.gain.value = volume;
     src.connect(gain).connect(master);
     src.start(ctx.currentTime);
     src.onended = () => gain.disconnect();
+  }
+  /** A rocket hitting its target. */
+  function rocketHit(volumeScale = 1) {
+    playRocketClip(rocketHitBuffer, ROCKET_HIT_VOLUME * volumeScale);
+  }
+  /** A rocket launching (its motor lighting). */
+  function rocketLaunch(volumeScale = 1) {
+    playRocketClip(rocketLaunchBuffer, ROCKET_LAUNCH_VOLUME * volumeScale);
   }
 
   /** One bottle impact: `strength` 0..1 (the scene maps the impact speed); a random flick, not the last one. */
@@ -843,6 +859,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     igniteFire,
     updateFire,
     rocketHit,
+    rocketLaunch,
     setActive,
     dispose,
   };

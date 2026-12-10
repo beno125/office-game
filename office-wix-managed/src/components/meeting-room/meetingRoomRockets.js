@@ -563,6 +563,7 @@ export function createMeetingRoomRockets(deps) {
     getRivals, // (ctx) → [{ ctx, x, z }]: the other cars still on the table (targets for that car's launcher)
     canFire, // (ctx) → that car can fire now (the round on, it on the table, driving)
     onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
+    onLaunch = () => {}, // () → a rocket's motor lights (out of its rail, about to fly): its sound
     canCinematic = () => false, // a slow-motion shot can start now
     onCinematic = () => {}, // ({ point, dir, rocket }) → a rocket about to hit: the shot begins
     onCinematicImpact = () => {}, // (point, directCtx) → that rocket's blast (directCtx null: it missed the car)
@@ -1539,6 +1540,11 @@ export function createMeetingRoomRockets(deps) {
         if (u >= 1) {
           rk.state = "ignite";
           rk.t = 0;
+          try {
+            onLaunch();
+          } catch (e) {
+            console.warn("[MeetingRoom] rocket launch:", e);
+          }
         }
       } else if (rk.state === "ignite") {
         const u = Math.min(1, rk.t / S.igniteTime);

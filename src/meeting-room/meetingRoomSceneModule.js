@@ -13096,6 +13096,7 @@ const _mrRockets = createMeetingRoomRockets({
   getObstacles: mrRocketObstacles,
   hitCars: mrRocketHitCars,
   onBlast: mrRocketBlast,
+  onLaunch: () => _meetingRoomEngine.rocketLaunch(), // its sound as its motor lights
   // now and then a hit filmed in slow motion
   canCinematic: mrCineCanStart,
   onCinematic: mrCineStart,
