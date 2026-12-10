@@ -111,19 +111,21 @@ export const MR_ROCKETS = {
   chipFarShare: 0.25, // … this share of them thrown farther:
   chipFarMul: [1.6, 2.6], // that speed × this (at random)
   // Every blast throws some near the camera (and past it), for drama, each its own way
-  chipCamCount: [1, 1, 1, 2, 2, 3], // how many (one picked at random: mostly one, sometimes two, now and then three)
+  chipCamCount: [2, 2, 2, 3, 3, 4], // how many (one picked at random; was mostly one: not always seen)
   chipCamSec: [0.45, 0.9], // s each takes to get there
-  chipCamMiss: [0.05, 0.32], // it passes this share of the way's length off the lens, any way round (not into it)
+  chipCamMiss: [0.03, 0.14], // it passes this share of the way's length off the lens, any way round (not into it; was
+  // 0.05-0.32: from the far play camera, often out of its frame)
   chipCamDelay: [0, 0.22], // s after the blast it's thrown (not all at once)
   chipCamSize: [0.06, 0.15], // its size (car lengths)
   // In a slow-motion hit shot (cineEvery): more of them, bigger, and a few right at the shot's camera, in frame
   chipCineMul: 1.8, // × chipCount
   chipCineBigShare: 0.35, // share of them big (chipBigSize; was chipBigShare)
   chipCineCam: [5, 8], // how many fly at the shot's camera (at random in this range; was 3-5) …
-  chipCineCamSec: [0.1, 0.24], // … each getting there in this long (s of game time: ~0.6-1.5 s on screen, within the slow
+  chipCineCamSec: [0.08, 0.19], // … each getting there in this long (s of game time: ~0.5-1.2 s on screen; was 0.1-0.24 …
   // motion's hold of ~0.3 s of game time; was 0.18-0.34, some came after it, sped up)
   chipCineCamMiss: [0.02, 0.12], // … passing this share of the way off its lens (was 0.04-0.2: closer, still past it)
-  chipCineCamDelay: [0, 0.07], // … thrown this long after the blast (s of game time; was 0-0.05: one after another)
+  chipCineCamDelay: [0, 0.05], // … thrown this long after the blast (s of game time; was 0-0.07: all past the lens before
+  // the shot ends: it also waits for them, cineChipsFlying)
   chipCineSpin: 1.6, // their tumble × this (it shows in slow motion)
   chipUp: [1.6, 4.2], // and up
   chipSpin: 14, // its tumble (rad / s, up to)
@@ -182,7 +184,7 @@ export const MR_ROCKETS = {
   aiReactSec: [0.4, 1.2], // … after this long (s) …
   aiDodgeRadius: 1.4, // … when the rocket's target is this near it (blast radii)
   // The cinematic shot: now and then a hit is filmed in slow motion (the scene's onCinematic)
-  cineEvery: [2, 4], // one hit in this many (at random in this range; was 3-5) …
+  cineEvery: [2, 3], // one hit in this many (at random in this range; was 2-4) …
   cineLeadSec: 0.3, // … caught this long (s of game time) before the rocket hits (only a hit on a car)
   // Back in the launcher
   reloadDelaySec: 0.45, // s after its blast
@@ -1040,7 +1042,7 @@ export function createMeetingRoomRockets(deps) {
   };
   const chips = [];
   for (let i = 0; i < S.chipMax; i++) {
-    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0, delay: 0, blur: false });
+    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0, delay: 0, blur: false, shotT: -1 });
   }
   const _chipM = new THREE.Matrix4();
   const _chipQ = new THREE.Quaternion();
@@ -1077,6 +1079,7 @@ export function createMeetingRoomRockets(deps) {
       if (!c) c = chips.reduce((a, b) => (a.born < b.born ? a : b));
       c.t = 0;
       c.delay = 0;
+      c.shotT = -1;
       c.born = ++chipBorn;
       c.life = randIn(S.chipLife);
       const pick = Math.random();
@@ -1109,6 +1112,7 @@ export function createMeetingRoomRockets(deps) {
         c.v.subVectors(_chipAim, c.p).multiplyScalar(1 / T);
         c.v.y += 0.5 * g * T;
         c.delay = randIn(cine ? S.chipCineCamDelay : S.chipCamDelay);
+        c.shotT = cine ? T : -1; // (a slow-motion shot's: it waits till it's past)
         c.life = Math.max(c.life, c.delay + T + 0.4);
         c.w.multiplyScalar(0.8 + Math.random());
       }
@@ -1803,7 +1807,7 @@ export function createMeetingRoomRockets(deps) {
     if (onTable && overTable) {
       spawnScorch(p.x, table.y, p.z, len, table); // the black mark it leaves there
       spawnChips(p.x, table.y, p.z, len, table, filmed); // and chips of the table thrown out
-    } else if (filmed && overTable) spawnChips(p.x, table.y, p.z, len, table, true); // (a hit on a car's top, in the shot: chips from the table under it too)
+    } else if (overTable) spawnChips(p.x, table.y, p.z, len, table, filmed); // (a hit on a car's top: chips from the table under it too; was in the shot only)
     const pick = () => blastColors[(Math.random() * blastColors.length) | 0];
     const life = S.blastDurationSec;
     // a puff's size share (very small, middling or big) and its glow (small ones brighter: sparkles in the cloud)
@@ -2386,6 +2390,8 @@ export function createMeetingRoomRockets(deps) {
     attachLauncher,
     update,
     isTargeting: () => markerState.on,
+    /** A slow-motion shot's chips still on their way to its camera (not yet past it). */
+    cineChipsFlying: () => chips.some((c) => c.t >= 0 && c.shotT > 0 && (c.delay > 0 || c.t < c.shotT + 0.02)),
     threatFor,
     settings: S,
     dispose() {

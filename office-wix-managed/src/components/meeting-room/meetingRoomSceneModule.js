@@ -12888,11 +12888,12 @@ function mrRocketBlastCabled(point, radius, len) {
 // and the camera eases back to the player's view. Real time (s) unless noted.
 // ---------------------------------------------------------------------------
 const MR_HIT_CINE = {
-  minGapSec: 12, // at least this long between two shots
+  minGapSec: 9, // at least this long between two shots (was 12)
   slowScale: 0.16, // the game's speed in the shot (share of real time)
   rampInSec: 0.25, // s to slow down
   approachMaxSec: 2.6, // the rocket's way in at most this long (then, no hit on the car: the shot ends)
-  holdSec: 1.9, // the blast in slow motion this long …
+  holdSec: 1.9, // the blast in slow motion this long (and on till its chips at the camera are past it, holdMaxSec at most) …
+  holdMaxSec: 3,
   rampOutSec: 0.85, // … then back to full speed over this long
   blendInSec: 0.35, // the camera into the shot …
   blendOutSec: 0.9, // … and back out
@@ -13017,7 +13018,7 @@ function updateMrCine(dt) {
       if (C.t >= V.approachMaxSec) mrCineImpact(C.point, null);
     } else if (C.phase === "hold") {
       C.scale = V.slowScale;
-      if (C.t >= V.holdSec) {
+      if (C.t >= V.holdSec && (C.t >= V.holdMaxSec || !_mrRockets.cineChipsFlying())) {
         C.phase = "out";
         C.t = 0;
       }
