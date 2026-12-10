@@ -93,6 +93,18 @@ export const MR_ROCKETS = {
   scorchHoldSec: 4, // s it stays fully dark …
   scorchFadeSec: 5, // … then s it fades out over
   scorchMax: 8, // marks at once (the oldest one reused past this)
+  // Chips of the table thrown out by a blast on it: small faceted stones in the table's own colour and finish
+  chipCount: [14, 22], // per blast (at random in this range)
+  chipSize: [0.03, 0.09], // each one's size (car lengths)
+  chipOut: [1.2, 3.4], // its speed outward (car lengths / s), every way round
+  chipUp: [1.6, 4.2], // and up
+  chipSpin: 14, // its tumble (rad / s, up to)
+  chipGravity: 18, // car lengths / s²
+  chipBounce: 0.35, // the share of its fall speed it bounces back up with off the table …
+  chipFriction: 0.55, // … and of its sliding speed it keeps
+  chipLife: [1.2, 2.1], // s each lasts …
+  chipShrinkSec: 0.35, // … shrinking away over its last this many s
+  chipMax: 120, // at once (the oldest reused past this)
   surgePuffs: 180, // the shockwave's ring of smoke (its puffs): a rolling torus along the table, not flat
   surgeSec: 1.1, // s it takes to spread out
   surgeTube: 0.26, // its thickness (car lengths, the torus's tube radius)
@@ -742,6 +754,132 @@ export function createMeetingRoomRockets(deps) {
     sc.mesh.visible = true;
   }
 
+  // The table's chips: one instanced mesh of faceted stones (a jittered icosahedron, made once); their material
+  // follows the table's own each frame (its colour, texture, sheen and glow, which change with the light), so they
+  // are its very colour.
+  const chipGeo = (() => {
+    const g = new THREE.IcosahedronGeometry(0.5, 0);
+    const pos = g.attributes.position;
+    const jit = new Map(); // a corner shared by several faces moves the same way (no gaps)
+    let s = 3;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      if (!jit.has(key)) jit.set(key, 0.65 + rnd() * 0.6);
+      const k = jit.get(key);
+      pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * 0.7, pos.getZ(i) * k);
+    }
+    g.computeVertexNormals();
+    return g;
+  })();
+  const chipMat = new THREE.MeshStandardMaterial({ color: 0xcc5300, roughness: 0.9, metalness: 0, flatShading: true });
+  const chipMesh = new THREE.InstancedMesh(chipGeo, chipMat, S.chipMax);
+  chipMesh.name = "rocketTableChips";
+  chipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  chipMesh.frustumCulled = false;
+  chipMesh.castShadow = false;
+  chipMesh.receiveShadow = false;
+  chipMesh.visible = false;
+  scene.add(chipMesh);
+  const chips = [];
+  for (let i = 0; i < S.chipMax; i++) {
+    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0 });
+  }
+  const _chipM = new THREE.Matrix4();
+  const _chipQ = new THREE.Quaternion();
+  const _chipS = new THREE.Vector3();
+  const _chipAxis = new THREE.Vector3();
+  const _zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < S.chipMax; i++) chipMesh.setMatrixAt(i, _zeroM);
+  let chipBorn = 0;
+  let chipsAlive = 0;
+  let chipTable = null; // the table's box, for their bounce (off its top only, not past its edges)
+  const randIn = (r) => r[0] + Math.random() * (r[1] - r[0]);
+  /** The chips of the table thrown out at (x, z), its top at y. */
+  function spawnChips(x, y, z, len, table) {
+    chipTable = table;
+    const n = Math.round(randIn(S.chipCount));
+    for (let k = 0; k < n; k++) {
+      let c = chips.find((ch) => ch.t < 0);
+      if (!c) c = chips.reduce((a, b) => (a.born < b.born ? a : b));
+      c.t = 0;
+      c.born = ++chipBorn;
+      c.life = randIn(S.chipLife);
+      c.size = randIn(S.chipSize) * len;
+      c.s.set(c.size * (0.7 + Math.random() * 0.6), c.size * (0.5 + Math.random() * 0.5), c.size * (0.7 + Math.random() * 0.6));
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * len * 0.15;
+      c.p.set(x + Math.cos(a) * r, y + c.size * 0.5, z + Math.sin(a) * r);
+      const out = randIn(S.chipOut) * len;
+      c.v.set(Math.cos(a) * out, randIn(S.chipUp) * len, Math.sin(a) * out);
+      c.q.setFromEuler(new THREE.Euler(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3));
+      c.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(Math.random() * S.chipSpin);
+      c.floorY = y;
+    }
+    chipMesh.visible = true;
+  }
+  /** The chips' material: the table's own look, as it is now. */
+  function matchChipsToTable() {
+    const table = getTable();
+    const src = table && table.mesh && table.mesh.material;
+    if (!src || Array.isArray(src)) return;
+    if (src.color) chipMat.color.copy(src.color);
+    if (src.emissive) chipMat.emissive.copy(src.emissive);
+    if (src.emissiveIntensity !== undefined) chipMat.emissiveIntensity = src.emissiveIntensity;
+    if (src.roughness !== undefined) chipMat.roughness = src.roughness;
+    if (src.metalness !== undefined) chipMat.metalness = src.metalness;
+    if (src.envMapIntensity !== undefined) chipMat.envMapIntensity = src.envMapIntensity;
+    if (chipMat.envMap !== (src.envMap || null)) {
+      chipMat.envMap = src.envMap || null;
+      chipMat.needsUpdate = true;
+    }
+    if (chipMat.map !== (src.map || null)) {
+      chipMat.map = src.map || null;
+      chipMat.needsUpdate = true;
+    }
+  }
+  function updateChips(dt) {
+    if (!chipsAlive && !chipMesh.visible) return;
+    matchChipsToTable();
+    const g = S.chipGravity * Math.max(1e-4, getCarLength() || 0);
+    chipsAlive = 0;
+    for (let i = 0; i < chips.length; i++) {
+      const c = chips[i];
+      if (c.t < 0) continue;
+      c.t += dt;
+      if (c.t >= c.life) {
+        c.t = -1;
+        chipMesh.setMatrixAt(i, _zeroM);
+        continue;
+      }
+      chipsAlive++;
+      c.v.y -= g * dt;
+      c.p.addScaledVector(c.v, dt);
+      const T = chipTable;
+      const overTable = T && Math.abs(c.p.x - T.cx) < T.hx && Math.abs(c.p.z - T.cz) < T.hz;
+      const rest = c.floorY + c.size * 0.3;
+      if (overTable && c.p.y < rest && c.v.y < 0) {
+        c.p.y = rest;
+        c.v.y = -c.v.y * S.chipBounce;
+        c.v.x *= S.chipFriction;
+        c.v.z *= S.chipFriction;
+        c.w.multiplyScalar(S.chipFriction);
+      }
+      const wl = c.w.length();
+      if (wl > 1e-5) {
+        _chipQ.setFromAxisAngle(_chipAxis.copy(c.w).multiplyScalar(1 / wl), wl * dt);
+        c.q.premultiply(_chipQ);
+      }
+      const left = c.life - c.t;
+      const k = left < S.chipShrinkSec ? left / S.chipShrinkSec : 1;
+      _chipS.copy(c.s).multiplyScalar(k);
+      _chipM.compose(c.p, c.q, _chipS);
+      chipMesh.setMatrixAt(i, _chipM);
+    }
+    chipMesh.instanceMatrix.needsUpdate = true;
+    if (!chipsAlive) chipMesh.visible = false;
+  }
+
   // ---- the target marker
   const marker = new THREE.Group();
   marker.name = "rocketTargetMarker";
@@ -1310,6 +1448,7 @@ export function createMeetingRoomRockets(deps) {
     blasts.push(B);
     if (onTable && Math.abs(p.x - table.cx) < table.hx && Math.abs(p.z - table.cz) < table.hz) {
       spawnScorch(p.x, table.y, p.z, len, table); // the black mark it leaves there
+      spawnChips(p.x, table.y, p.z, len, table); // and chips of the table thrown out
     }
     const pick = () => blastColors[(Math.random() * blastColors.length) | 0];
     const life = S.blastDurationSec;
@@ -1873,6 +2012,7 @@ export function createMeetingRoomRockets(deps) {
     }
     updateRockets(dt, len);
     updateBlasts(dt);
+    updateChips(dt);
     smoke.update(dt);
     fire.update(dt);
     glow.update(dt);
