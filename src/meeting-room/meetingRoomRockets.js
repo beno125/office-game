@@ -104,11 +104,12 @@ export const MR_ROCKETS = {
   chipOut: [1.2, 3.4], // its speed outward (car lengths / s), every way round …
   chipFarShare: 0.25, // … this share of them thrown farther:
   chipFarMul: [1.6, 2.6], // that speed × this (at random)
-  // Now and then one flies at the camera (and just past it), for drama
-  chipCamChance: 0.35, // a blast's chance of one
-  chipCamSec: 0.6, // s it takes to get there
-  chipCamMiss: 0.12, // it passes this share of the way's length to one side of the lens (not into it)
-  chipCamSize: [0.09, 0.14], // its size (car lengths)
+  // Every blast throws some near the camera (and past it), for drama, each its own way
+  chipCamCount: [1, 1, 1, 2, 2, 3], // how many (one picked at random: mostly one, sometimes two, now and then three)
+  chipCamSec: [0.45, 0.9], // s each takes to get there
+  chipCamMiss: [0.05, 0.32], // it passes this share of the way's length off the lens, any way round (not into it)
+  chipCamDelay: [0, 0.22], // s after the blast it's thrown (not all at once)
+  chipCamSize: [0.06, 0.15], // its size (car lengths)
   chipUp: [1.6, 4.2], // and up
   chipSpin: 14, // its tumble (rad / s, up to)
   chipGravity: 18, // car lengths / s²
@@ -810,7 +811,7 @@ export function createMeetingRoomRockets(deps) {
   scene.add(chipMesh);
   const chips = [];
   for (let i = 0; i < S.chipMax; i++) {
-    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0 });
+    chips.push({ t: -1, life: 1, born: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: new THREE.Vector3(), size: 0, floorY: 0, delay: 0 });
   }
   const _chipM = new THREE.Matrix4();
   const _chipQ = new THREE.Quaternion();
@@ -819,6 +820,7 @@ export function createMeetingRoomRockets(deps) {
   const _chipAim = new THREE.Vector3();
   const _chipWay = new THREE.Vector3();
   const _chipSide = new THREE.Vector3();
+  const _chipUpV = new THREE.Vector3();
   const _zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
   for (let i = 0; i < S.chipMax; i++) chipMesh.setMatrixAt(i, _zeroM);
   let chipBorn = 0;
@@ -830,11 +832,12 @@ export function createMeetingRoomRockets(deps) {
     chipTable = table;
     const n = Math.round(randIn(S.chipCount));
     const cam = getCamera();
-    const atCam = cam && Math.random() < S.chipCamChance ? n - 1 : -1; // the last one, if any, flies at the camera
+    const camN = cam ? S.chipCamCount[(Math.random() * S.chipCamCount.length) | 0] : 0; // the last camN fly near the camera
     for (let k = 0; k < n; k++) {
       let c = chips.find((ch) => ch.t < 0);
       if (!c) c = chips.reduce((a, b) => (a.born < b.born ? a : b));
       c.t = 0;
+      c.delay = 0;
       c.born = ++chipBorn;
       c.life = randIn(S.chipLife);
       c.size = randIn(Math.random() < S.chipBigShare ? S.chipBigSize : S.chipSize) * len;
@@ -844,22 +847,28 @@ export function createMeetingRoomRockets(deps) {
       c.p.set(x + Math.cos(a) * r, y + c.size * 0.5, z + Math.sin(a) * r);
       const out = randIn(S.chipOut) * len * (Math.random() < S.chipFarShare ? randIn(S.chipFarMul) : 1);
       c.v.set(Math.cos(a) * out, randIn(S.chipUp) * len, Math.sin(a) * out);
-      if (k === atCam) {
-        // on a fall that reaches a point just beside the lens in chipCamSec
+      if (k >= n - camN) {
+        // on a fall that reaches a point off the lens (any way round, by a random share of the way) in its own time
         c.size = randIn(S.chipCamSize) * len;
-        c.s.set(c.size * (0.8 + Math.random() * 0.4), c.size * (0.6 + Math.random() * 0.3), c.size * (0.8 + Math.random() * 0.4));
+        c.s.set(c.size * (0.7 + Math.random() * 0.6), c.size * (0.5 + Math.random() * 0.5), c.size * (0.7 + Math.random() * 0.6));
         cam.getWorldPosition(_chipAim);
         const way = _chipWay.subVectors(_chipAim, c.p);
+        const dist = way.length();
+        way.normalize();
         const side = _chipSide.set(-way.z, 0, way.x);
         if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
-        side.normalize().multiplyScalar(way.length() * S.chipCamMiss * (Math.random() < 0.5 ? -1 : 1));
-        _chipAim.add(side);
-        const T = S.chipCamSec;
+        side.normalize();
+        const up = _chipUpV.crossVectors(side, way).normalize();
+        const ang = Math.random() * Math.PI * 2;
+        const off = dist * randIn(S.chipCamMiss);
+        _chipAim.addScaledVector(side, Math.cos(ang) * off).addScaledVector(up, Math.sin(ang) * off);
+        const T = randIn(S.chipCamSec);
         const g = S.chipGravity * len;
         c.v.subVectors(_chipAim, c.p).multiplyScalar(1 / T);
         c.v.y += 0.5 * g * T;
-        c.life = Math.max(c.life, T + 0.4);
-        c.w.multiplyScalar(1.5);
+        c.delay = randIn(S.chipCamDelay);
+        c.life = Math.max(c.life, c.delay + T + 0.4);
+        c.w.multiplyScalar(0.8 + Math.random());
       }
       c.q.setFromEuler(new THREE.Euler(Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3));
       c.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(Math.random() * S.chipSpin);
@@ -902,6 +911,13 @@ export function createMeetingRoomRockets(deps) {
         continue;
       }
       chipsAlive++;
+      if (c.delay > 0) {
+        // not thrown yet (a camera chip's own moment)
+        c.delay -= dt;
+        c.t -= dt;
+        chipMesh.setMatrixAt(i, _zeroM);
+        continue;
+      }
       c.v.y -= g * dt;
       c.p.addScaledVector(c.v, dt);
       const T = chipTable;
