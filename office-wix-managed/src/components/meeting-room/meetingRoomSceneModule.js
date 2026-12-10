@@ -13125,6 +13125,7 @@ const _mrRockets = createMeetingRoomRockets({
   canCinematic: mrCineCanStart,
   onCinematic: mrCineStart,
   onCinematicImpact: mrCineImpact,
+  getShotCamera: () => (_mrCine.on && _mrCine.w > 0 ? _cineObj.position : null), // (its chips fly at it)
   // a rival's launcher: the other cars on the table, and whether it can fire now (the round on, it driving on the table)
   getRivals: (ctx) => {
     _syncActiveCarCtx();
