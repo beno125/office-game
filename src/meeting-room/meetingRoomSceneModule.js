@@ -13307,15 +13307,15 @@ function animate() {
   meetingRoomCameraDrag.update(dt);
   if (!_carFollowCam) meetingRoomCameraDrag.apply(camera, controls.target);
   _mrRockets.update(sdt); // the rocket launcher (its marker on the view as seen: after the drag, before the shake)
-  applyCameraShake(dt);
   const introCam = applyMeetingRoomIntroCamera(dt);
   const cineCam = !introCam && applyMrCineCamera(dt);
+  applyCameraShake(dt); // after the intro's / slow-motion shot's camera (it shook only the gameplay one: lost in the shot)
   // With the light bars' bloom (and the headlights' glow in the intro); in the headset straight to it, as before
   if (!renderer.xr.isPresenting) _mrHeadlightFx.render(dt, !!introCam);
   else renderer.render(scene, camera);
+  clearCameraShake(); // (undone first: its saved pose is the shot's)
   if (introCam) _mrIntro.restoreCamera();
   if (cineCam) restoreMrCineCamera();
-  clearCameraShake();
   meetingRoomCameraDrag.restore(camera);
   if (MR_PERF) _perfEndFrame(dt);
 }

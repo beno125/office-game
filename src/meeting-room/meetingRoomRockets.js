@@ -140,11 +140,11 @@ export const MR_ROCKETS = {
   tumbleTwist: [0.8, 1.8], // rad / s round its way, either way
   // The camera's shake at every blast (was the cars' collision shake ×0.9: up to 0.03 / 0.45°)
   shakeStrength: [0.6, 1], // each blast's strength (at random in this range)
-  shakePos: 0.14, // its sway at full strength (car lengths)
-  shakeTiltDeg: 1.3, // its pitch / yaw (deg)
-  shakeRollDeg: 2.2, // its roll (deg)
-  shakeFreq: 1.4, // how fast it wobbles
-  shakeDecay: 1.5, // how fast it dies down (1/s: ~0.7 s)
+  shakePos: 0.26, // its sway at full strength (car lengths; was 0.14)
+  shakeTiltDeg: 2.2, // its pitch / yaw (deg; was 1.3)
+  shakeRollDeg: 3.2, // its roll (deg; was 2.2)
+  shakeFreq: 3.4, // how fast it wobbles (was 1.4: ~2.5 wobbles a second, barely one before it died down)
+  shakeDecay: 1.25, // how fast it dies down (1/s: ~0.8 s; was 1.5, ~0.7 s)
   shakePunchDecay: 14, // the first jolt's fade (1/s)
   blastLight: 7, // the flying engine's light (×0.3 of this)
   blastFlashLight: 60, // the blast's flash light's peak intensity (was 7: it lights up the room)
@@ -274,7 +274,7 @@ function makeScorchTexture(THREE, seed = 11) {
  * cracks out of it, tapering, some branching, each with a faint light edge beside it (its depth). Each `seed` its own.
  */
 function makeCrackTexture(THREE, seed = 5) {
-  const N = 256;
+  const N = 512; // (was 256: thin lines stay crisp)
   const cv = document.createElement("canvas");
   cv.width = cv.height = N;
   const g = cv.getContext("2d");
@@ -306,28 +306,29 @@ function makeCrackTexture(THREE, seed = 5) {
   g.fillStyle = gr;
   g.fillRect(0, 0, N, N);
   // the cracks: jagged lines out of the dent's edge, thinner as they go, now and then a branch
-  g.lineCap = "round";
-  g.lineJoin = "round";
-  const ex = Math.cos(lightA) * 0.7; // its light edge, under a pixel toward the light
-  const ey = Math.sin(lightA) * 0.7;
+  g.lineCap = "butt"; // sharp ends and corners (were round)
+  g.lineJoin = "miter";
+  const ex = Math.cos(lightA) * 0.8; // its light edge, under a pixel toward the light
+  const ey = Math.sin(lightA) * 0.8;
   const crack = (x, y, a, len, w, depth) => {
     const pts = [[x, y]];
     let px = x;
     let py = y;
-    let ang = a;
-    const steps = 5 + Math.floor(rnd() * 5);
+    const steps = 4 + Math.floor(rnd() * 4);
     const seg = len / steps;
     for (let s = 0; s < steps; s++) {
-      ang += (rnd() - 0.5) * 0.9;
-      px += Math.cos(ang) * seg * (0.6 + rnd() * 0.8);
-      py += Math.sin(ang) * seg * (0.6 + rnd() * 0.8);
+      // straight runs with sharp kinks round its own direction (not a drifting curve): mostly a little off it,
+      // now and then a sharp turn
+      const ang = a + (rnd() < 0.25 ? (rnd() - 0.5) * 1.3 : (rnd() - 0.5) * 0.45);
+      px += Math.cos(ang) * seg * (0.7 + rnd() * 0.6);
+      py += Math.sin(ang) * seg * (0.7 + rnd() * 0.6);
       pts.push([px, py]);
-      if (depth < 2 && rnd() < 0.18) crack(px, py, ang + (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.7), len * (0.25 + rnd() * 0.3), w * 0.6, depth + 1);
+      if (depth < 2 && rnd() < 0.18) crack(px, py, a + (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.7), len * (0.25 + rnd() * 0.3), w * 0.65, depth + 1);
     }
-    for (const [col, ox, oy, wk] of [["rgba(255,232,196,0.16)", ex, ey, 1], ["rgba(6,4,2,0.92)", 0, 0, 1]]) {
+    for (const [col, ox, oy] of [["rgba(255,232,196,0.12)", ex, ey], ["rgba(6,4,2,0.9)", 0, 0]]) {
       for (let s = 1; s < pts.length; s++) {
         g.strokeStyle = col;
-        g.lineWidth = Math.max(0.35, w * wk * (1 - (s / pts.length) * 0.85));
+        g.lineWidth = Math.max(0.5, w * (1 - (s / pts.length) * 0.75));
         g.beginPath();
         g.moveTo(pts[s - 1][0] + ox, pts[s - 1][1] + oy);
         g.lineTo(pts[s][0] + ox, pts[s][1] + oy);
@@ -339,7 +340,7 @@ function makeCrackTexture(THREE, seed = 5) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.8;
     const r0 = dentR * (0.6 + rnd() * 0.3);
-    crack(c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, N * (0.14 + rnd() * 0.24), N * (0.003 + rnd() * 0.0035), 0); // thin (was 0.008-0.018 of it)
+    crack(c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, N * (0.14 + rnd() * 0.24), N * (0.0018 + rnd() * 0.0016), 0); // hairline: ~1-1.7 px of 512 (was 0.003-0.0065 of 256)
   }
   // soft round edge (nothing reaches its square's rim)
   g.globalCompositeOperation = "destination-in";
