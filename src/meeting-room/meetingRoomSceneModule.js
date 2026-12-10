@@ -9373,7 +9373,8 @@ function _resolveCarPair(cA, cB, sparkKey = null, dt = 0) {
   const mvx = (A.vx + B.vx) * 0.5, mvz = (A.vz + B.vz) * 0.5;
   if (!solveCarBump(A, B, _bumpRes)) return;
   if (sparkKey && _mrContactSparks) {
-    _mrContactSparks.contact(sparkKey, _bumpRes, tableSurfaceY + MR_CAR_SPARKS.height, relVx, relVz, mvx, mvz, dt);
+    const hit = _mrContactSparks.contact(sparkKey, _bumpRes, tableSurfaceY + MR_CAR_SPARKS.height, relVx, relVz, mvx, mvz, dt);
+    if (hit > 0) _meetingRoomEngine.carCrash(hit); // the crash sound (a hit, not a scrape)
   }
   const nx = _bumpRes.nx;
   const nz = _bumpRes.nz;

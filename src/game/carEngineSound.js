@@ -145,6 +145,15 @@ const CABLE_SPARK_FADE = 0.12; // seconds the volume takes to follow the cable's
  */
 const CAR_SHOCK_FILE = "car-shock.m4a";
 const CAR_SHOCK_VOLUME = 0.55;
+/**
+ * Two cars crashing into each other, or a car into the kitchen's rails: 332056__qubodup__fast-collision.flac whole
+ * (0.31 s, the hit at its very start). Louder the harder the hit; a little higher or lower each time.
+ */
+const CAR_CRASH_FILE = "car-collision.m4a";
+const CAR_CRASH_VOLUME = 0.7; // at full strength …
+const CAR_CRASH_MIN_SHARE = 0.3; // … the lightest counted hit this share of it
+const CAR_CRASH_PITCH = [0.9, 1.1]; // its playback rate (at random)
+const CAR_CRASH_GAP = 0.08; // s at least between two (one contact over a few steps: one sound)
 /** Seconds the launch sound fades out over when its rocket hits (cut there, not left to ring on). */
 const ROCKET_LAUNCH_CUT_FADE = 0.06;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -269,6 +278,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       rocketLaunch() {},
       updateCableSpark() {},
       carShock() {},
+      carCrash() {},
       setActive() {},
       dispose() {},
     };
@@ -298,6 +308,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let rocketLaunchBuffer = null;
   let cableSparkBuffer = null;
   let carShockBuffer = null;
+  let carCrashBuffer = null;
+  let carCrashLast = -1e9;
   let cableSpark = null; // { src, gain } while its loop plays
   let cableSparkQuietSince = -1; // context time its level went to 0 (the loop stops a moment after)
   let bottleHitBuffers = null;
@@ -362,6 +374,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
         tryStart();
       })
       .catch((e) => console.warn("Engine sound failed to load:", e));
+    sharedClip(ctx, `${baseUrl}${CAR_CRASH_FILE}`)
+      .then((b) => (carCrashBuffer = b))
+      .catch((e) => console.warn("Car crash sound failed to load:", e));
     if (withRocketHit) {
       sharedClip(ctx, `${baseUrl}${ROCKET_HIT_FILE}`)
         .then((b) => (rocketHitBuffer = b))
@@ -669,6 +684,17 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   function carShock(volumeScale = 1) {
     playRocketClip(carShockBuffer, CAR_SHOCK_VOLUME * volumeScale);
   }
+  /** A crash (car into car, or into a rail): strength 0..1 (how hard). */
+  function carCrash(strength = 1) {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - carCrashLast < CAR_CRASH_GAP) return;
+    const k = Math.min(1, Math.max(0, strength));
+    const p = playRocketClip(carCrashBuffer, CAR_CRASH_VOLUME * (CAR_CRASH_MIN_SHARE + (1 - CAR_CRASH_MIN_SHARE) * k));
+    if (!p) return;
+    carCrashLast = now;
+    p.src.playbackRate.value = CAR_CRASH_PITCH[0] + Math.random() * (CAR_CRASH_PITCH[1] - CAR_CRASH_PITCH[0]);
+  }
   /** A rocket launching (its flight starting); returns a stop() that cuts it (a short fade) as the rocket hits. */
   function rocketLaunch(volumeScale = 1) {
     const p = playRocketClip(rocketLaunchBuffer, ROCKET_LAUNCH_VOLUME * volumeScale);
@@ -946,6 +972,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     rocketLaunch,
     updateCableSpark,
     carShock,
+    carCrash,
     setActive,
     dispose,
   };

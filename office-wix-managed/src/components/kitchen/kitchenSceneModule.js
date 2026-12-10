@@ -4788,6 +4788,7 @@ let _worldSwitched = false;
           const strength = Math.min(1, (vInto - S.impactThreshold) / Math.max(0.01, S.impactFull - S.impactThreshold));
           const count = Math.round(S.burstMin + (S.burstMax - S.burstMin) * strength);
           emitRailSparks(cx, cy, cz, nx, nz, bx, bz, count, strength);
+          _kitchenEngine.carCrash(strength); // its crash sound (a hit into the rail, not a scrape along it)
           if (strength >= S.flashFrom && _rsFlash) {
             _rsFlash.position.set(cx + nx * 0.3, cy + 0.2, cz + nz * 0.3);
             _rsFlash.intensity = Math.max(_rsFlash.intensity, S.flashIntensity * strength);
@@ -5433,6 +5434,7 @@ let _worldSwitched = false;
           st.lastBurst = _raceStepClock;
           const strength = Math.min(1, (r.hitSpeed - S.impactThreshold) / Math.max(0.01, S.impactFull - S.impactThreshold));
           emit(Math.round(R.burstMin + (R.burstMax - R.burstMin) * strength), strength);
+          _kitchenEngine.carCrash(strength); // the crash sound (a hit, not a scrape)
           if (strength >= R.flashFrom && _rsFlash) {
             _rsFlash.position.set(r.px, cy + 0.25, r.pz);
             _rsFlash.intensity = Math.max(_rsFlash.intensity, R.flashIntensity * strength);
