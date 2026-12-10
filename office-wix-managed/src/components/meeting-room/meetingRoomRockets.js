@@ -563,7 +563,7 @@ export function createMeetingRoomRockets(deps) {
     getRivals, // (ctx) → [{ ctx, x, z }]: the other cars still on the table (targets for that car's launcher)
     canFire, // (ctx) → that car can fire now (the round on, it on the table, driving)
     onBlast, // (point, radius, directCtx) → push the cars (the scene's physics)
-    onLaunch = () => {}, // () → a rocket leaves the launcher and starts its flight: its sound
+    onLaunch = () => {}, // () → a rocket leaves the launcher and starts its flight: its sound (returns its stop())
     canCinematic = () => false, // a slow-motion shot can start now
     onCinematic = () => {}, // ({ point, dir, rocket }) → a rocket about to hit: the shot begins
     onCinematicImpact = () => {}, // (point, directCtx) → that rocket's blast (directCtx null: it missed the car)
@@ -1092,7 +1092,7 @@ export function createMeetingRoomRockets(deps) {
     rk.t = 0;
     rk.flying = true;
     try {
-      onLaunch(); // its sound with its flight (not as its motor lights on the rail)
+      rk.stopLaunchSound = onLaunch(); // its sound with its flight (not as its motor lights on the rail)
     } catch (e) {
       console.warn("[MeetingRoom] rocket launch:", e);
     }
@@ -1141,6 +1141,8 @@ export function createMeetingRoomRockets(deps) {
   }
 
   function explode(rk, point, directCtx, len) {
+    if (typeof rk.stopLaunchSound === "function") rk.stopLaunchSound(); // the launch sound ends at the hit
+    rk.stopLaunchSound = null;
     rk.flying = false;
     rk.state = "gone";
     rk.t = 0;

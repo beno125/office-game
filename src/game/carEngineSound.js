@@ -129,7 +129,9 @@ const ROCKET_HIT_FILE = "rocket-hit.m4a";
 const ROCKET_HIT_VOLUME = 0.8;
 /** A rocket launching, as its motor lights (441500__lilmati__rocket-02.wav, whole, 3.75 s); loaded with rocketHit. */
 const ROCKET_LAUNCH_FILE = "rocket-launch.m4a";
-const ROCKET_LAUNCH_VOLUME = 0.6;
+const ROCKET_LAUNCH_VOLUME = 0.3; // (was 0.6)
+/** Seconds the launch sound fades out over when its rocket hits (cut there, not left to ring on). */
+const ROCKET_LAUNCH_CUT_FADE = 0.06;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
 const SQUEAL_STEADY = [
   [0.35, 0.78],
@@ -620,9 +622,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     src.onended = () => gain.disconnect();
   }
 
-  /** A whole clip, once, into the master (several may overlap). */
+  /** A whole clip, once, into the master (several may overlap); returns { src, gain }, or null if not played. */
   function playRocketClip(buffer, volume) {
-    if (disposed || !buffer || !ctx || ctx.state !== "running" || !active) return;
+    if (disposed || !buffer || !ctx || ctx.state !== "running" || !active) return null;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     const gain = ctx.createGain();
@@ -630,14 +632,30 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     src.connect(gain).connect(master);
     src.start(ctx.currentTime);
     src.onended = () => gain.disconnect();
+    return { src, gain };
   }
   /** A rocket hitting its target. */
   function rocketHit(volumeScale = 1) {
     playRocketClip(rocketHitBuffer, ROCKET_HIT_VOLUME * volumeScale);
   }
-  /** A rocket launching (its motor lighting). */
+  /** A rocket launching (its flight starting); returns a stop() that cuts it (a short fade) as the rocket hits. */
   function rocketLaunch(volumeScale = 1) {
-    playRocketClip(rocketLaunchBuffer, ROCKET_LAUNCH_VOLUME * volumeScale);
+    const p = playRocketClip(rocketLaunchBuffer, ROCKET_LAUNCH_VOLUME * volumeScale);
+    if (!p) return () => {};
+    let stopped = false;
+    return () => {
+      if (stopped || !ctx) return;
+      stopped = true;
+      const now = ctx.currentTime;
+      try {
+        p.gain.gain.cancelScheduledValues(now);
+        p.gain.gain.setValueAtTime(p.gain.gain.value, now);
+        p.gain.gain.linearRampToValueAtTime(0, now + ROCKET_LAUNCH_CUT_FADE);
+        p.src.stop(now + ROCKET_LAUNCH_CUT_FADE + 0.01);
+      } catch (e) {
+        /* already ended */
+      }
+    };
   }
 
   /** One bottle impact: `strength` 0..1 (the scene maps the impact speed); a random flick, not the last one. */
