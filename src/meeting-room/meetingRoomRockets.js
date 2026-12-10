@@ -87,6 +87,12 @@ export const MR_ROCKETS = {
   blastShrinkFrom: 0.45, // the cloud swells, then from this share of a puff's life shrinks as it fades …
   blastShrinkTo: 0.2, // … to this share of its size at its end
   blastContract: 0.35, // the mushroom's cap and column draw in by this share as the cloud dies away
+  // The black scorch a blast leaves on the table where it hit: it stays, then fades away
+  scorchRadius: 0.6, // its size (car lengths, its radius)
+  scorchOpacity: 0.85, // how dark it starts
+  scorchHoldSec: 4, // s it stays fully dark …
+  scorchFadeSec: 5, // … then s it fades out over
+  scorchMax: 8, // marks at once (the oldest one reused past this)
   surgePuffs: 180, // the shockwave's ring of smoke (its puffs): a rolling torus along the table, not flat
   surgeSec: 1.1, // s it takes to spread out
   surgeTube: 0.26, // its thickness (car lengths, the torus's tube radius)
@@ -174,6 +180,57 @@ void main() {
 }`;
 
 /** A soft, lumpy puff (white, its shape in alpha). */
+/** The scorch mark: a dark burnt centre, blotchy soot round it and a few streaks out, soft ragged edges (alpha). */
+function makeScorchTexture(THREE) {
+  const N = 256;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const blot = (x, y, r, a) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`);
+    gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  const c = N / 2;
+  blot(c, c, N * 0.3, 0.95); // the burnt centre
+  for (let i = 0; i < 26; i++) {
+    // soot blotches round it
+    const a = rnd() * Math.PI * 2;
+    const d = N * (0.06 + rnd() * 0.22);
+    blot(c + Math.cos(a) * d, c + Math.sin(a) * d, N * (0.05 + rnd() * 0.1), 0.35 + rnd() * 0.35);
+  }
+  g.lineCap = "round";
+  for (let i = 0; i < 14; i++) {
+    // streaks thrown out by the blast
+    const a = rnd() * Math.PI * 2;
+    const r0 = N * 0.12;
+    const r1 = N * (0.3 + rnd() * 0.17);
+    const gr = g.createLinearGradient(c + Math.cos(a) * r0, c + Math.sin(a) * r0, c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+    gr.addColorStop(0, "rgba(255,255,255,0.45)");
+    gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.strokeStyle = gr;
+    g.lineWidth = N * (0.012 + rnd() * 0.025);
+    g.beginPath();
+    g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+    g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+    g.stroke();
+  }
+  // inside its square: a soft round edge
+  g.globalCompositeOperation = "destination-in";
+  const edge = g.createRadialGradient(c, c, N * 0.25, c, c, N * 0.5);
+  edge.addColorStop(0, "rgba(255,255,255,1)");
+  edge.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = edge;
+  g.fillRect(0, 0, N, N);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makePuffTexture(THREE) {
   const N = 128;
   const cv = document.createElement("canvas");
@@ -631,6 +688,58 @@ export function createMeetingRoomRockets(deps) {
     fl.renderOrder = 10;
     scene.add(fl);
     flashes.push({ sprite: fl, t: -1, life: 0.3, size: 1 });
+  }
+
+  // The scorch marks on the table (a few, made once and reused, so no material compiles mid-game). Cut at the
+  // table's edges (in their shader: the table's top in world x / z), not hanging past them in the air.
+  const scorchTex = makeScorchTexture(THREE);
+  const scorchClip = { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }; // min x, min z, max x, max z
+  const scorches = [];
+  for (let i = 0; i < S.scorchMax; i++) {
+    const m = new THREE.MeshBasicMaterial({
+      map: scorchTex,
+      color: 0x050403,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uScorchClip = scorchClip;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vScorchXZ;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\nvScorchXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform vec4 uScorchClip;\nvarying vec2 vScorchXZ;")
+        .replace(
+          "void main() {",
+          "void main() {\n  if (any(lessThan(vScorchXZ, uScorchClip.xy)) || any(greaterThan(vScorchXZ, uScorchClip.zw))) discard;",
+        );
+    };
+    m.customProgramCacheKey = () => "rocketScorch";
+    const mesh = new THREE.Mesh(ringGeo, m);
+    mesh.name = "rocketScorch";
+    mesh.visible = false;
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    scorches.push({ mesh, t: -1, born: 0 });
+  }
+  let scorchBorn = 0;
+  /** A scorch mark on the table at (x, z), its top at y. */
+  function spawnScorch(x, y, z, len, table) {
+    let sc = scorches.find((s) => s.t < 0);
+    if (!sc) sc = scorches.reduce((a, b) => (a.born < b.born ? a : b)); // all in use: the oldest
+    sc.t = 0;
+    sc.born = ++scorchBorn;
+    scorchClip.value.set(table.cx - table.hx, table.cz - table.hz, table.cx + table.hx, table.cz + table.hz);
+    const d = S.scorchRadius * len * 2 * (0.85 + Math.random() * 0.3);
+    sc.mesh.position.set(x, y + len * 0.003, z);
+    sc.mesh.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    sc.mesh.scale.set(d, 1, d);
+    sc.mesh.material.opacity = S.scorchOpacity;
+    sc.mesh.visible = true;
   }
 
   // ---- the target marker
@@ -1199,6 +1308,9 @@ export function createMeetingRoomRockets(deps) {
       surgeTube: S.surgeTube * len,
     };
     blasts.push(B);
+    if (onTable && Math.abs(p.x - table.cx) < table.hx && Math.abs(p.z - table.cz) < table.hz) {
+      spawnScorch(p.x, table.y, p.z, len, table); // the black mark it leaves there
+    }
     const pick = () => blastColors[(Math.random() * blastColors.length) | 0];
     const life = S.blastDurationSec;
     // a puff's size share (very small, middling or big) and its glow (small ones brighter: sparkles in the cloud)
@@ -1706,6 +1818,17 @@ export function createMeetingRoomRockets(deps) {
   }
 
   function updateBlasts(dt) {
+    for (const sc of scorches) {
+      if (sc.t < 0) continue;
+      sc.t += dt;
+      const k = (sc.t - S.scorchHoldSec) / S.scorchFadeSec;
+      if (k >= 1) {
+        sc.t = -1;
+        sc.mesh.visible = false;
+        continue;
+      }
+      sc.mesh.material.opacity = k <= 0 ? S.scorchOpacity : S.scorchOpacity * (1 - k * k * (3 - 2 * k));
+    }
     for (let i = blasts.length - 1; i >= 0; i--) {
       const B = blasts[i];
       B.age += dt;
