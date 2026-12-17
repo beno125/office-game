@@ -181,14 +181,19 @@ const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
  * (`loopXfade` s) back to `loopFrom`.
  * - kitchen: magpiemusic-action-race-rock-music-513682.mp3 without its silent last 1.6 s (124.5 s); loopFrom 22 s, the
  *   race part (at the green light); loopEnd 121 s, before the outro fades.
- * - meetingRoom: mrclaps-sport-rock-action-sport-rock-487146.mp3 to 117 s (its silent end cut); loopFrom 16 s (at GO);
+ * - meetingRoom: mrclaps-sport-rock-action-sport-rock-487146.mp3 to 117 s (its silent end cut); loopFrom 16.42 s, the hit after
+ *   its break (at GO, on the beat: 120 BPM, beats at x.42 / x.92 s);
  *   loopEnd 115.5 s, before its last hit rings out.
  */
 const STAGE_MUSIC = {
   kitchen: { file: "kitchen-race-music.m4a", volume: 0.55, loopFrom: 22, loopEnd: 121, loopXfade: 1.2 },
-  meetingRoom: { file: "meeting-room-music.m4a", volume: 0.55, loopFrom: 16, loopEnd: 115.5, loopXfade: 1 },
+  meetingRoom: { file: "meeting-room-music.m4a", volume: 0.55, loopFrom: 16.42, loopEnd: 115.5, loopXfade: 1 },
 };
-const RACE_MUSIC_RESYNC = 0.3; // s off from where the scene wants it: jumps there
+const RACE_MUSIC_RESYNC = 0.3; // s off from where the scene wants it: jumps there (a hitch); less: caught up smoothly …
+const RACE_MUSIC_CATCH_UP = 0.6; // … its speed changed by this × the s it's off (per s) …
+const RACE_MUSIC_RATE_MAX = 0.03; // … at most ± this share (a hardly heard pitch change) …
+const RACE_MUSIC_DEAD_BAND = 0.01; // … from this many s off (in step: normal speed)
+const RACE_MUSIC_RATE_EASE = 4; // per s: how fast its speed follows (no sudden pitch steps)
 const RACE_MUSIC_RESYNC_XFADE = 0.12; // s, that jump's crossfade
 const RACE_MUSIC_RESYNC_GAP = 2; // s at least between two such jumps (not a stutter if the clocks keep drifting), but for a forced one
 const RACE_MUSIC_FADE_IN = 0.05; // s, as it starts
@@ -875,7 +880,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     src.connect(gain).connect(master);
     const offset = Math.max(0, Math.min(pos, musicBuffer.duration - 0.05));
     src.start(now, offset);
-    const m = { src, gain, offset, at: now };
+    const m = { src, gain, pos: offset, at: now, rate: 1 }; // pos: s into the track at context time `at`
     src.onended = () => {
       gain.disconnect();
       if (music === m) music = null;
@@ -894,8 +899,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     }
   }
   /**
-   * Per frame: `want` a number = where in the track (s) it should be now (started there, or jumped there when it's off
-   * by more than RACE_MUSIC_RESYNC, at most once per RACE_MUSIC_RESYNC_GAP unless `force`); true = keep playing as it
+   * Per frame: `want` a number = where in the track (s) it should be now (started there; caught up by its speed when a
+   * little off; jumped there when off by more than RACE_MUSIC_RESYNC, at most once per RACE_MUSIC_RESYNC_GAP unless
+   * `force`); true = keep playing as it
    * is (from the loop's start if not playing yet); null / false = faded out.
    */
   function updateMusic(want, force = false) {
@@ -911,8 +917,22 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       if (active) startMusic(target ?? musicTrack.loopFrom, RACE_MUSIC_FADE_IN);
       return;
     }
-    const at = music.offset + (ctx.currentTime - music.at);
     const now = ctx.currentTime;
+    music.pos += (now - music.at) * music.rate;
+    music.at = now;
+    const at = music.pos;
+    // In step with the scene: a little faster or slower until caught up (normal speed while it just plays on).
+    const off = target === null ? 0 : target - at;
+    const aim =
+      Math.abs(off) <= RACE_MUSIC_DEAD_BAND
+        ? 1
+        : 1 + Math.max(-RACE_MUSIC_RATE_MAX, Math.min(RACE_MUSIC_RATE_MAX, off * RACE_MUSIC_CATCH_UP));
+    const rate = music.rate + (aim - music.rate) * Math.min(1, RACE_MUSIC_RATE_EASE * (now - (music.rateAt ?? now)));
+    music.rateAt = now;
+    if (Math.abs(rate - music.rate) > 1e-5) {
+      music.rate = rate;
+      music.src.playbackRate.setValueAtTime(rate, now);
+    }
     if (target !== null && Math.abs(at - target) > RACE_MUSIC_RESYNC && (force || now - musicJumpAt >= RACE_MUSIC_RESYNC_GAP)) {
       musicJumpAt = now;
       fadeOutMusic(music, RACE_MUSIC_RESYNC_XFADE);
