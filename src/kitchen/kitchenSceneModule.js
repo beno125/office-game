@@ -621,8 +621,39 @@ export function isKitchenSceneReady() {
       }
 
       /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
-      const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/` });
+      const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, music: true });
+      /**
+       * The race music (kitchen-race-music.m4a): from the green light, the track from KITCHEN_MUSIC.goAt on. In the
+       * intro it starts at the track's beginning when that leaves exactly goAt s until the green light (the intro's
+       * time left + the countdown: 4 s into the 23 s intro), so its build-up ends at GO. "Race again": silent through
+       * its countdown, from goAt at GO. Kept in step with the intro's clock (a frame hitch slows the intro, not the
+       * music: it jumps back, at most every RACE_MUSIC_RESYNC_GAP s) and put on goAt at GO. Plays on after the finish.
+       */
+      const KITCHEN_MUSIC = { goAt: 22 }; // s into the track at the green light
+      let _kMusicFromIntro = false; // it began in the intro: carries on through the countdown after it
+      let _kMusicGoSynced = false; // put on goAt at this race's GO
+      function updateKitchenMusic() {
+        let want = null;
+        let force = false;
+        if (_kIntro.state === "playing") {
+          const pos = KITCHEN_MUSIC.goAt - (KITCHEN_INTRO_TOTAL_SEC - _kIntro.t + RACE_COUNTDOWN_SEC);
+          if (pos >= 0) {
+            want = pos;
+            _kMusicFromIntro = true;
+          }
+        } else if (_racePhase === "countdown") {
+          if (_kMusicFromIntro) want = KITCHEN_MUSIC.goAt - _raceTimer;
+        } else if (_racePhase === "racing" || _racePhase === "finishing" || _racePhase === "finished") {
+          _kMusicFromIntro = false;
+          want = _kMusicGoSynced ? true : KITCHEN_MUSIC.goAt + _raceElapsed;
+          force = !_kMusicGoSynced; // on goAt at GO, whatever the intro's hitches did to it
+          _kMusicGoSynced = true;
+        }
+        if (_racePhase !== "racing" && _racePhase !== "finishing" && _racePhase !== "finished") _kMusicGoSynced = false;
+        _kitchenEngine.updateMusic(want, force);
+      }
       function updateKitchenCarSound(rawDt) {
+        updateKitchenMusic();
         const playing = _kIntro.state === "done";
         const speedShare = Math.abs(carState.speed) / Math.max(0.01, carState.maxSpeed);
         _kitchenEngine.update(

@@ -175,6 +175,21 @@ const HAND_SLOWMO_FILE = "hand-slowmo-monster.m4a";
 const HAND_SLOWMO_VOLUME = 0.7;
 const HAND_SLOWMO_FADE_IN = 0.08; // s
 const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
+/**
+ * The kitchen's race music (loaded with music): magpiemusic-action-race-rock-music-513682.mp3 without its silent
+ * last 1.6 s (124.5 s). The scene says where in the track it should be (its intro: in step with the countdown, so
+ * 22 s comes at the green light); from the loop's end it crossfades back to its start (the outro's fade not heard).
+ */
+const RACE_MUSIC_FILE = "kitchen-race-music.m4a";
+const RACE_MUSIC_VOLUME = 0.55; // under the master (its volume and mute apply too)
+const RACE_MUSIC_LOOP_FROM = 22; // s: the race part (where it starts at the green light)
+const RACE_MUSIC_LOOP_END = 121; // s: before the outro fades
+const RACE_MUSIC_LOOP_XFADE = 1.2; // s, the loop's crossfade
+const RACE_MUSIC_RESYNC = 0.3; // s off from where the scene wants it: jumps there
+const RACE_MUSIC_RESYNC_XFADE = 0.12; // s, that jump's crossfade
+const RACE_MUSIC_RESYNC_GAP = 2; // s at least between two such jumps (not a stutter if the clocks keep drifting), but for a forced one
+const RACE_MUSIC_FADE_IN = 0.05; // s, as it starts
+const RACE_MUSIC_FADE_OUT = 0.6; // s, as it stops
 /** Seconds the launch sound fades out over when its rocket hits (cut there, not left to ring on). */
 const ROCKET_LAUNCH_CUT_FADE = 0.06;
 /** The steady, loud part of each squeal clip (seconds into it), where the sustained squeal takes its segments. */
@@ -282,7 +297,7 @@ function sharedClip(ctx, url) {
  * @param {{ baseUrl: string, settings?: Partial<typeof CAR_ENGINE_SOUND> }} opts
  * baseUrl: folder holding engine-start.m4a, engine-idle.m4a, engine-rev.m4a, engine-decel.m4a.
  */
-export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRocketHit = false, handSlowMo: withHandSlowMo = false }) {
+export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRocketHit = false, handSlowMo: withHandSlowMo = false, music: withMusic = false }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC)
@@ -302,6 +317,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       carCrash() {},
       cupHit() {},
       updateHandSlowMo() {},
+      updateMusic() {},
       setActive() {},
       dispose() {},
     };
@@ -335,6 +351,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let cupHitBuffer = null;
   let handSlowMoBuffer = null;
   let handSlowMo = null; // { src, gain } while it plays
+  let musicBuffer = null;
+  let music = null; // { src, gain, offset, at } while it plays: started `offset` s into the track at context time `at`
+  let musicJumpAt = -1e9; // context time of its last jump to where the scene wants it
   let cupHitAt = -1e9;
   let carCrashLast = -1e9;
   let cableSpark = null; // { src, gain } while its loop plays
@@ -411,6 +430,11 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       sharedClip(ctx, `${baseUrl}${HAND_SLOWMO_FILE}`)
         .then((b) => (handSlowMoBuffer = b))
         .catch((e) => console.warn("Hand slow motion sound failed to load:", e));
+    }
+    if (withMusic) {
+      sharedClip(ctx, `${baseUrl}${RACE_MUSIC_FILE}`)
+        .then((b) => (musicBuffer = b))
+        .catch((e) => console.warn("Race music failed to load:", e));
     }
     if (withRocketHit) {
       sharedClip(ctx, `${baseUrl}${ROCKET_HIT_FILE}`)
@@ -836,6 +860,65 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     }
   }
 
+  /** The race music from `pos` s into the track, faded in over `fadeIn` s. */
+  function startMusic(pos, fadeIn) {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = musicBuffer;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(RACE_MUSIC_VOLUME, now + fadeIn);
+    src.connect(gain).connect(master);
+    const offset = Math.max(0, Math.min(pos, musicBuffer.duration - 0.05));
+    src.start(now, offset);
+    const m = { src, gain, offset, at: now };
+    src.onended = () => {
+      gain.disconnect();
+      if (music === m) music = null;
+    };
+    music = m;
+  }
+  function fadeOutMusic(m, sec) {
+    const now = ctx.currentTime;
+    m.gain.gain.cancelScheduledValues(now);
+    m.gain.gain.setValueAtTime(m.gain.gain.value, now);
+    m.gain.gain.linearRampToValueAtTime(0, now + sec);
+    try {
+      m.src.stop(now + sec + 0.02);
+    } catch (e) {
+      /* already stopped */
+    }
+  }
+  /**
+   * Per frame: `want` a number = where in the track (s) it should be now (started there, or jumped there when it's off
+   * by more than RACE_MUSIC_RESYNC, at most once per RACE_MUSIC_RESYNC_GAP unless `force`); true = keep playing as it
+   * is (from the loop's start if not playing yet); null / false = faded out.
+   */
+  function updateMusic(want, force = false) {
+    if (disposed || !ctx) return;
+    if (typeof want !== "number" && !want) {
+      if (music) fadeOutMusic(music, RACE_MUSIC_FADE_OUT);
+      music = null;
+      return;
+    }
+    if (!musicBuffer || ctx.state !== "running") return;
+    const target = typeof want === "number" ? want : null;
+    if (!music) {
+      if (active) startMusic(target ?? RACE_MUSIC_LOOP_FROM, RACE_MUSIC_FADE_IN);
+      return;
+    }
+    const at = music.offset + (ctx.currentTime - music.at);
+    const now = ctx.currentTime;
+    if (target !== null && Math.abs(at - target) > RACE_MUSIC_RESYNC && (force || now - musicJumpAt >= RACE_MUSIC_RESYNC_GAP)) {
+      musicJumpAt = now;
+      fadeOutMusic(music, RACE_MUSIC_RESYNC_XFADE);
+      startMusic(target, RACE_MUSIC_RESYNC_XFADE);
+    } else if (at >= RACE_MUSIC_LOOP_END - RACE_MUSIC_LOOP_XFADE) {
+      fadeOutMusic(music, RACE_MUSIC_LOOP_XFADE);
+      startMusic(RACE_MUSIC_LOOP_FROM, RACE_MUSIC_LOOP_XFADE);
+    }
+  }
+
   /** One bottle impact: `strength` 0..1 (the scene maps the impact speed); a random flick, not the last one. */
   function bottleHit(strength) {
     if (disposed || !bottleHitBuffers || !ctx || ctx.state !== "running" || !active) return;
@@ -1061,6 +1144,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     carCrash,
     cupHit,
     updateHandSlowMo,
+    updateMusic,
     setActive,
     dispose,
   };
