@@ -1132,6 +1132,10 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     }
   }
 
+  // A stage with music: its sound starts with the page where the browser allows it (each stage is its own page load:
+  // without this, nothing plays until a click or key on it, so its intro would be silent), else at the first gesture.
+  if (musicTrack) unlock();
+
   return {
     settings: S,
     update,
