@@ -13239,7 +13239,62 @@ function updateLoadedCarSkidMarks(dt, turn) {
 }
 
 /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
-const _meetingRoomEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, rocketHit: true });
+const _meetingRoomEngine = createCarEngineSound({
+  baseUrl: `${import.meta.env.BASE_URL}audio/`,
+  rocketHit: true,
+  music: "meetingRoom",
+});
+/**
+ * The music (meeting-room-music.m4a): from GO (the GO! on the screens), the track from MR_MUSIC.goAt on. In the intro
+ * it starts at the track's beginning when that leaves exactly goAt s until GO (the intro's time left + READY / SET:
+ * 8.5 s into the 22.2 s intro), so its build-up ends at GO. Kept in step with the intro's and the start sequence's
+ * clock (a frame hitch slows them, not the music: it jumps, at most every 2 s) and put on goAt at GO. "Play again":
+ * silent through its READY / SET, from goAt at GO. Plays on after the round ends.
+ */
+const MR_MUSIC = { goAt: 16 }; // s into the track at GO
+let _mrMusicFromIntro = false; // it began in the intro: carries on through the start sequence after it
+let _mrMusicGoSynced = false; // put on goAt at this round's GO
+/** Seconds until GO from the start sequence's phase (null once GO has come). */
+function mrSecondsToGo() {
+  const g = _arenaGame;
+  const dusk = _mrIntro.enabled ? 0 : ARENA_DUSK_TIME; // after the cinematic intro: no dusk, straight to GO
+  const fromSet = ARENA_SET_TIME + dusk;
+  switch (g.phase) {
+    case "waiting":
+      return ARENA_INTRO_HOLD + ARENA_READY_TIME + fromSet;
+    case "intro":
+      return ARENA_INTRO_HOLD - g.t + ARENA_READY_TIME + fromSet;
+    case "ready":
+      return ARENA_READY_TIME - g.t + fromSet;
+    case "set":
+      return fromSet - g.t;
+    case "dusk":
+      return dusk - g.t;
+    default:
+      return null;
+  }
+}
+function updateMeetingRoomMusic() {
+  let want = null;
+  let force = false;
+  const toGo = mrSecondsToGo();
+  if (_mrIntro.enabled && _mrIntro.state === "playing") {
+    const pos = MR_MUSIC.goAt - (_mrIntro.totalSec - _mrIntro.t + (toGo ?? 0)); // the round waits meanwhile
+    if (pos >= 0) {
+      want = pos;
+      _mrMusicFromIntro = true;
+    }
+  } else if (toGo !== null) {
+    if (_mrMusicFromIntro) want = MR_MUSIC.goAt - Math.max(0, toGo);
+  } else {
+    _mrMusicFromIntro = false;
+    want = _mrMusicGoSynced ? true : MR_MUSIC.goAt + (_arenaGame.phase === "go" ? _arenaGame.t : 0);
+    force = !_mrMusicGoSynced; // on goAt at GO, whatever the intro's hitches did to it
+    _mrMusicGoSynced = true;
+  }
+  if (toGo !== null) _mrMusicGoSynced = false;
+  _meetingRoomEngine.updateMusic(want, force);
+}
 /** One car's sounds this frame (run with that car loaded, withCar). */
 function updateLoadedCarSound(sound, dt) {
   const playing = _meetingRoomSceneReady && _carReady && (!_mrIntro.enabled || _mrIntro.state === "done");
@@ -13306,6 +13361,7 @@ function animate() {
   stepCarPhysics(sdt);
   resolveArenaCarCollisions();
   updateMeetingRoomCarSound(dt);
+  updateMeetingRoomMusic();
   _meetingRoomEngine.updateCableSpark(_mrCableSparkLevel); // the electric cable's hum while it's active
   _mrCableSparkLevel = 0;
   updateArenaRound(sdt);

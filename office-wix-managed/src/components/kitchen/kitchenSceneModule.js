@@ -621,7 +621,7 @@ export function isKitchenSceneReady() {
       }
 
       /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
-      const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, music: true });
+      const _kitchenEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, music: "kitchen" });
       /**
        * The race music (kitchen-race-music.m4a): from the green light, the track from KITCHEN_MUSIC.goAt on. In the
        * intro it starts at the track's beginning when that leaves exactly goAt s until the green light (the intro's
