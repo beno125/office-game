@@ -181,13 +181,14 @@ const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
  * (`loopXfade` s) back to `loopFrom`.
  * - kitchen: magpiemusic-action-race-rock-music-513682.mp3 without its silent last 1.6 s (124.5 s); loopFrom 22 s, the
  *   race part (at the green light); loopEnd 121 s, before the outro fades.
- * - meetingRoom: mrclaps-sport-rock-action-sport-rock-487146.mp3 to 117 s (its silent end cut); loopFrom 16.42 s, the hit after
- *   its break (at GO, on the beat: 120 BPM, beats at x.42 / x.92 s);
- *   loopEnd 115.5 s, before its last hit rings out.
+ * - meetingRoom: mrclaps-sport-rock-action-sport-rock-487146.mp3 to 117 s (its silent end cut), its first 0.42 s (the
+ *   lead-in before its first hit) replaced by 8 s of its build-up (0.42-8.42 s: four bars from that hit, 120 BPM) so it
+ *   plays from the intro's very start on the beat (124.58 s; the original's times + 7.58 s); loopFrom 24 s, the hit
+ *   after its break (16.42 s of the original: at GO, on the beat); loopEnd 123.08 s, before its last hit rings out.
  */
 const STAGE_MUSIC = {
   kitchen: { file: "kitchen-race-music.m4a", volume: 0.55, loopFrom: 22, loopEnd: 121, loopXfade: 1.2 },
-  meetingRoom: { file: "meeting-room-music.m4a", volume: 0.55, loopFrom: 16.42, loopEnd: 115.5, loopXfade: 1 },
+  meetingRoom: { file: "meeting-room-music.m4a", volume: 0.55, loopFrom: 24, loopEnd: 123.08, loopXfade: 1 },
 };
 const RACE_MUSIC_RESYNC = 0.3; // s off from where the scene wants it: jumps there (a hitch); less: caught up smoothly …
 const RACE_MUSIC_CATCH_UP = 0.6; // … its speed changed by this × the s it's off (per s) …
