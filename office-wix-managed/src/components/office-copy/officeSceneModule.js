@@ -44,6 +44,7 @@ import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
 import { createOfficeSunRays } from "./officeSunRays.js";
+import { buildMacKeyboardKeys } from "./macKeyboardKeys.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -5334,23 +5335,8 @@ let _officeSceneAnimationFrame = 0;
             if (scene.environment) node.material.envMap = scene.environment;
           }
           if (node.name === "macKeyboard") {
-            const kbMat = new THREE.MeshStandardMaterial({
-              color: 0xffffff,
-              metalness: 0.3,
-              roughness: 0.6,
-            });
-            new THREE.TextureLoader().load(officeAsset("keyboard-image-2k.jpg"), (tex) => {
-              tex.colorSpace = THREE.SRGBColorSpace;
-              tex.wrapS = THREE.ClampToEdgeWrapping;
-              tex.wrapT = THREE.ClampToEdgeWrapping;
-              tex.center.set(0.5, 0.5);
-              tex.repeat.set(4.0, 4.0);
-              tex.offset.set(1.0, 0.5);
-              tex.rotation = 0;
-              kbMat.map = tex;
-              kbMat.needsUpdate = true;
-            });
-            node.material = kbMat;
+            // The keys in 3D, laid out as in keyboard-image-2k.jpg (the photo that was on this quad): macKeyboardKeys.js.
+            buildMacKeyboardKeys(THREE, node, { envMap: scene.environment || null });
           }
           if (node.name === "techGuide") {
             node.position.x += 1.2;
