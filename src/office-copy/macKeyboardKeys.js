@@ -24,8 +24,8 @@ export const MAC_KEYBOARD_KEYS = {
   legendColor: 0xeef5ff, // the legends: backlit white, a little cool
   legendLift: 0.0015, // the legend layer above the key tops
   // The car's light trail: a key's legends dim, lit up while the car is on it (between its wheels), then fading out.
-  legendDim: 0.3, // the legends' brightness with no car on them (× legendColor; was 1: all lit)
-  legendLit: 1.25, // … with the car on them
+  legendDim: 0.12, // the legends' brightness with no car on them (× legendColor; was 0.3, 1 before: all lit)
+  legendLit: 2.2, // … with the car on them (was 1.25)
   glowRise: 0.08, // s (time constant): how fast a key lights up as the car comes onto it
   glowFade: 0.55, // s (time constant): how slowly it fades after (the trail: ~1.5 s to dark)
   glowReach: 0.12, // the footprint between the wheels, out past them by this share (the tyres and the body's overhang)
