@@ -23,6 +23,14 @@ export const MAC_KEYBOARD_KEYS = {
   baseEmissive: 0x050d16, // a faint cool backlight in the gaps, as in the photo
   legendColor: 0xeef5ff, // the legends: backlit white, a little cool
   legendLift: 0.0015, // the legend layer above the key tops
+  // The car's light trail: a key's legends dim, lit up while the car is on it (between its wheels), then fading out.
+  legendDim: 0.3, // the legends' brightness with no car on them (× legendColor; was 1: all lit)
+  legendLit: 1.25, // … with the car on them
+  glowRise: 0.08, // s (time constant): how fast a key lights up as the car comes onto it
+  glowFade: 0.55, // s (time constant): how slowly it fades after (the trail: ~1.5 s to dark)
+  glowReach: 0.12, // the footprint between the wheels, out past them by this share (the tyres and the body's overhang)
+  glowSamples: 6, // points across and along it tested against the keys
+  glowHeight: [-0.25, 1.2], // a wheel's centre this high over the key tops (quad units): on them, not flying over
   canvasW: 2048, // the legend canvas width (its height follows the quad's shape)
   font: '-apple-system, "SF Pro Text", "Helvetica Neue", Arial, "Arial Hebrew", sans-serif',
 };
@@ -384,7 +392,8 @@ function keyCapGeometry(THREE, w, d) {
 
 /**
  * Builds the keys and their legends on the `macKeyboard` quad (its local space: the quad at y = quadY, x ±halfW,
- * z from zBack to zFront) and gives the quad the dark material of the gaps. Returns the added group.
+ * z from zBack to zFront) and gives the quad the dark material of the gaps. Returns { group, updateGlow(dt, wheels) }:
+ * the legends dim, lit up under the car and fading behind it (a light trail).
  */
 export function buildMacKeyboardKeys(THREE, node, { envMap = null } = {}) {
   const P = MAC_KEYBOARD_KEYS;
@@ -433,11 +442,39 @@ export function buildMacKeyboardKeys(THREE, node, { envMap = null } = {}) {
   const tex = new THREE.CanvasTexture(makeLegendCanvas(keys, quadW, quadD));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  // The legend layer: one quad per key (its part of the canvas), so each key has its own brightness (vertex colour).
+  const topY = quadY + P.keyHeight + P.legendLift;
+  const rects = keys.map((k) => ({ x0: toX(k.x0), x1: toX(k.x1), z0: toZ(k.y0), z1: toZ(k.y1) }));
+  const lp = [];
+  const luv = [];
+  const lidx = [];
+  keys.forEach((k, i) => {
+    const r = rects[i];
+    const u0 = k.x0 / PHOTO_W;
+    const u1 = k.x1 / PHOTO_W;
+    const v0 = 1 - k.y0 / PHOTO_H; // the canvas's top (the photo's top row) at the back
+    const v1 = 1 - k.y1 / PHOTO_H;
+    lp.push(r.x0, topY, r.z0, r.x1, topY, r.z0, r.x0, topY, r.z1, r.x1, topY, r.z1);
+    luv.push(u0, v0, u1, v0, u0, v1, u1, v1);
+    const b = i * 4;
+    lidx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); // facing up
+  });
+  const legendGeo = new THREE.BufferGeometry();
+  legendGeo.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3));
+  legendGeo.setAttribute("uv", new THREE.Float32BufferAttribute(luv, 2));
+  const glowColors = new Float32Array(keys.length * 12).fill(P.legendDim);
+  const glowAttr = new THREE.BufferAttribute(glowColors, 3);
+  glowAttr.setUsage(THREE.DynamicDrawUsage);
+  legendGeo.setAttribute("color", glowAttr);
+  legendGeo.setIndex(lidx);
+  legendGeo.computeVertexNormals();
+  legendGeo.computeBoundingSphere();
   const legends = new THREE.Mesh(
-    new THREE.PlaneGeometry(quadW, quadD),
+    legendGeo,
     new THREE.MeshBasicMaterial({
       map: tex,
       color: P.legendColor,
+      vertexColors: true,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -446,8 +483,63 @@ export function buildMacKeyboardKeys(THREE, node, { envMap = null } = {}) {
     }),
   );
   legends.name = "macKeyboardLegends";
-  legends.rotation.x = -Math.PI / 2; // flat, its top (canvas top) toward the back (-z)
-  legends.position.set((bb.min.x + bb.max.x) / 2, quadY + P.keyHeight + P.legendLift, (bb.min.z + bb.max.z) / 2);
+
+  /** Each key's glow, 0 (dim) .. 1 (lit). */
+  const glow = new Float32Array(keys.length);
+  const onKey = new Uint8Array(keys.length);
+  const wl = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  let anyGlow = false;
+  /**
+   * Per frame: `wheels` the car's wheel centres in world space (front left, front right, rear left, rear right), or
+   * null (no car): the keys between them light up, the others fade.
+   */
+  function updateGlow(dt, wheels) {
+    onKey.fill(0);
+    let touching = false;
+    if (wheels) {
+      let over = true;
+      for (let w = 0; w < 4; w++) {
+        node.worldToLocal(wl[w].copy(wheels[w]));
+        const h = wl[w].y - (quadY + P.keyHeight);
+        if (h < P.glowHeight[0] || h > P.glowHeight[1]) over = false;
+      }
+      if (over) {
+        const n = P.glowSamples;
+        const e = P.glowReach;
+        for (let a = 0; a < n; a++) {
+          const s0 = -e + ((1 + 2 * e) * a) / (n - 1); // across: left -> right
+          for (let b = 0; b < n; b++) {
+            const t0 = -e + ((1 + 2 * e) * b) / (n - 1); // along: front -> rear
+            const fx = wl[0].x + (wl[1].x - wl[0].x) * s0;
+            const fz = wl[0].z + (wl[1].z - wl[0].z) * s0;
+            const rx = wl[2].x + (wl[3].x - wl[2].x) * s0;
+            const rz = wl[2].z + (wl[3].z - wl[2].z) * s0;
+            const x = fx + (rx - fx) * t0;
+            const z = fz + (rz - fz) * t0;
+            for (let i = 0; i < rects.length; i++) {
+              const r = rects[i];
+              if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) {
+                onKey[i] = 1;
+                touching = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!touching && !anyGlow) return;
+    const kUp = 1 - Math.exp(-dt / P.glowRise);
+    const kDown = Math.exp(-dt / P.glowFade);
+    anyGlow = false;
+    for (let i = 0; i < glow.length; i++) {
+      const g = onKey[i] ? glow[i] + (1 - glow[i]) * kUp : glow[i] * kDown < 0.002 ? 0 : glow[i] * kDown;
+      if (g > 0) anyGlow = true;
+      glow[i] = g;
+      const v = P.legendDim + (P.legendLit - P.legendDim) * g;
+      glowColors.fill(v, i * 12, i * 12 + 12);
+    }
+    glowAttr.needsUpdate = true;
+  }
 
   node.material = new THREE.MeshStandardMaterial({
     color: P.baseColor,
@@ -460,5 +552,5 @@ export function buildMacKeyboardKeys(THREE, node, { envMap = null } = {}) {
   group.name = "macKeyboard3d";
   group.add(caps, legends);
   node.add(group);
-  return group;
+  return { group, updateGlow };
 }

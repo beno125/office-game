@@ -5336,7 +5336,7 @@ let _officeSceneAnimationFrame = 0;
           }
           if (node.name === "macKeyboard") {
             // The keys in 3D, laid out as in keyboard-image-2k.jpg (the photo that was on this quad): macKeyboardKeys.js.
-            buildMacKeyboardKeys(THREE, node, { envMap: scene.environment || null });
+            _macKeyboard3d = buildMacKeyboardKeys(THREE, node, { envMap: scene.environment || null });
           }
           if (node.name === "techGuide") {
             node.position.x += 1.2;
@@ -6356,6 +6356,19 @@ let _officeSceneAnimationFrame = 0;
           pb.velocity.x *= s;
           pb.velocity.z *= s;
         }
+      }
+      /** The Mac's 3D keyboard (macKeyboardKeys.js): its legends light up under the car, a trail fading behind it. */
+      let _macKeyboard3d = null;
+      const _macKeyboardWheels = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      function updateMacKeyboardGlow(dt) {
+        if (!_macKeyboard3d) return;
+        const ws = [wheelFL, wheelFR, wheelRL, wheelRR];
+        let ok = !!car?.visible;
+        for (let i = 0; ok && i < 4; i++) {
+          if (ws[i]) ws[i].getWorldPosition(_macKeyboardWheels[i]);
+          else ok = false;
+        }
+        _macKeyboard3d.updateGlow(dt, ok ? _macKeyboardWheels : null);
       }
       function syncCarWheelWorldPositions() {
         const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
@@ -20058,6 +20071,7 @@ diffuseColor.a = 1.0;
           let simTimeScale = getRampJumpSlowMoScale() * handSlowScale; // the ramp jump's / the hand walk's slow motion
           updateHandSlowMoSound(Math.min(rawDt, 0.1), handSlowScale); // its sound, the slow motion only
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
+          updateMacKeyboardGlow(dt); // the keys' light trail (slowed with the slow motion)
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
           const nowSec = performance.now() / 1000;
           let gumTankAllStaticThisFrame = false;
