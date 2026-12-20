@@ -182,6 +182,14 @@ const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
 const RAMP_SLOWMO_BOOM_FILE = "ramp-slowmo-boom.m4a";
 const RAMP_SLOWMO_BOOM_VOLUME = 0.8;
 /**
+ * … and through all of its slow motion (loaded with rampSlowMoBoom too): brvhrtz-heartbeat-02, its first 8 s (8 beats,
+ * one a second, the first at 0): looped, from its start as the slow motion begins, faded out as it ends. Not slowed.
+ */
+const RAMP_HEARTBEAT_FILE = "ramp-slowmo-heartbeat.m4a";
+const RAMP_HEARTBEAT_VOLUME = 0.7;
+const RAMP_HEARTBEAT_FADE_IN = 0.03; // s
+const RAMP_HEARTBEAT_FADE_OUT = 0.4; // s, as the slow motion ends
+/**
  * Stage music, by the `music` option's name (loaded for that stage only). The scene says where in the track it should
  * be (in its intro: in step with its countdown, so `loopFrom` comes as the game starts); from `loopEnd` it crossfades
  * (`loopXfade` s) back to `loopFrom`.
@@ -333,6 +341,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       cupHit() {},
       updateHandSlowMo() {},
       rampSlowMoBoom() {},
+      updateRampHeartbeat() {},
       updateMusic() {},
       setActive() {},
       dispose() {},
@@ -367,6 +376,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let cupHitBuffer = null;
   let handSlowMoBuffer = null;
   let rampSlowMoBoomBuffer = null;
+  let rampHeartbeatBuffer = null;
+  let rampHeartbeat = null; // { src, gain } while it plays
   let handSlowMo = null; // { src, gain } while it plays
   const musicTrack = (musicName && STAGE_MUSIC[musicName]) || null;
   let musicBuffer = null;
@@ -453,6 +464,9 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       sharedClip(ctx, `${baseUrl}${RAMP_SLOWMO_BOOM_FILE}`)
         .then((b) => (rampSlowMoBoomBuffer = b))
         .catch((e) => console.warn("Ramp slow motion boom failed to load:", e));
+      sharedClip(ctx, `${baseUrl}${RAMP_HEARTBEAT_FILE}`)
+        .then((b) => (rampHeartbeatBuffer = b))
+        .catch((e) => console.warn("Ramp slow motion heartbeat failed to load:", e));
     }
     if (musicTrack) {
       sharedClip(ctx, `${baseUrl}${musicTrack.file}`)
@@ -761,6 +775,35 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   /** The ramp jump's slow motion beginning: the boom, once. */
   function rampSlowMoBoom() {
     playRocketClip(rampSlowMoBoomBuffer, RAMP_SLOWMO_BOOM_VOLUME);
+  }
+  /** The ramp jump's slow motion (on: it's slowed now): the heartbeat, looped from its start, faded out as it ends. */
+  function updateRampHeartbeat(on) {
+    if (disposed || !ctx) return;
+    const now = ctx.currentTime;
+    if (on && !rampHeartbeat) {
+      if (!rampHeartbeatBuffer || ctx.state !== "running" || !active) return;
+      const src = ctx.createBufferSource();
+      src.buffer = rampHeartbeatBuffer;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(RAMP_HEARTBEAT_VOLUME, now + RAMP_HEARTBEAT_FADE_IN);
+      src.connect(gain).connect(master);
+      src.start(now);
+      src.onended = () => gain.disconnect();
+      rampHeartbeat = { src, gain };
+    } else if (!on && rampHeartbeat) {
+      const { src, gain } = rampHeartbeat;
+      rampHeartbeat = null;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + RAMP_HEARTBEAT_FADE_OUT);
+      try {
+        src.stop(now + RAMP_HEARTBEAT_FADE_OUT + 0.02);
+      } catch (e) {
+        /* already stopped */
+      }
+    }
   }
   /** A rocket hitting its target. */
   function rocketHit(volumeScale = 1) {
@@ -1191,6 +1234,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     cupHit,
     updateHandSlowMo,
     rampSlowMoBoom,
+    updateRampHeartbeat,
     updateMusic,
     setActive,
     dispose,

@@ -20070,6 +20070,7 @@ diffuseColor.a = 1.0;
           const handSlowScale = getHandWalkSlowMoScale();
           let simTimeScale = getRampJumpSlowMoScale() * handSlowScale; // the ramp jump's / the hand walk's slow motion
           updateHandSlowMoSound(Math.min(rawDt, 0.1), handSlowScale); // its sound, the slow motion only
+          _officeEngine.updateRampHeartbeat(_rampJumpDidSlowMo); // the ramp jump's slow motion: a heartbeat through it
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
           updateMacKeyboardGlow(dt); // the keys' light trail (slowed with the slow motion)
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
