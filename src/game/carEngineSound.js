@@ -183,10 +183,10 @@ const RAMP_SLOWMO_BOOM_FILE = "ramp-slowmo-boom.m4a";
 const RAMP_SLOWMO_BOOM_VOLUME = 0.8;
 /**
  * … and through all of its slow motion (loaded with rampSlowMoBoom too): brvhrtz-heartbeat-02, its first 8 s (8 beats,
- * one a second, the first at 0): looped, from its start as the slow motion begins, faded out as it ends. Not slowed.
+ * one a second, the first at 0; saturated louder: tanh, drive 3, ~1.5× its RMS): looped, from its start as the slow motion begins, faded out as it ends. Not slowed.
  */
 const RAMP_HEARTBEAT_FILE = "ramp-slowmo-heartbeat.m4a";
-const RAMP_HEARTBEAT_VOLUME = 0.7;
+const RAMP_HEARTBEAT_VOLUME = 1; // (was 0.7)
 const RAMP_HEARTBEAT_FADE_IN = 0.03; // s
 const RAMP_HEARTBEAT_FADE_OUT = 0.4; // s, as the slow motion ends
 /**
