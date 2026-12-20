@@ -16183,7 +16183,7 @@ diffuseColor.a = 1.0;
         groundY: () => tableSurfaceY,
       });
       /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
-      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, handSlowMo: true });
+      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, handSlowMo: true, rampSlowMoBoom: true });
       /**
        * Bottle hit sounds: each sudden change in the bottle's velocity (units/s in one physics step, beyond gravity)
        * plays a can flick, its strength from `minSpeed` (silent below) to `fullSpeed`. Measured: rolling 1-2, tipping
@@ -20807,6 +20807,7 @@ diffuseColor.a = 1.0;
                 snapshotCarOrbitCamRestPose();
                 rollRampJumpSlowMoCameraDrift();
                 _rampJumpDidSlowMo = true;
+                _officeEngine.rampSlowMoBoom();
                 _rampJumpMatrixActive = false;
                 _rampJumpFxBlend = 0;
                 _rampJumpFxIn = 0;

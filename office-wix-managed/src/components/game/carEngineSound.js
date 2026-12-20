@@ -176,6 +176,12 @@ const HAND_SLOWMO_VOLUME = 0.7;
 const HAND_SLOWMO_FADE_IN = 0.08; // s
 const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
 /**
+ * The office's ramp jump, as its slow motion begins (loaded with rampSlowMoBoom): kalsstockmedia-intense-cinematic-boom-3
+ * cut to its first 3.5 s (the hit and its tail; a 0.4 s fade at the end). Not slowed with the slow motion.
+ */
+const RAMP_SLOWMO_BOOM_FILE = "ramp-slowmo-boom.m4a";
+const RAMP_SLOWMO_BOOM_VOLUME = 0.8;
+/**
  * Stage music, by the `music` option's name (loaded for that stage only). The scene says where in the track it should
  * be (in its intro: in step with its countdown, so `loopFrom` comes as the game starts); from `loopEnd` it crossfades
  * (`loopXfade` s) back to `loopFrom`.
@@ -306,7 +312,7 @@ function sharedClip(ctx, url) {
  * @param {{ baseUrl: string, settings?: Partial<typeof CAR_ENGINE_SOUND> }} opts
  * baseUrl: folder holding engine-start.m4a, engine-idle.m4a, engine-rev.m4a, engine-decel.m4a.
  */
-export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRocketHit = false, handSlowMo: withHandSlowMo = false, music: musicName = null }) {
+export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRocketHit = false, handSlowMo: withHandSlowMo = false, rampSlowMoBoom: withRampSlowMoBoom = false, music: musicName = null }) {
   const S = { ...CAR_ENGINE_SOUND, ...settings };
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC)
@@ -326,6 +332,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       carCrash() {},
       cupHit() {},
       updateHandSlowMo() {},
+      rampSlowMoBoom() {},
       updateMusic() {},
       setActive() {},
       dispose() {},
@@ -359,6 +366,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let carCrashBuffer = null;
   let cupHitBuffer = null;
   let handSlowMoBuffer = null;
+  let rampSlowMoBoomBuffer = null;
   let handSlowMo = null; // { src, gain } while it plays
   const musicTrack = (musicName && STAGE_MUSIC[musicName]) || null;
   let musicBuffer = null;
@@ -440,6 +448,11 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       sharedClip(ctx, `${baseUrl}${HAND_SLOWMO_FILE}`)
         .then((b) => (handSlowMoBuffer = b))
         .catch((e) => console.warn("Hand slow motion sound failed to load:", e));
+    }
+    if (withRampSlowMoBoom) {
+      sharedClip(ctx, `${baseUrl}${RAMP_SLOWMO_BOOM_FILE}`)
+        .then((b) => (rampSlowMoBoomBuffer = b))
+        .catch((e) => console.warn("Ramp slow motion boom failed to load:", e));
     }
     if (musicTrack) {
       sharedClip(ctx, `${baseUrl}${musicTrack.file}`)
@@ -744,6 +757,10 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     src.start(ctx.currentTime);
     src.onended = () => gain.disconnect();
     return { src, gain };
+  }
+  /** The ramp jump's slow motion beginning: the boom, once. */
+  function rampSlowMoBoom() {
+    playRocketClip(rampSlowMoBoomBuffer, RAMP_SLOWMO_BOOM_VOLUME);
   }
   /** A rocket hitting its target. */
   function rocketHit(volumeScale = 1) {
@@ -1173,6 +1190,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     carCrash,
     cupHit,
     updateHandSlowMo,
+    rampSlowMoBoom,
     updateMusic,
     setActive,
     dispose,
