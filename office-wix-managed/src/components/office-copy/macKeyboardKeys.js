@@ -25,10 +25,10 @@ export const MAC_KEYBOARD_KEYS = {
   legendLift: 0.0015, // the legend layer above the key tops
   // The car's light trail: a key's legends dim, lit up while the car is on it (between its wheels), then fading out.
   legendDim: 0.12, // the legends' brightness with no car on them (× legendColor; was 0.3, 1 before: all lit)
-  legendLit: 2.2, // … with the car on them (was 1.25)
+  legendLit: 2.8, // … with the car on them (was 2.2; 1.25 before)
   glowRise: 0.08, // s (time constant): how fast a key lights up as the car comes onto it
-  glowFade: 0.55, // s (time constant): how slowly it fades after (the trail: ~1.5 s to dark)
-  glowReach: 0.12, // the footprint between the wheels, out past them by this share (the tyres and the body's overhang)
+  glowFade: 1.2, // s (time constant): how slowly it fades after (the trail: ~3.5 s to dark; was 0.55)
+  glowReach: 0.22, // the footprint between the wheels, out past them by this share (the tyres and the body's overhang; was 0.12)
   glowSamples: 6, // points across and along it tested against the keys
   glowHeight: [-0.25, 1.2], // a wheel's centre this high over the key tops (quad units): on them, not flying over
   canvasW: 2048, // the legend canvas width (its height follows the quad's shape)
