@@ -31,7 +31,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0x8b5cff, accent2: 0x3dd5ff },
     car: { x: 0.45, y: -0.4, scale: 1 },
     track: { ...TRACK, yaw: -16, bend: -1, hill: 0.3, look: [1, 0, 0.6] },
-    env: ["orbs"],
+    env: [],
     drop: ["duck"],
   },
   {
@@ -42,7 +42,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0x6d7bff, accent2: 0xff4fd8 },
     car: { x: -0.5, y: -0.42, scale: 1 },
     track: { ...TRACK, yaw: 16, bend: 1, look: [0.7, 0.8, 0] },
-    env: ["floor"],
+    env: [],
     road: ["ducks", "musa"],
   },
   {
@@ -53,7 +53,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0xff8a3d, accent2: 0xff3d6e },
     car: { x: 0.5, y: -0.45, scale: 0.95 },
     track: { ...TRACK, yaw: -16, tilt: 20, speed: 7, bend: -0.8, hill: 0.4, look: [0.4, 0, 1] },
-    env: ["orbs", "floor"],
+    env: [],
     road: ["pyramid"],
   },
   {
@@ -64,7 +64,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0x3dd5ff, accent2: 0x8b5cff, lights: 0, wire: 1, explode: 0 },
     car: { x: -0.45, y: -0.2, scale: 1 },
     track: { ...TRACK, yaw: 16, tilt: 24, speed: 0, bend: 0.8, look: [0, 1, 0.15] },
-    env: ["floor"],
+    env: [],
   },
   {
     id: "three",
@@ -75,7 +75,7 @@ export const ABOUT_SECTIONS = [
     // facing the text, its wheels level with the heading: it fires at it
     car: { x: 0.62, y: -0.15, scale: 0.8 },
     track: { ...TRACK, yaw: -16, tilt: 16, speed: 1.5, bend: -0.8, look: [1, 0, 0.5] },
-    env: ["orbs", "floor"],
+    env: [],
     rockets: true,
   },
   {
@@ -86,7 +86,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
     car: { x: 0, y: -0.86, scale: 0.6 },
     track: { ...TRACK, yaw: -72, tilt: 8, speed: 8, bend: 0, hill: 0, bumps: 1, look: [0.6, 0.4, 0.4] },
-    env: ["orbs"],
+    env: [],
   },
   {
     id: "play",
@@ -97,7 +97,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0x3dff6e, accent2: 0x14d9a4 },
     car: { x: 0, y: -0.12, scale: 0.85 },
     track: { ...TRACK, yaw: -64, tilt: 16, speed: 10, bend: 0, hill: 1.2, look: [1, 0, 1] },
-    env: ["orbs"],
+    env: [],
     chase: true,
   },
 ];

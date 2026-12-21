@@ -20,7 +20,7 @@ export const ABOUT_PROPS = {
   propEnv: 0.35, // the room reflections on them
   duckColors: { body: 0xf7d308, beak: 0xe0600f },
   sizes: { duck: 0.85, musa: 1.45, cup: 0.4 }, // dropped on the text: their height
-  roadSizes: { duck: 1.5, musa: 2.4, cup: 0.36 }, // (duck was 0.95, musa 1.5) // on the track: their height (the car's frame: it's 3.6 long)
+  roadSizes: { duck: 1.5, musa: 2.4, cup: 0.62 }, // (duck was 0.95, musa 1.5, cup 0.36) // on the track: their height (the car's frame: it's 3.6 long)
   physics: { gravity: 22, step: 1 / 90, friction: 0.4, restitution: 0.2, mass: { duck: 0.6, musa: 1.6, cup: 0.12 } },
   textDepth: 1.4, // a text box's depth
   dropEvery: 0.32, // s between a section's drops on its text

@@ -47,7 +47,8 @@ export const ABOUT_SCENE = {
   ride: { gain: 1, maxHeave: 0.24, maxPitch: 0.13, smooth: 0.04 }, // × the ground's accelerations, at most (units, rad), its smoothing (s)
   wheelSpin: { travel: 1.6, max: 30 }, // the wheels: rad per unit driven; cap (rad/s)
   wireEdgeAngle: 28,
-  wireDarken: 0.88,
+  wireDarken: 0.97, // (was 0.88) the body near black under the wire, …
+  wire: { edges: 1, mesh: 0.42, glow: 1.9 }, // … its outline edges and every polygon's own edges (opacity), glowing (× colour: the bloom picks it up)
   explodeDist: 0.7,
   lightGlow: { front: 0xfff1d6, rear: 0xff2034, roof: 0xff7a14, exhaust: 0xff7a2a, intensity: 3.2, roofIntensity: 5 },
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
@@ -56,7 +57,7 @@ export const ABOUT_SCENE = {
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the rockets at the heading
   // their ways (shares, at random): the game's arc; round the track (a turn round it on the way); a high climb; low along it first
-  rocketPaths: { arc: 0.25, orbit: 0.4, high: 0.2, skim: 0.15, orbitR: [2.2, 3.6], highUp: [4, 6], skimSide: [1.5, 2.5] }, // (car lengths)
+  rocketPaths: { arc: 0.25, orbit: 0.4, high: 0.2, skim: 0.15, orbitR: [1.1, 1.8], highUp: [1.6, 2.4], skimSide: [0.9, 1.4] }, // (car lengths; were 2.2–3.6, 4–6, 1.5–2.5: out of the frame)
   rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
@@ -301,7 +302,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       blastFlashLight: 140,
       blastFlashSec: 1.1,
       loopChance: 0.55, // (was 0.35)
-      loopRadius: 1.2, // (the game's 0.75)
+      loopRadius: 0.85, // (the game's 0.75; was 1.2: out of the frame)
       flightSpeed: 4.6, // longer in the air (the game's 7)
     },
     shapePath: (p0, p1, p2, p3, len) => {
@@ -534,7 +535,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       wheels.push({ pivot, axis });
     }
 
-    const wireMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const polyLines = [];
+    const wireMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    const meshWireMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending });
     const lightMats = [];
     const solidMats = new Map();
     model.traverse((o) => {
@@ -561,10 +564,27 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, S.wireEdgeAngle), wireMat);
       edges.raycast = () => {};
       o.add(edges);
+      // every polygon's edges (built polygon by polygon), shown only with the wire look
+      const polys = new THREE.LineSegments(new THREE.WireframeGeometry(o.geometry), meshWireMat);
+      polys.raycast = () => {};
+      polys.visible = false;
+      o.add(polys);
+      polyLines.push(polys);
     });
 
     let launcher = null;
-    if (rockets.attachLauncher(model, carCtx, false)) {
+    // the launcher fitted with the model unscaled and unmoved (its rockets' frames are worked out in world terms:
+    // fitted on the scaled model their pivots land off their bodies, and they fly askew), then put back
+    const fixPos = fix.position.clone();
+    const fixScale = fix.scale.clone();
+    fix.position.set(0, 0, 0);
+    fix.scale.setScalar(1);
+    fix.updateMatrixWorld(true);
+    const fitted = rockets.attachLauncher(model, carCtx, false);
+    fix.position.copy(fixPos);
+    fix.scale.copy(fixScale);
+    fix.updateMatrixWorld(true);
+    if (fitted) {
       launcher = [...CAR_ROCKET_LAUNCHER.staticParts.map((n) => model.getObjectByName(n)), model.getObjectByName("rocketLauncherTurret")].filter(Boolean);
     } else launcherNodes.forEach((n) => (n.visible = false));
 
@@ -622,7 +642,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
         sprung = { outer, centre, axis, up, unit };
       }
     }
-    car = { wheels, lightMats, solidMats, wireMat, parts, launcher, launcherOn: false, axleF, axleR, sprung };
+    car = { wheels, lightMats, solidMats, wireMat, meshWireMat, polyLines, parts, launcher, launcherOn: false, axleF, axleR, sprung };
     onReady?.();
   });
 
@@ -797,8 +817,13 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
         if (b.color) m.color.copy(b.color).lerp(tmpColor.set(0x05070c), dark);
         m.envMapIntensity = b.env * (1 - dark * 0.8);
       }
-      car.wireMat.opacity = cur.look.wire * 0.9;
-      car.wireMat.color.copy(curAccent).lerp(tmpColor.set(0xffffff), 0.25);
+      const W = S.wire;
+      car.wireMat.opacity = Math.min(1, cur.look.wire * W.edges);
+      car.wireMat.color.copy(curAccent).lerp(tmpColor.set(0xffffff), 0.35).multiplyScalar(1 + (W.glow - 1) * cur.look.wire);
+      car.meshWireMat.opacity = cur.look.wire * W.mesh;
+      car.meshWireMat.color.copy(curAccent).multiplyScalar(W.glow);
+      const showPolys = cur.look.wire > 0.01;
+      if (car.polyLines[0] && car.polyLines[0].visible !== showPolys) for (const l of car.polyLines) l.visible = showPolys;
       const ex = smooth(clamp01(cur.look.explode));
       for (const p of car.parts) p.node.position.copy(p.base).addScaledVector(p.offset, ex);
       car.launcherOn = rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.5;

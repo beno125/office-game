@@ -37,7 +37,7 @@ export const ABOUT_BALLS = {
     speed: [0.8, 4.2], // its speed (units/s), kept within
     jitter: 1.2, // units/s²: each fish's own wiggle
   },
-  ring: { radius: 0.62, lift: 1.1, turn: 2.2, forward: -4.2, from: 2, trail: 2.8, cohesion: 3.4, speed: 9, grow: 1.5, stream: 3.2, loose: [0.55, 1.55], scatter: 0.6, keep: 0.3 }, // the schools' spiral: its radius × the track's width, its centre over the track, rad/s round it, units/s on along it (- : past the car into the distance, from about the car), each school this far behind the one before; the fish pulled harder to their places, faster (units/s at most), bigger ×
+  ring: { radius: 0.5, lift: 1.1, turn: 2.2, forward: -4.2, from: 0, trail: 2.8, cohesion: 3.4, speed: 9, grow: 1.5, stream: 3.2, loose: [0.6, 1.25], scatter: 0.6, keep: 0.3 }, // the schools' spiral: its radius × the track's width, its centre over the track, rad/s round it, units/s on along it (- : past the car into the distance, from about the car), each school this far behind the one before; the fish pulled harder to their places, faster (units/s at most), bigger ×
   // the spiral (above): each fish its own way behind the head of the stream, up to `stream` s (a long, loose ribbon
   // coiling round the track, not one ball), its distance from the track × `loose` (at random), its turn off by up to
   // `scatter` rad, its place in the cloud kept × `keep`
@@ -262,7 +262,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         let tz = Ld.z + soz + fz * fa;
         if (cK > 0.001 && rigMatrix) {
           // its own way round the track: behind the stream's head, loosely
-          const sT = spiralT - p.lag;
+          const sT = Math.max(0, spiralT - p.lag); // (none before the stream's start: it never comes toward you)
           const a = sT * R.turn + p.aj;
           const rr = spR * p.rj;
           const lx = Math.cos(a) * rr + (sox + fx * fa) * R.keep;
