@@ -45,8 +45,9 @@ export const ABOUT_SCENE = {
   // its chrome, as in the game's levels (officeSceneModule.js: the exhausts' and the air intake's base): its exhausts
   // (egzoz) and its air intake's base (airInBase), polished metal reflecting the room (were its paint's dull grey)
   chrome: {
-    egzoz: { color: 0xcccccc, metalness: 1, roughness: 0.05, envMapIntensity: 1.5 },
-    airInBase: { color: 0xc8ccd0, metalness: 0.9, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 4, emissive: 0x707478, emissiveIntensity: 0.08 },
+    // (toned down from the levels' own: under the page's bloom they burnt out white)
+    egzoz: { color: 0xa9adb2, metalness: 1, roughness: 0.22, envMapIntensity: 0.45 }, // (was 0xcccccc, 0.05, 1.5)
+    airInBase: { color: 0xa9adb2, metalness: 0.9, roughness: 0.26, clearcoat: 0.4, clearcoatRoughness: 0.2, envMapIntensity: 0.55 }, // (was 0xc8ccd0, 0.14, clear coat 1 / 0.06, 4, a grey glow 0.08)
   },
   carColor: { sat: 1.4, light: 0.9 }, // its paint richer (the tone mapping fades it): its saturation ×, its lightness ×
   pixelRatioMax: 2,
