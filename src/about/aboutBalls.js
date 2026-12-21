@@ -219,7 +219,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
 
   return {
     /** `view`: { halfW, halfH, D } (the text's plane); `rigMatrix`: the track frame's world matrix. */
-    update({ dt, t, accent, accent2 = accent, view, rigMatrix, trackWidth, avoid = null, keep = null }) {
+    update({ dt, t, accent, accent2 = accent, view, rigMatrix, trackWidth, avoid = null, keep = null, stay = false }) {
       // out of the text's zone: their free flight kept over to the visuals' side (keep: { x: -1 / 0 / 1, y })
       const ek = 1 - Math.exp(-Math.min(dt, 0.1) * B.keepEase);
       keepX += ((keep ? keep.x : 0) - keepX) * ek;
@@ -234,6 +234,17 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const lk = smooth(clamp01(looseT / B.loose.time));
       springNow = B.spring * (1 - (1 - B.loose.spring) * lk);
       dampNow = B.damping * (1 - (1 - B.loose.damping) * lk);
+      // kept on (the rockets' section: there for their blasts), swimming free, gathered
+      if (stay && !(keep && keep.off)) {
+        if (phase === "away" || phase === "going") {
+          phase = "free";
+          left = rnd(B.free);
+        } else if (phase === "spiral") {
+          phase = "free";
+          left = rnd(B.free);
+        }
+        left = Math.max(left, 1);
+      }
       // kept off (a section with no room for them, keep.off): they go, and stay away while it's on
       if (keep && keep.off) {
         if (phase === "free" || phase === "spiral") {
@@ -456,8 +467,13 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
      * A blast at `point` (world): balls within `radius` thrown out from it, and `toward` (units/s at its centre) at
      * the screen (the camera's at the origin), flying past you; if they're gone, it brings them in.
      */
-    blast(point, radius, strength, toward = 0) {
-      looseT = B.loose.time;
+    blast(point, radius, strength, toward = 0, looseTime = B.loose.time) {
+      // the harder the more gathered they are (a cloud burst; still scattered from the last, a lighter push)
+      const gathered = 1 - smooth(clamp01(looseT / Math.max(looseTime, 1e-3)));
+      const k0 = 0.35 + 0.65 * gathered;
+      strength *= k0;
+      toward *= k0;
+      looseT = looseTime;
       if (phase === "away") {
         phase = "free";
         left = rnd(B.free);

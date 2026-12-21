@@ -83,6 +83,8 @@ export const ABOUT_SCENE = {
     ballsRadius: 18, // balls thrown within this (was 7 → 14) …
     ballsStrength: 12, // … this hard out from it (was 4 → 9) …
     ballsToward: 11, // … and at the screen, flying past you (units/s at its centre; was none)
+    ballsLoose: 1.7, // s they stay scattered (the page's balls loose 3): gathered again for the next one
+    ballsOnScreen: true, // blown out from where it is on screen, at their depth (not deep in the scene, out of their reach)
     rings: [], // shockwaves: { size: final radius (world units), sec, width (share) } (none: was two pink rings, 7.5 / 4.5)
     flash: { size: 5, sec: 0.4 }, // the white flash at the hit (was 11: from the low camera it whited the screen out)
     sparks: { count: 70, speed: [7, 24], life: [0.35, 0.85], gravity: 14, length: 0.05 }, // streaks of light
@@ -236,7 +238,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   const ballsKeep = () => {
     const sec = sections[Math.min(sections.length - 1, Math.max(0, Math.round(progress)))];
     if (!sec) return null;
-    if (sec.balls === false) return { x: 0, y: 0, off: true }; // (no room for them: the stack's cards fill the frame, the car below)
+    if (sec.balls === false) return { x: 0, y: 0, off: true };
+    if (sec.rockets && camera.aspect >= S.portraitAspect) return { x: 1, y: -0.35 }; // (round where the rockets come down) // (no room for them: the stack's cards fill the frame, the car below)
     if (camera.aspect < S.portraitAspect) return { x: 0, y: 1 };
     if (sec.align === "left") return { x: 1, y: 0 };
     if (sec.align === "right") return { x: -1, y: 0 };
@@ -511,7 +514,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sc = view.toScreen(p);
     text.impulse(sc.x, sc.y, H.textRadius, H.textStrength);
     props.blast(p, H.propsRadius, H.propsStrength);
-    balls.blast(p, H.ballsRadius, H.ballsStrength, H.ballsToward);
+    // (at the hit's place on screen, at the balls' depth: the camera's at the origin)
+    const bp = H.ballsOnScreen ? p.clone().multiplyScalar(D / Math.max(-p.z, 1e-3)) : p;
+    balls.blast(bp, H.ballsRadius, H.ballsStrength, H.ballsToward, H.ballsLoose);
     newAim();
   }
 
@@ -881,7 +886,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       rigMatrix: rig.matrixWorld,
       time,
     });
-    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
+    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep(), stay: rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) > 0.6 });
     if (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) < 0.2) rocketHits = 0; // (counted afresh each time it comes on)
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams
