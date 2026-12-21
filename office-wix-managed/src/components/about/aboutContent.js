@@ -97,7 +97,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0x3dff6e, accent2: 0x14d9a4 },
     car: { x: 0, y: -0.12, scale: 0.85 },
     track: { ...TRACK, yaw: -38, tilt: 18, speed: 10, bend: 0, hill: 0.9, look: [1, 0, 1] },
-    env: ["orbs", "pillars"],
+    env: ["orbs"],
     chase: true,
   },
 ];
