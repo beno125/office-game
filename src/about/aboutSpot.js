@@ -68,7 +68,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
     if (sensors && sensors.parent) sensors.parent.remove(sensors);
     eyes = [root.getObjectByName("eyeLeft"), root.getObjectByName("eyeRight")].filter(Boolean);
 
-    // its height H.height, its feet at 0, centred, its eyes toward -Z (back at the car)
+    // its height H.height, its feet at 0, centred (its face toward its own +Z, as in the kitchen)
     const inner = new THREE.Group();
     inner.add(root);
     inner.updateMatrixWorld(true);
@@ -76,16 +76,8 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
     const size = box.getSize(new THREE.Vector3());
     const c = box.getCenter(new THREE.Vector3());
     const k = H.height / Math.max(size.y, 1e-6);
-    let face = 0;
-    if (eyes.length) {
-      const m = new THREE.Vector3();
-      for (const e of eyes) m.add(e.getWorldPosition(new THREE.Vector3()));
-      m.divideScalar(eyes.length).sub(c);
-      face = Math.PI - Math.atan2(m.x, m.z);
-    }
     root.position.set(-c.x, -box.min.y, -c.z);
     const turn = new THREE.Group();
-    turn.rotation.y = face;
     turn.scale.setScalar(k);
     turn.add(inner);
     rock.add(turn);
@@ -187,7 +179,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       // (the section's own place for it, if it has one: behind the car, chasing it, say)
       const z = place?.ahead ?? H.ahead;
       const x = (place?.side ?? H.side) * halfW;
-      group.rotation.y = z < 0 ? Math.PI : 0; // facing the car
+      group.rotation.y = z < 0 ? 0 : Math.PI; // facing the car (its face its +Z)
       let y = trackBump(distance + z, bumps);
       if (state === "drop") y += H.drop.from * (1 - stT / stLen) ** 2;
       else if (landT >= 0 && landT < H.drop.settle) {

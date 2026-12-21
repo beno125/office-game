@@ -514,6 +514,10 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       mouseTarget = v ? v.clone() : null;
     },
     headingLine,
+    /** Whether musa or a duck is still within `range` of the car (along the track): they're still in the scene. */
+    besideNear(range) {
+      return roadProps.some((p) => !p.body && Math.abs(p.z - carZ) < range);
+    },
     /** How far the car's nose still is from the nearest pyramid it hasn't hit (along the track), or null. */
     hitGap() {
       let g = Infinity;

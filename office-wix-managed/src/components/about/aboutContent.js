@@ -33,7 +33,6 @@ export const ABOUT_SECTIONS = [
     track: { ...TRACK, yaw: -16, bend: -1, hill: 0.3, look: [1, 0, 0.6] },
     env: [],
     drop: ["duck"],
-    spot: { ahead: -7, side: -0.3 }, // Mister Spot behind the car, chasing it, firing its lasers at it (aboutSpot.js)
   },
   {
     id: "idea",
@@ -45,6 +44,8 @@ export const ABOUT_SECTIONS = [
     track: { ...TRACK, yaw: 30, bend: 0.4, look: [0.7, 0.8, 0] }, // down the track: musa and the ducks (turned to you) left behind, getting smaller into the distance (yaw was 62: side on, they ran off the frame's side)
     env: [],
     road: ["ducks", "musa"],
+    // then, as they're left behind out of the scene, Mister Spot drops in behind the car, chasing it, firing its lasers at it (aboutSpot.js)
+    spot: { ahead: -7, side: 0.3 },
   },
   {
     id: "worlds",

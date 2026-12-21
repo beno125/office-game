@@ -58,6 +58,7 @@ export const ABOUT_SCENE = {
   // just before the hit: the camera swung round from the section's own angle onto the crash's, as the car's nose
   // comes from `from` to `to` units of the pyramid (its yaw overshooting by `over` deg, rolling `roll` deg on the way)
   swing: { from: 6.5, to: 1, over: 14, roll: 7 },
+  spotAfter: 32, // Mister Spot comes in once musa and the ducks are this far from the car (left behind)
   spotFx: { landShake: 0.5, landBloom: 0.9, fireShake: 0.18, fireBloom: 0.5 }, // Mister Spot's landing / first shot: the camera's shake, the bloom's kick
   frame: { x: 0.05, y: 0.06, pad: 1.12 }, // the car kept this far in from the screen's edges (shares of its half-width / -height), its box padded this much (its roof bar, the springs' swing)
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
@@ -842,7 +843,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams
-    spot.update(dt, time, spotIndex >= 0 && !drive ? sectionV[spotIndex] || 0 : 0, { distance, bumps: cur.track.bumps || 0, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null });
+    // (in its section once musa and the ducks have gone by and left the scene)
+    spot.update(dt, time, spotIndex >= 0 && !drive && !props.besideNear(S.spotAfter) ? sectionV[spotIndex] || 0 : 0, { distance, bumps: cur.track.bumps || 0, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null });
     if (!drive) {
       carRoot.position.x = spot.dodge;
       carRoot.rotation.y = spot.lean;
