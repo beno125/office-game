@@ -20,9 +20,9 @@ export const ABOUT_HAND = {
   from: 26, // it starts this far behind the car …
   behind: [3.9, 7], // … and lunges between these (was 4.4–7: now right up to the car, which bolts as it comes)
   lunge: 2.4, // s per lunge
-  // outrun by the car (it bolts as the hand reaches it): it falls back this far over `fall` s (out of the frame),
-  // stays out `away` s, then catches up again over `back` s
-  outrun: { lag: 30, fall: 0.9, away: 1.4, back: 1.8 },
+  // outrun by the car (it bolts as the hand reaches it): it falls back this far over `fall` s, out of the frame, and
+  // doesn't come back (the car going on to its last stop); again only once the section has gone and come back
+  outrun: { lag: 30, fall: 0.9 },
   weave: 0.5, // its sway across the track
   fxScale: 1.7, // the office walk's additions scaled up this much
   fx: { emberBrightness: 2, boltCore: 1.4, boltGlow: 0.5, boltWidth: 0.2, strikeEvery: [1.2, 2.2], smokeBrightness: 0.7, rushBrightness: 0.6, smokeOpacity: 0.05, rushOpacity: 0.04, flashLight: 12, trailLight: 5 },
@@ -176,10 +176,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       if (dropT >= 0) {
         const O = H.outrun;
         dropT += dt;
-        if (dropT < O.fall) lag = O.lag * (dropT / O.fall) ** 2;
-        else if (dropT < O.fall + O.away) lag = O.lag;
-        else if (dropT < O.fall + O.away + O.back) lag = O.lag * (1 - (1 - (1 - (dropT - O.fall - O.away) / O.back) ** 3));
-        else dropT = -1;
+        lag = dropT < O.fall ? O.lag * (dropT / O.fall) ** 2 : O.lag;
       }
       const z = -(H.from + (behind - H.from) * e) - lag;
       group.position.set(Math.sin(t * 1.3) * H.weave, 0, z);
