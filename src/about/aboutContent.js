@@ -36,7 +36,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "idea",
-    enter: "wipe",
+    enter: "slide",
     nav: "The idea",
     align: "right",
     look: { ...LOOK, accent: 0x6d7bff, accent2: 0xff4fd8 },
