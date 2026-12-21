@@ -14,7 +14,9 @@ export const ABOUT_SPOT = {
   drop: { from: 10, time: 0.5, bounce: 0.35, settle: 0.6 }, // it lands from this high over this long (s), bouncing this high, settling over this long
   cycle: { first: 0.5, wait: [0.5, 1.1], charge: 0.4, fire: 2.6, cool: 0.3 }, // s: before its first burst, between bursts, its eyes lighting, the lasers on, going off
   sweep: { across: 0.9, along: [-3, 3], speed: 0.55, cross: 1.7 }, // where the beams strike: across the track (× half its width), along it (from the car), how fast they sweep (turns/s), the two beams this far apart (rad)
-  beam: { core: 0.03, glow: 0.12, flare: 1.4, dot: 1.1 }, // radii / sprite sizes (units)
+  // the beams (the about page's own, softer than the kitchen's): a hot core, a glow and a wide halo round it, each
+  // fading out to its edges (`soft`: the higher, the softer); radii, brightness; its eye's flare, the dot where it strikes
+  beam: { core: 0.025, glow: 0.08, halo: 0.2, coreSoft: 0.8, glowSoft: 1.8, haloSoft: 3.2, coreAmp: 1.6, glowAmp: 0.9, haloAmp: 0.35, flare: 1.8, dot: 1.4 },
   sparks: 28, // per beam
   sparkLife: 0.4, // s
   sparkSpeed: [2.5, 7], // units/s
@@ -32,6 +34,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
   const rock = new THREE.Group(); // its recoil / bounce about its feet
   group.add(rock);
   let eyes = [];
+  let eyeMid = []; // each eye's middle (its own frame)
   let eyeMat = null;
   let loaded = false;
 
@@ -68,6 +71,11 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
     const sensors = root.getObjectByName("sensors");
     if (sensors && sensors.parent) sensors.parent.remove(sensors);
     eyes = [root.getObjectByName("eyeLeft"), root.getObjectByName("eyeRight")].filter(Boolean);
+    eyeMid = eyes.map((e) => {
+      if (!e.geometry) return new THREE.Vector3();
+      e.geometry.computeBoundingBox();
+      return e.geometry.boundingBox.getCenter(new THREE.Vector3());
+    });
 
     // its height H.height, its feet at 0, centred (its face toward its own +Z, as in the kitchen)
     const inner = new THREE.Group();
@@ -89,9 +97,35 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
   const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
   beamGeo.translate(0, 0.5, 0); // its base at the origin, its length along +Y
   const add = { transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false };
+  /** A beam's layer: brightest along its middle (facing you), fading out to its edges. */
+  const softBeam = (color, soft) =>
+    new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0 }, uSoft: { value: soft } },
+      vertexShader: `
+        varying vec3 vN; varying vec3 vV;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform vec3 uColor; uniform float uOpacity; uniform float uSoft;
+        varying vec3 vN; varying vec3 vV;
+        void main() {
+          float k = pow(abs(dot(normalize(vN), normalize(vV))), uSoft);
+          gl_FragColor = vec4(uColor * k * uOpacity, 1.0);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
   const beams = [0, 1].map(() => {
-    const core = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffb0a0, ...add }));
-    const glow = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xff1208, ...add }));
+    const core = new THREE.Mesh(beamGeo, softBeam(0xffc0b0, H.beam.coreSoft));
+    const glow = new THREE.Mesh(beamGeo, softBeam(0xff2010, H.beam.glowSoft));
+    const halo = new THREE.Mesh(beamGeo, softBeam(0xff0a04, H.beam.haloSoft));
     const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a14, ...add }));
     const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd0c0, ...add }));
     const pos = new Float32Array(H.sparks * 3);
@@ -101,12 +135,12 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
     sparks.frustumCulled = false;
     const vel = new Float32Array(H.sparks * 3);
     const age = new Float32Array(H.sparks).map((_, s) => (s / H.sparks) * H.sparkLife);
-    for (const o of [core, glow, flare, dot, sparks]) {
+    for (const o of [core, glow, halo, flare, dot, sparks]) {
       o.visible = false;
       o.renderOrder = 5;
       rig.add(o);
     }
-    return { core, glow, flare, dot, sparks, pos, vel, age, eye: new THREE.Vector3(), hit: new THREE.Vector3() };
+    return { core, glow, halo, flare, dot, sparks, pos, vel, age, eye: new THREE.Vector3(), hit: new THREE.Vector3() };
   });
 
   const _up = new THREE.Vector3(0, 1, 0);
@@ -154,7 +188,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       const halfW = width / 2;
       if (!visible) {
         laser = 0;
-        for (const b of beams) for (const o of [b.core, b.glow, b.flare, b.dot, b.sparks]) o.visible = false;
+        for (const b of beams) for (const o of [b.core, b.glow, b.halo, b.flare, b.dot, b.sparks]) o.visible = false;
         dodgeX += (0 - dodgeX) * (1 - Math.exp(-H.dodge.ease * dt));
         lean += (0 - lean) * (1 - Math.exp(-H.dodge.ease * dt));
         return;
@@ -207,9 +241,11 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       let nearest = null;
       beams.forEach((b, i) => {
         const shown = laser > 0.01 && eyes[i];
-        for (const o of [b.core, b.glow, b.flare, b.dot]) o.visible = !!shown;
+        for (const o of [b.core, b.glow, b.halo, b.flare, b.dot]) o.visible = !!shown;
         if (shown) {
-          eyes[i].getWorldPosition(_w);
+          // from the eye itself (its geometry's middle: the mesh's own origin is elsewhere)
+          _w.copy(eyeMid[i]);
+          eyes[i].localToWorld(_w);
           rig.worldToLocal(b.eye.copy(_w));
           const ph = fireT * S.speed * Math.PI * 2 + i * S.cross;
           const tx = Math.sin(ph) * S.across * halfW;
@@ -219,11 +255,12 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
           const len = _dir.length();
           _dir.divideScalar(Math.max(len, 1e-6));
           const flick = 0.85 + 0.15 * Math.sin(time * 53 + i * 2);
-          for (const [m, r, a] of [[b.core, H.beam.core, 1], [b.glow, H.beam.glow, 0.55]]) {
+          const Bm = H.beam;
+          for (const [m, r, a] of [[b.core, Bm.core, Bm.coreAmp], [b.glow, Bm.glow, Bm.glowAmp], [b.halo, Bm.halo, Bm.haloAmp]]) {
             m.position.copy(b.eye);
             m.quaternion.setFromUnitVectors(_up, _dir);
             m.scale.set(r * (0.6 + 0.4 * laser), len, r * (0.6 + 0.4 * laser));
-            m.material.opacity = a * laser * flick;
+            m.material.uniforms.uOpacity.value = a * laser * flick;
           }
           b.flare.position.copy(b.eye);
           b.flare.scale.setScalar(H.beam.flare * (0.8 + 0.4 * laser));
@@ -231,7 +268,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
           b.dot.position.copy(b.hit);
           b.dot.scale.setScalar(H.beam.dot * (0.7 + 0.5 * Math.random()));
           b.dot.material.opacity = laser;
-          if (Math.abs(tz) < 3 && (!nearest || Math.abs(tx - carX) < Math.abs(nearest - carX))) nearest = tx;
+          if (Math.abs(tz) < 3 && (nearest === null || Math.abs(tx - carX) < Math.abs(nearest - carX))) nearest = tx;
         }
         // its sparks, thrown up from where it strikes (they live out their time once it's off)
         let any = false;

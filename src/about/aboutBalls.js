@@ -52,6 +52,7 @@ export const ABOUT_BALLS = {
   keepRange: 0.3, // … wandering this share of their usual range round it, …
   keepEase: 1.5, // … moving over this quickly as the sections change (1/s)
   near: [4, 10], // world units from the camera: hidden closer than the first, whole from the second
+  nearFly: [1.5, 4.5], // one thrown at you (a blast): gone this close, whole from this far (it doesn't white the screen out)
   spring: 3,
   damping: 1.8,
   mouseRadius: 1.8,
@@ -420,6 +421,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         p.wx = x + p.dx;
         p.wy = y + p.dy;
         p.wz = z + p.dz;
+        seen *= smooth(clamp01((-p.wz - B.nearFly[0]) / (B.nearFly[1] - B.nearFly[0])));
         o.position.set(p.wx, p.wy, p.wz);
         o.scale.setScalar(p.r * shown * seen * (1 + (R.grow - 1) * cK) + 1e-5);
         o.updateMatrix();
@@ -433,8 +435,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       if (m) mouseW.copy(m);
       else mouseW.set(1e6, 0, 0);
     },
-    /** A blast at `point` (world): balls within `radius` thrown out from it; if they're gone, it brings them in. */
-    blast(point, radius, strength) {
+    /**
+     * A blast at `point` (world): balls within `radius` thrown out from it, and `toward` (units/s at its centre) at
+     * the screen (the camera's at the origin), flying past you; if they're gone, it brings them in.
+     */
+    blast(point, radius, strength, toward = 0) {
       if (phase === "away") {
         phase = "free";
         left = rnd(B.free);
@@ -449,6 +454,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         p.vx += x * k;
         p.vy += y * k;
         p.vz += z * k;
+        const c = Math.hypot(p.wx, p.wy, p.wz) || 1;
+        const t = toward * (1 - d / radius) * (0.6 + 0.8 * Math.random()); // each its own
+        p.vx -= (p.wx / c) * t;
+        p.vy -= (p.wy / c) * t;
+        p.vz -= (p.wz / c) * t;
       }
     },
   };

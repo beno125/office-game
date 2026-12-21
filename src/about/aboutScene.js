@@ -40,7 +40,8 @@ export const ABOUT_SCENE = {
   fog: 0.012,
   exposure: 0.95,
   bloom: { strength: 0.6, radius: 0.55, threshold: 0.85 },
-  envIntensity: 0.4, // the room reflections on the car
+  envIntensity: 0.28, // the room reflections on the car (was 0.4: their grey washed its colours out)
+  carColor: { sat: 1.4, light: 0.9 }, // its paint richer (the tone mapping fades it): its saturation ×, its lightness ×
   pixelRatioMax: 2,
   parallax: { tilt: 0.02, ease: 3 }, // rad the track turns with the mouse
   // over the bumps: the car's wheels on the track (its pose from its axles' heights), its body on springs over them
@@ -67,23 +68,24 @@ export const ABOUT_SCENE = {
   escape: { reach: 4.6, accel: 46, go: 0.55, back: 0.32, rest: 1.2, squat: 0.016, lift: 0.004 }, // squat / lift: rad, units per unit/s² (its body rearing back on its springs)
   // the rockets at the heading
   // their ways: out of the launcher, through the heading (its letters dodge), down into the track
-  rocketPaths: { through: [0.5, 0.66], roadZ: [6, 11], roadX: 0.6 }, // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6, either way) (its frame's units), within this share of its width
+  rocketPaths: { through: [0.5, 0.66], roadZ: [16, 26], roadX: 0.6, tries: 12, nearer: 0.5, inFrame: 0.8 }, // (tries: points tried, the later half this much nearer; kept within this share of the frame from its middle) // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6 → 6–11, either way: from the low camera its blast filled the screen) (its frame's units), within this share of its width
   rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
     textStrength: 1500, // … this hard (px/s at the centre)
     propsRadius: 5.5, // characters thrown within this (world units) …
     propsStrength: 10,
-    ballsRadius: 7,
-    ballsStrength: 4,
+    ballsRadius: 14, // balls thrown within this (was 7) …
+    ballsStrength: 9, // … this hard out from it (was 4) …
+    ballsToward: 11, // … and at the screen, flying past you (units/s at its centre; was none)
     rings: [], // shockwaves: { size: final radius (world units), sec, width (share) } (none: was two pink rings, 7.5 / 4.5)
-    flash: { size: 11, sec: 0.4 }, // the white flash at the hit
+    flash: { size: 5, sec: 0.4 }, // the white flash at the hit (was 11: from the low camera it whited the screen out)
     sparks: { count: 70, speed: [7, 24], life: [0.35, 0.85], gravity: 14, length: 0.05 }, // streaks of light
-    bloomKick: 1.6, // added to the bloom's strength, dying away …
+    bloomKick: 0.9, // added to the bloom's strength, dying away … (was 1.6)
     bloomDecay: 3.5, // … (1/s)
     shake: 0.32, // the camera's jolt (world units) …
     shakeDecay: 4.5, // … (1/s)
-    screenFlash: 0.35, // the page's white flash (opacity)
+    screenFlash: 0.2, // the page's white flash (opacity; was 0.35)
   },
 };
 
@@ -350,12 +352,12 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       // nor scorch marks (the table's edge-on here)
       scorchOpacity: 0,
       crackOpacity: 0,
-      blastFlashLight: 140,
+      blastFlashLight: 50, // (was 140: it lit the balls round the hit white, whiting the screen out)
       blastFlashSec: 1.1,
-      loopChance: 0.3, // (was 0.55)
+      loopChance: 0.15, // (was 0.55 → 0.3: a loop keeps it up longer)
       loopRadius: 0.6, // (the game's 0.75; was 0.85: out of the frame)
       arcMax: 1.3, // its climb out of the launcher at most (car lengths; the game's 2.4: out of the frame)
-      flightSpeed: 4.6, // longer in the air (the game's 7)
+      flightSpeed: 11, // quick: each lands in the section it was fired in (was 4.6, longer in the air than the game's 7)
     },
     shapePath: (p0, p1, p2, p3) => {
       // through the heading (its letters getting out of the way), then down into the track, where it blows up
@@ -366,11 +368,25 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       _ph.set(line.left + Math.random() * (line.right - line.left), line.y + (Math.random() - 0.5) * line.hy, -D);
       rig.updateMatrixWorld();
       // the track's upper part on screen: whichever way along it runs up the screen, well away from the car
-      const z = rnd(RP.roadZ);
-      const x = (Math.random() - 0.5) * cur.track.width * RP.roadX;
-      const ahead = rig.localToWorld(_pr.set(x, 0, z)).clone();
-      const behind = rig.localToWorld(_pr.set(x, 0, -z)).clone();
-      p3.copy(ahead.clone().project(camera).y >= behind.clone().project(camera).y ? ahead : behind);
+      // tries: on the track as drawn (its bend and hill past the straight), ahead or behind; the highest on screen
+      // of those well inside the frame (the track can run off its side), else the nearest tried
+      let best = null;
+      let bestY = -Infinity;
+      for (let k = 0; k < RP.tries; k++) {
+        const z = rnd(RP.roadZ) * (k < RP.tries / 2 ? 1 : RP.nearer);
+        const x = (Math.random() - 0.5) * cur.track.width * RP.roadX;
+        const far = Math.max(z - ABOUT_TRACK.straight, 0);
+        const bx = (cur.track.bend || 0) * far * far * 0.006;
+        const hy = (cur.track.hill || 0) * far * far * 0.003;
+        for (const sd of [1, -1]) {
+          const w = rig.localToWorld(_pr.set(x + bx * sd, hy, z * sd)).clone();
+          const n = w.clone().project(camera);
+          if (n.z > 1 || Math.abs(n.x) > RP.inFrame || Math.abs(n.y) > RP.inFrame) continue;
+          if (n.y > bestY) { bestY = n.y; best = w; }
+        }
+      }
+      if (!best) best = rig.localToWorld(_pr.set(0, 0, RP.roadZ[0] * RP.nearer)).clone();
+      p3.copy(best);
       // the way (p0 → p1 its launch leg, kept) passing exactly through the heading at u: p2 from B(u) = heading
       const u = rnd(RP.through);
       const a0 = (1 - u) ** 3;
@@ -475,7 +491,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sc = view.toScreen(p);
     text.impulse(sc.x, sc.y, H.textRadius, H.textStrength);
     props.blast(p, H.propsRadius, H.propsStrength);
-    balls.blast(p, H.ballsRadius, H.ballsStrength);
+    balls.blast(p, H.ballsRadius, H.ballsStrength, H.ballsToward);
     newAim();
   }
 
@@ -614,6 +630,10 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
         }
         if (!solidMats.has(m)) {
           m.envMapIntensity = S.envIntensity;
+          if (m.color) {
+            const hsl = m.color.getHSL({});
+            m.color.setHSL(hsl.h, Math.min(1, hsl.s * S.carColor.sat), hsl.l * S.carColor.light);
+          }
           solidMats.set(m, { color: m.color ? m.color.clone() : null, env: S.envIntensity });
         }
         return m;
