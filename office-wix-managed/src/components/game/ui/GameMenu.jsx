@@ -25,6 +25,8 @@ const LEVEL_NAMES = {
   [SCENE_ROUTES.meetingRoom]: "Meeting Room Madness", // the meeting room sign's title
 };
 const START_ITEM = { path: SCENE_ROUTES.game, name: "Start screen" };
+/** The project's about page (under the start screen; leaving a race / round for it asks first, as for a level). */
+const ABOUT_ITEM = { path: SCENE_ROUTES.about, name: "About" };
 /** How often the page's state is checked (ms) for showing the icon. */
 const MENU_STATE_POLL_MS = 250;
 /** The icon appears this long after the player gets control: the intro's letterbox bars have slid away first (ms). */
@@ -211,6 +213,17 @@ export default function GameMenu({ level, getState, onPause }) {
               >
                 <span className="wx-menu-item-num" aria-hidden="true">↩</span>
                 <span className="wx-menu-item-name">{START_ITEM.name}</span>
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="wx-menu-item"
+                onClick={() => choose(ABOUT_ITEM.path)}
+                onKeyDown={(e) => activateOnKey(e, () => choose(ABOUT_ITEM.path))}
+              >
+                <span className="wx-menu-item-num" aria-hidden="true">i</span>
+                <span className="wx-menu-item-name">{ABOUT_ITEM.name}</span>
               </button>
             </li>
           </ul>
