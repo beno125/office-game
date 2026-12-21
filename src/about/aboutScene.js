@@ -864,7 +864,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams
     // (in its section once musa and the ducks have gone by and left the scene)
-    spot.update(dt, time, spotIndex >= 0 && !drive && !props.besideNear(S.spotAfter) ? sectionV[spotIndex] || 0 : 0, { distance, bumps: cur.track.bumps || 0, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null, farSide: Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight });
+    spot.update(dt, time, spotIndex >= 0 && !drive && props.besidePassed(spotIndex, S.spotAfter) ? sectionV[spotIndex] || 0 : 0, { distance, bumps: cur.track.bumps || 0, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null, farSide: Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight });
     if (!drive) {
       carRoot.position.x = spot.dodge;
       carRoot.rotation.y = spot.lean;

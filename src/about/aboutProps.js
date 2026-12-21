@@ -384,6 +384,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
   }
 
   let placing = -1; // the section whose things are being placed
+  const besideDone = new Set(); // sections whose musa and ducks the car has left behind (until they're placed again)
   function removeRoadProp(i) {
     const p = roadProps[i];
     if (p.body) roadWorld.removeBody(p.body);
@@ -555,6 +556,14 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     besideNear(range) {
       return roadProps.some((p) => !p.body && Math.abs(p.z - carZ) < range);
     },
+    /** Whether section `i`'s musa and ducks are out on the track and all left at least `range` behind the car. */
+    besidePassed(i, range) {
+      if (besideDone.has(i)) return true; // (kept: they're taken off the track farther back)
+      const mine = roadProps.filter((p) => !p.body && p.section === i);
+      const passed = mine.length > 0 && mine.every((p) => p.z < carZ - range);
+      if (passed) besideDone.add(i);
+      return passed;
+    },
     /** How far the car's nose still is from the nearest pyramid it hasn't hit (along the track), or null. */
     hitGap() {
       let g = Infinity;
@@ -603,6 +612,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
             (s.drop || []).forEach((kind, k) => queue.push({ at: clock + 0.25 + k * P.dropEvery, kind, section: i }));
             if (s.road) {
               placing = i;
+              besideDone.delete(i);
               placeRoad(s.road, car.width);
             }
           } else if (v < 0.2 && armed.get(i)) {
