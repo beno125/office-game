@@ -56,8 +56,8 @@ export const ABOUT_SCENE = {
   crash: { slow: 0.28, in: 0.18, hold: 1.1, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 },
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the rockets at the heading
-  // their ways (shares, at random): the game's arc; round the track (a turn round it on the way); a high climb; low along it first
-  rocketPaths: { arc: 0.25, orbit: 0.4, high: 0.2, skim: 0.15, orbitR: [1.1, 1.8], highUp: [1.6, 2.4], skimSide: [0.9, 1.4] }, // (car lengths; were 2.2–3.6, 4–6, 1.5–2.5: out of the frame)
+  // their ways: out of the launcher, through the heading (its letters dodge), down into the track
+  rocketPaths: { through: [0.5, 0.66], roadZ: [2.5, 6], roadX: 0.6 }, // through the heading this far along its way, into the track this far ahead / behind the car (its frame's units), within this share of its width
   rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
@@ -273,11 +273,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     // at the heading's far side: the rocket flies along it, through its letters, first
     rocketAim = line ? { x: line.left + 0.2 + Math.random() * Math.max((line.right - line.left) * S.rockets.aimShare, 0.1) } : null;
   };
-  const _pa = new THREE.Vector3();
-  const _pu = new THREE.Vector3();
-  const _ps = new THREE.Vector3();
-  const _pd = new THREE.Vector3();
-  const _pf = new THREE.Vector3();
+  const _ph = new THREE.Vector3();
+  const _pr = new THREE.Vector3();
   const rockets = createMeetingRoomRockets({
     THREE,
     scene,
@@ -305,43 +302,29 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       loopRadius: 0.85, // (the game's 0.75; was 1.2: out of the frame)
       flightSpeed: 4.6, // longer in the air (the game's 7)
     },
-    shapePath: (p0, p1, p2, p3, len) => {
-      const P = S.rocketPaths;
+    shapePath: (p0, p1, p2, p3) => {
+      // through the heading (its letters getting out of the way), then down into the track, where it blows up
+      const RP = S.rocketPaths;
       const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
-      const pick = Math.random();
+      const line = props.headingLine(rocketsIndex);
+      if (!line) return;
+      _ph.set(line.left + Math.random() * (line.right - line.left), line.y + (Math.random() - 0.5) * line.hy, -D);
       rig.updateMatrixWorld();
-      _pa.setFromMatrixColumn(rig.matrixWorld, 2).normalize(); // along the track
-      _pu.setFromMatrixColumn(rig.matrixWorld, 1).normalize(); // up from it
-      _ps.crossVectors(_pa, _pu).normalize(); // across it
-      _pd.copy(p3).sub(p0);
-      _pf.copy(p1).sub(p0); // the game's first leg: out along its rail (kept, so its nose never snaps round as it starts)
-      const lead = _pf.length();
-      _pf.normalize();
-      if (pick < P.arc) return;
-      if (pick < P.arc + P.orbit) {
-        // a turn round the track: under it on one side, over it on the other
-        const R = rnd(P.orbitR) * len;
-        const th = Math.random() * Math.PI * 2;
-        const sg = Math.random() < 0.5 ? 1 : -1;
-        // out along its rail, swinging wide round to the track's other side, back in onto its aim
-        p1.copy(p0).addScaledVector(_pf, Math.max(lead, R * 1.4));
-        p2.copy(p0).addScaledVector(_pd, 0.75).addScaledVector(_ps, -Math.cos(th) * R * sg).addScaledVector(_pu, -Math.abs(Math.sin(th)) * R * 0.6);
-      } else if (pick < P.arc + P.orbit + P.high) {
-        // a high climb, then down onto its aim
-        const up = rnd(P.highUp) * len;
-        p1.copy(p0).addScaledVector(_pf, Math.max(lead, up));
-        p2.copy(p3).addScaledVector(_pd, -0.1).addScaledVector(_pu, up * 0.8);
-      } else {
-        // low along the track, off to its side, then up to its aim
-        const side = rnd(P.skimSide) * len * (Math.random() < 0.5 ? 1 : -1);
-        p1.copy(p0).addScaledVector(_pf, lead);
-        p2.copy(p0).addScaledVector(_pd, 0.6).addScaledVector(_ps, side).addScaledVector(_pu, -0.3 * len);
-      }
+      const z = rnd(RP.roadZ) * (Math.random() < 0.5 ? -1 : 1);
+      const x = (Math.random() - 0.5) * cur.track.width * RP.roadX;
+      p3.copy(rig.localToWorld(_pr.set(x, 0, z)));
+      // the way (p0 → p1 its launch leg, kept) passing exactly through the heading at u: p2 from B(u) = heading
+      const u = rnd(RP.through);
+      const a0 = (1 - u) ** 3;
+      const a1 = 3 * (1 - u) ** 2 * u;
+      const a2 = 3 * (1 - u) * u * u;
+      const a3 = u ** 3;
+      p2.copy(_ph).addScaledVector(p0, -a0).addScaledVector(p1, -a1).addScaledVector(p3, -a3).multiplyScalar(1 / a2);
     },
     isActive: () => false,
     getCarLength: () => S.carLength * cur.car.scale * carScaleMul(),
     getTable: () => ({ mesh: null, y: rig.position.y, cx: 0, cz: -D, hx: 60, hz: 60 }),
-    getObstacles: () => [], // through the text (its letters dodge it), to blow up at its aim
+    getObstacles: () => [], // through the text (its letters dodge it), to blow up on the track
     hitCars: () => null,
     getRivals: () => {
       if (!rocketsOn()) return [];

@@ -72,9 +72,9 @@ export const ABOUT_SECTIONS = [
     nav: "three.js",
     align: "left",
     look: { ...LOOK, accent: 0xff4fd8, accent2: 0x7a4dff },
-    // facing the text, its wheels level with the heading: it fires at it
-    car: { x: 0.62, y: -0.15, scale: 0.8 },
-    track: { ...TRACK, yaw: -16, tilt: 16, speed: 1.5, bend: -0.8, look: [1, 0, 0.5] },
+    // seen from behind and above (the launcher on its back in view), driving off toward the text: it fires at it
+    car: { x: 0.5, y: -0.3, scale: 1.05 },
+    track: { ...TRACK, yaw: 164, tilt: 28, speed: 1.5, bend: 0.8, look: [1, 0, 0.5] },
     env: [],
     rockets: true,
   },
