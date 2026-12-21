@@ -1,91 +1,90 @@
 /**
  * The about page's content, one entry per scroll section, in order. Each section sets the scene behind its text
  * (blended between sections as you scroll):
- *   tunnel    the endless tunnel the camera flies through: "spiral" (turning polygon rings of glowing beams),
- *             "arches" (a corridor of arches) or "shaft" (walls of blocks, some lit)
- *   look      accent (the scene's light colour), twist (the tunnel turning, rad/s), flow (it streaming toward you,
- *             0..1), lights / wire / explode (the car's head, tail and roof lights; blueprint: dark with its edges
- *             drawn; its parts pulled apart, 0..1 each)
- *   cloud     the ball particles' swarm: { x, y } its centre (share of the screen's half width / height),
- *             `size` its spread (share of the screen's half height), `swirl` its turning (0..1)
- *   car       the car: { x, y } on screen (share of the half width / height), yaw (deg, 0 = facing you, -90 = facing
- *             left), tilt (deg, its roof toward you), roll (deg), scale
- *   drop      characters from the game's rooms dropped onto this section's text as it comes on screen (in the rooms'
- *             order: the office's duck and musa, the kitchen's cups); `pyramid` the kitchen's cup pyramid stacked on
- *             its heading for the car to drive through; `rockets` the car fires the meeting room's rockets at it
+ *   look      accent / accent2 (the scene's light colours: the track shades between them), lights / wire / explode
+ *             (the car's head, tail and roof lights; blueprint: dark with its edges drawn; its parts pulled apart)
+ *   car       where the car sits on screen: { x, y } (share of the half width / height), scale
+ *   track     the track the car drives on (aboutTrack.js): yaw (deg: the way it drives, 0 = toward you, 90 = to the
+ *             right, 180 = away), tilt (deg: the track's surface turned toward you), speed (units/s), width,
+ *             bend / hill (it bending away sideways / up beyond the car), look [lanes, grid, liquid] (0..1 each)
+ *   cloud     the balls' swarm: { x, y } its centre (share of the half width / height), size (share of the half
+ *             height), swirl (0..1)
+ *   road      what waits on the track ahead for the car to run into, as the section comes on screen (the rooms'
+ *             order): "ducks", "musa" (the office's), "pyramid" (the kitchen's cup pyramid)
+ *   drop      characters dropped onto the section's text (they land on it, dent its letters, fall when it goes)
+ *   rockets   the car fires the meeting room's rockets at the section's heading
  */
-const LOOK = { twist: 0.08, flow: 0.25, lights: 1, wire: 0, explode: 0 };
+const LOOK = { lights: 1, wire: 0, explode: 0 };
+const TRACK = { tilt: 16, speed: 6, width: 3.2, bend: 0, hill: 0 };
 
 export const ABOUT_SECTIONS = [
   {
     id: "intro",
     nav: "Intro",
     align: "left",
-    tunnel: "spiral",
-    look: { ...LOOK, accent: 0x8b5cff, twist: 0.12 },
-    cloud: { x: 0.42, y: 0.12, size: 0.95, swirl: 0.6 },
-    car: { x: 0.45, y: -0.42, yaw: 32, tilt: 14, roll: 0, scale: 1 },
+    look: { ...LOOK, accent: 0x8b5cff, accent2: 0x3dd5ff },
+    car: { x: 0.45, y: -0.4, scale: 1 },
+    track: { ...TRACK, yaw: 38, bend: 1.2, hill: 0.3, look: [1, 0, 0.6] },
+    cloud: { x: 0.35, y: 0.25, size: 0.9, swirl: 0.4 },
     drop: ["duck"],
   },
   {
     id: "idea",
     nav: "The idea",
     align: "right",
-    tunnel: "arches",
-    look: { ...LOOK, accent: 0x6d7bff, flow: 0.6 },
-    cloud: { x: -0.5, y: 0.25, size: 0.6, swirl: 0.35 },
-    car: { x: -0.5, y: -0.38, yaw: 90, tilt: 9, roll: 0, scale: 1 },
-    drop: ["musa", "duck", "duck"],
+    look: { ...LOOK, accent: 0x6d7bff, accent2: 0xff4fd8 },
+    car: { x: -0.5, y: -0.42, scale: 1 },
+    track: { ...TRACK, yaw: 112, tilt: 18, bend: -1.5, look: [0.7, 0.8, 0] },
+    cloud: { x: -0.5, y: 0.3, size: 0.6, swirl: 0.3 },
+    road: ["ducks", "musa"],
   },
   {
     id: "worlds",
     nav: "Rooms",
     align: "left",
-    tunnel: "shaft",
-    look: { ...LOOK, accent: 0xff8a3d, twist: 0.03, flow: 0.15 },
-    cloud: { x: 0.55, y: -0.1, size: 0.7, swirl: 0.25 },
-    // it drives along the top of the heading into the cups (its run: aboutProps.js)
-    car: { x: 0.6, y: -0.3, yaw: -90, tilt: 10, roll: 0, scale: 0.62 },
-    pyramid: true,
+    look: { ...LOOK, accent: 0xff8a3d, accent2: 0xff3d6e },
+    car: { x: 0.5, y: -0.45, scale: 0.95 },
+    track: { ...TRACK, yaw: -128, tilt: 20, speed: 7, bend: 1, hill: 0.4, look: [0.4, 0, 1] },
+    cloud: { x: 0.55, y: 0.2, size: 0.6, swirl: 0.25 },
+    road: ["pyramid"],
   },
   {
     id: "blender",
     nav: "Blender",
     align: "right",
-    tunnel: "spiral",
-    look: { ...LOOK, accent: 0x3dd5ff, twist: -0.05, flow: 0.12, lights: 0, wire: 1, explode: 1 },
-    cloud: { x: -0.45, y: 0.0, size: 0.85, swirl: 0.15 },
-    car: { x: -0.45, y: -0.15, yaw: 215, tilt: 24, roll: 0, scale: 1 },
+    look: { ...LOOK, accent: 0x3dd5ff, accent2: 0x8b5cff, lights: 0, wire: 1, explode: 1 },
+    car: { x: -0.45, y: -0.2, scale: 1 },
+    track: { ...TRACK, yaw: 205, tilt: 26, speed: 0, bend: 0.6, look: [0, 1, 0.15] },
+    cloud: { x: -0.4, y: 0.1, size: 0.8, swirl: 0.15 },
   },
   {
     id: "three",
     nav: "three.js",
     align: "left",
-    tunnel: "shaft",
-    look: { ...LOOK, accent: 0xff4fd8, twist: 0.05, flow: 0.4 },
-    cloud: { x: 0.5, y: 0.2, size: 0.75, swirl: 0.5 },
+    look: { ...LOOK, accent: 0xff4fd8, accent2: 0x7a4dff },
     // facing the text, its wheels level with the heading: it fires at it
-    car: { x: 0.62, y: -0.15, yaw: -70, tilt: 0, roll: 0, scale: 0.8 },
+    car: { x: 0.62, y: -0.15, scale: 0.8 },
+    track: { ...TRACK, yaw: -72, tilt: 15, speed: 1.5, bend: -0.8, look: [1, 0, 0.5] },
+    cloud: { x: 0.5, y: 0.3, size: 0.7, swirl: 0.45 },
     rockets: true,
   },
   {
     id: "stack",
     nav: "Stack",
     align: "center",
-    tunnel: "arches",
-    look: { ...LOOK, accent: 0x5cffb0, twist: 0.02, flow: 0.2 },
-    cloud: { x: 0, y: 0, size: 1.15, swirl: 0.3 },
-    car: { x: 0, y: -0.8, yaw: 0, tilt: 18, roll: 0, scale: 0.55 },
-    drop: ["cup", "duck", "cup", "cup", "duck", "cup"],
+    look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
+    car: { x: 0, y: -0.8, scale: 0.6 },
+    track: { ...TRACK, yaw: 180, tilt: 22, speed: 8, bend: 0.5, hill: 0.6, look: [0.6, 0.4, 0.4] },
+    cloud: { x: 0, y: 0.1, size: 1.1, swirl: 0.3 },
   },
   {
     id: "play",
     nav: "Play",
     align: "center",
-    tunnel: "spiral",
-    look: { ...LOOK, accent: 0x8b5cff, twist: 0.1, flow: 0.5 },
-    cloud: { x: 0, y: 0.15, size: 0.9, swirl: 0.7 },
-    car: { x: 0, y: 0.1, yaw: 180, tilt: 10, roll: 0, scale: 0.9 },
+    look: { ...LOOK, accent: 0x8b5cff, accent2: 0xff4fd8 },
+    car: { x: 0, y: -0.12, scale: 0.85 },
+    track: { ...TRACK, yaw: 180, tilt: 14, speed: 10, bend: 0, hill: 0.9, look: [1, 0, 1] },
+    cloud: { x: 0, y: 0.25, size: 0.9, swirl: 0.6 },
   },
 ];
 

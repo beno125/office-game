@@ -1,40 +1,41 @@
 /**
- * The about page's characters from the game's rooms, and their physics with the page's text:
- *  - The text stands in the 3D world: each line of a heading or paragraph on screen (aboutText.js boxes) is a box in
- *    the text's plane (ABOUT_SCENE.planeDist in front of the camera), moving with it as it scrolls and gone as it
- *    fades. Characters dropped on a section's text (aboutContent.js `drop`, the rooms' order: the office's duck and
- *    musa, the kitchen's cups) land on it, dent its letters, pile up, and fall off when the text leaves.
- *  - `pyramid`: the kitchen's cup pyramid stacked on the section's heading; the car drives along the heading into it.
- *  - The car (a box following it, from aboutScene.js) and the mouse (a ball under the pointer) push them about.
- *  - Floating down the tunnel, like astronauts: the green hand (its walk), the duck, musa and cups, slowly turning.
- * Physics with cannon-es in the text's plane (they move across it and turn in it only). World units.
+ * The about page's characters from the game's rooms, and their physics (cannon-es), in two worlds:
+ *  - On the track (`road` in aboutContent.js): as a section comes on screen, what it lists waits on the track ahead
+ *    of the car (the rooms' order: the office's ducks and musa, the kitchen's cup pyramid) and the car runs into it
+ *    as it drives: each thing it hits is thrown up and aside, and off the track's edges they fall away. In the
+ *    track's own frame (aboutTrack.js: the car at its origin facing +Z, the surface y = 0); the car drives on through
+ *    it (`distance`) while the scene keeps it put and the track flows by under it.
+ *  - On the text (`drop`): each line of a heading or paragraph on screen (aboutText.js boxes) is a box in the text's
+ *    plane (ABOUT_SCENE.planeDist in front of the camera), moving with it and gone as it fades; characters dropped on
+ *    it land, dent its letters, and fall when it goes. The mouse is a ball there that flicks them.
+ * World units.
  */
 import * as CANNON from "cannon-es";
 
 export const ABOUT_PROPS = {
-  propsFile: "about/about-office-props.glb", // the office's duck, musa and green hand (copied out of office-scene1.glb)
+  propsFile: "about/about-office-props.glb", // the office's duck and musa (copied out of office-scene1.glb)
   musaMap: "office-scene-optimized/musa-color-2k.jpg",
   cupFile: "about/about-kitchen-cup.glb", // the kitchen's cup
   propEnv: 0.35, // the room reflections on them
   duckColors: { body: 0xf7d308, beak: 0xe0600f },
-  sizes: { duck: 0.85, musa: 1.45, cup: 0.4 }, // dropped on the text: their height (world units)
-  floatSizes: { duck: 1.3, musa: 2.2, cup: 0.8, hand: 2.8 }, // floating in the tunnel
+  sizes: { duck: 0.85, musa: 1.45, cup: 0.4 }, // dropped on the text: their height
+  roadSizes: { duck: 0.7, musa: 1.5, cup: 0.36 }, // on the track: their height (the car's frame: it's 3.6 long)
   physics: { gravity: 22, step: 1 / 90, friction: 0.4, restitution: 0.2, mass: { duck: 0.6, musa: 1.6, cup: 0.12 } },
-  textDepth: 1.4, // a text box's depth (world units)
-  dropEvery: 0.32, // s between a section's drops
+  textDepth: 1.4, // a text box's depth
+  dropEvery: 0.32, // s between a section's drops on its text
   dropFrom: 1.2, // dropped from this far over the top of the screen
-  maxProps: 46, // at once (the oldest gone past this)
+  maxProps: 40, // on the text at once (the oldest gone past this)
   dent: { min: 1.6, px: 80, strength: 55 }, // a landing faster than this (units/s) dents the letters within px, × its speed
-  mouse: { radius: 0.32, maxSpeed: 40 }, // the pointer's ball
-  pyramid: { rows: 5, gap: 0.012 },
-  run: { wait: 0.9, sec: 1.7, stopShare: 0.4 }, // the car's run at the pyramid: s before it goes, s it takes, its stop (share of the heading's width from its left)
-  floaters: { count: 6, radius: [6.2, 8.2], from: -95, drift: 1.4, spin: 0.35 },
-  // the characters floating by, as you go down the page (by its sections): the rooms' order
-  floatKinds: [
-    [0, ["hand", "duck", "musa"]],
-    [1.6, ["cup", "duck", "cup", "hand"]],
-    [3.6, ["hand", "musa", "cup", "duck"]],
-  ],
+  mouse: { radius: 0.32, maxSpeed: 40 },
+  road: {
+    ahead: 12, // things wait this far ahead of the car …
+    every: 2.2, // … one after another this far apart
+    ducks: 3, // how many ducks
+    pyramidRows: 4, // the cup pyramid: n × n cups at its base
+    gap: 0.01,
+    behind: 20, // gone this far behind the car
+    kick: { up: [4, 8], side: [2, 5], forward: 1.25, spin: 9 }, // a thing the car hits: thrown up (units/s), aside, ahead (× the car's speed), spun (rad/s)
+  },
 };
 
 /** The kitchen's cup sleeve (kitchenSceneModule.js drawCupSleeveCanvas, the same drawing). */
@@ -97,32 +98,33 @@ function drawCupSleeveCanvas() {
 
 export function createAboutProps({ THREE, scene, loader, base, text }) {
   const P = ABOUT_PROPS;
-  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -P.physics.gravity, 0) });
-  world.allowSleep = true;
-  world.solver.iterations = 12;
-  world.defaultContactMaterial.friction = P.physics.friction;
-  world.defaultContactMaterial.restitution = P.physics.restitution;
+  const newWorld = () => {
+    const w = new CANNON.World({ gravity: new CANNON.Vec3(0, -P.physics.gravity, 0) });
+    w.allowSleep = true;
+    w.solver.iterations = 12;
+    w.defaultContactMaterial.friction = P.physics.friction;
+    w.defaultContactMaterial.restitution = P.physics.restitution;
+    return w;
+  };
+  const textWorld = newWorld();
+  const roadWorld = newWorld();
 
-  const templates = {}; // kind → { make(): Object3D centred, size: Vector3 (unit height), shape(scale) }
-  let handNode = null;
-  let mixer = null;
+  const templates = {}; // kind → { proto: Object3D (centred, unit height), size: Vector3 }
   const ready = () => templates.duck && templates.cup;
 
-  /** `node` centred on its box and scaled to unit height, under a new group. */
   function centred(node) {
     const holder = new THREE.Group();
-    holder.add(node);
-    node.updateMatrixWorld(true);
+    const inner = new THREE.Group();
+    inner.add(node);
+    holder.add(inner);
+    holder.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(holder);
     const size = box.getSize(new THREE.Vector3());
     const c = box.getCenter(new THREE.Vector3());
     const k = 1 / Math.max(size.y, 1e-6);
-    const inner = new THREE.Group();
-    inner.add(node);
     node.position.sub(c);
-    holder.add(inner);
     inner.scale.setScalar(k);
-    return { holder, size: size.multiplyScalar(k) };
+    return { proto: holder, size: size.multiplyScalar(k) };
   }
 
   loader.load(`${base}${P.propsFile}`, (gltf) => {
@@ -131,14 +133,12 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     const duckBody = get("duckBody");
     const duckBeak = get("duckMakor");
     const musa = get("musa001") || get("musa.001");
-    const hand = get("handWalk");
     if (duckBody && duckBeak) {
       duckBody.material = new THREE.MeshStandardMaterial({ color: P.duckColors.body, roughness: 0.9, envMapIntensity: P.propEnv });
       duckBeak.material = new THREE.MeshStandardMaterial({ color: P.duckColors.beak, roughness: 0.9, envMapIntensity: P.propEnv });
       const g = new THREE.Group();
       g.add(duckBody, duckBeak);
-      const { holder, size } = centred(g);
-      templates.duck = { proto: holder, size };
+      templates.duck = centred(g);
     }
     if (musa) {
       const tex = new THREE.TextureLoader().load(`${base}${P.musaMap}`);
@@ -153,32 +153,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
           o.material.needsUpdate = true;
         }
       });
-      const { holder, size } = centred(musa);
-      templates.musa = { proto: holder, size };
-    }
-    if (hand) {
-      hand.traverse((o) => {
-        if (o.isSkinnedMesh) o.frustumCulled = false;
-        if (o.isMesh && o.material) o.material.envMapIntensity = P.propEnv;
-      });
-      // its length (not its height) the unit
-      const holder = new THREE.Group();
-      const inner = new THREE.Group();
-      inner.add(hand);
-      holder.add(inner);
-      inner.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(inner);
-      const s = box.getSize(new THREE.Vector3());
-      const k = 1 / Math.max(s.x, s.z, 1e-6);
-      inner.scale.setScalar(k);
-      inner.position.copy(box.getCenter(new THREE.Vector3()).multiplyScalar(-k));
-      handNode = holder;
-      handNode.visible = false;
-      scene.add(handNode);
-      if (gltf.animations.length) {
-        mixer = new THREE.AnimationMixer(hand);
-        mixer.clipAction(gltf.animations[0]).play();
-      }
+      templates.musa = centred(musa);
     }
   });
 
@@ -198,19 +173,35 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     cupGraphic.material = new THREE.MeshStandardMaterial({ map: sleeve, emissive: 0xffffff, emissiveMap: sleeve, emissiveIntensity: 0.12, roughness: 0.55, envMapIntensity: P.propEnv });
     const g = new THREE.Group();
     g.add(cupBase, cupGraphic);
-    const { holder, size } = centred(g);
-    templates.cup = { proto: holder, size };
+    templates.cup = centred(g);
   });
 
-  // ---- the text's boxes
-  const colliders = new Map(); // key → { body, mesh, hx, hy, line, heading, sectionIndex, seen }
+  /** A body for `kind` of height `h` and its mesh (a clone, turned `yaw` about its height). */
+  function make(kind, h, yaw) {
+    const T = templates[kind];
+    const mesh = T.proto.clone(true);
+    mesh.scale.setScalar(h);
+    mesh.children[0].rotation.y = yaw;
+    const sx = T.size.x * h;
+    const sz = T.size.z * h;
+    const shape =
+      kind === "cup"
+        ? new CANNON.Cylinder(Math.max(sx, sz) / 2, (Math.max(sx, sz) / 2) * 0.78, h, 12)
+        : new CANNON.Box(new CANNON.Vec3((sx / 2) * 0.88, (h / 2) * 0.92, (sz / 2) * 0.88));
+    const body = new CANNON.Body({ mass: P.physics.mass[kind], shape, linearDamping: 0.04, angularDamping: 0.1 });
+    return { mesh, body };
+  }
+
+  // ================= the text =================
+  const colliders = new Map();
   const obstacleMat = new THREE.MeshBasicMaterial({ visible: false });
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  let view = null; // from the scene: { toPlane(px, py) → {x, y}, toScreen(v3) → {x, y}, D, halfW, halfH }
+  let view = null; // from the scene: { toPlane(px, py), toScreen(v3), D, halfW, halfH }
+  const textProps = [];
+  let born = 0;
 
   function syncColliders(dt, sectionIndexOf) {
-    let shifted = false; // the text under them moved or went: the sleeping ones wake (else they hang in the air)
-    let removed = false;
+    let moved = false; // the text under them moved or went: the sleeping ones wake (else they hang in the air)
     for (const c of colliders.values()) c.seen = false;
     for (const b of text.boxes()) {
       const a = view.toPlane(b.left, b.top);
@@ -221,9 +212,10 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       const cy = (a.y + z.y) / 2;
       let c = colliders.get(b.key);
       if (!c) {
+        // (kinematic bodies fall asleep in cannon too, and a sleeping one doesn't touch sleeping ones: never)
         const body = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, allowSleep: false });
         body.position.set(cx, cy, -view.D);
-        world.addBody(body);
+        textWorld.addBody(body);
         const mesh = new THREE.Mesh(unitBox, obstacleMat);
         scene.add(mesh);
         c = { body, mesh, hx: 0, hy: 0 };
@@ -241,7 +233,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       const vx = (cx - c.body.position.x) / Math.max(dt, 1e-3);
       const vy = (cy - c.body.position.y) / Math.max(dt, 1e-3);
       c.body.velocity.set(Math.abs(vx) < 60 ? vx : 0, Math.abs(vy) < 60 ? vy : 0, 0);
-      if (Math.abs(vx) + Math.abs(vy) > 0.02) shifted = true;
+      if (Math.abs(vx) + Math.abs(vy) > 0.02) moved = true;
       c.body.position.set(cx, cy, -view.D);
       c.mesh.position.set(cx, cy, -view.D);
       c.mesh.scale.set(hx * 2, hy * 2, P.textDepth);
@@ -253,13 +245,12 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     }
     for (const [k, c] of colliders) {
       if (c.seen) continue;
-      world.removeBody(c.body);
+      textWorld.removeBody(c.body);
       scene.remove(c.mesh);
       colliders.delete(k);
-      removed = true;
+      moved = true;
     }
-    // (the pyramid's cups only once its heading's gone: they'd come apart as the text settles)
-    if (shifted || removed) for (const p of props) if (p.body.sleepState === CANNON.Body.SLEEPING && (removed || !p.tag)) p.body.wakeUp();
+    if (moved) for (const p of textProps) if (p.body.sleepState === CANNON.Body.SLEEPING) p.body.wakeUp();
   }
 
   const _p = new THREE.Vector3();
@@ -274,186 +265,130 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     text.impulse(s.x, s.y, P.dent.px, Math.min(v, 12) * P.dent.strength, true);
   }
 
-  // ---- the characters
-  const props = []; // { kind, body, mesh, born }
-  let born = 0;
-  function spawn(kind, x, y, opts = {}) {
-    const T = templates[kind];
-    if (!T) return null;
-    const h = P.sizes[kind];
-    const mesh = T.proto.clone(true);
-    mesh.scale.setScalar(h);
-    // a turn of its own about its height (it moves in the plane, but needn't face the camera)
-    mesh.children[0].rotation.y = opts.yaw ?? (Math.random() - 0.5) * 2.4;
-    scene.add(mesh);
-    const sx = T.size.x * h;
-    const sz = T.size.z * h;
-    const shape = kind === "cup" ? new CANNON.Cylinder((Math.max(sx, sz) / 2) * 1.0, (Math.max(sx, sz) / 2) * 0.78, h, 12) : new CANNON.Box(new CANNON.Vec3((sx / 2) * 0.88, (h / 2) * 0.92, (sz / 2) * 0.88));
-    const body = new CANNON.Body({ mass: P.physics.mass[kind], shape, linearDamping: 0.04, angularDamping: 0.1 });
-    body.linearFactor.set(1, 1, 0);
+  function dropOnText(kind, x, y) {
+    if (!templates[kind]) return;
+    const { mesh, body } = make(kind, P.sizes[kind], (Math.random() - 0.5) * 2.4);
+    body.linearFactor.set(1, 1, 0); // across the text's plane, turning in it only
     body.angularFactor.set(0, 0, 1);
-    body.position.set(x, y, -view.D);
-    if (opts.angle) body.quaternion.setFromEuler(0, 0, opts.angle);
-    if (opts.vy !== undefined) body.velocity.set(opts.vx || 0, opts.vy, 0);
-    body.angularVelocity.set(0, 0, opts.spin ?? (Math.random() - 0.5) * 3);
     body.sleepSpeedLimit = 0.15;
     body.sleepTimeLimit = 0.6;
-    if (opts.sleep) body.sleep();
-    world.addBody(body);
-    const p = { kind, body, mesh, born: born++, tag: opts.tag || null };
-    props.push(p);
-    while (props.length > P.maxProps) removeProp(props.reduce((a, b) => (a.born < b.born ? a : b)));
-    return p;
+    body.position.set(x, y, -view.D);
+    body.quaternion.setFromEuler(0, 0, (Math.random() - 0.5) * 1.2);
+    body.velocity.set(0, -2, 0);
+    body.angularVelocity.set(0, 0, (Math.random() - 0.5) * 3);
+    textWorld.addBody(body);
+    scene.add(mesh);
+    textProps.push({ body, mesh, born: born++ });
+    while (textProps.length > P.maxProps) removeTextProp(textProps.reduce((a, b) => (a.born < b.born ? a : b)));
   }
-  function removeProp(p) {
-    const i = props.indexOf(p);
-    if (i >= 0) props.splice(i, 1);
-    world.removeBody(p.body);
+  function removeTextProp(p) {
+    textProps.splice(textProps.indexOf(p), 1);
+    textWorld.removeBody(p.body);
     scene.remove(p.mesh);
   }
-
-  // drops as a section's text comes on screen, and the pyramid
-  const armed = new Map(); // section index → done (until it leaves again)
-  const queue = []; // { at, kind, x }
-  let clock = 0;
-  const run = { state: "idle", section: -1, t: 0, x0: 0, x1: 0, y: 0 };
 
   function headingLine(sectionIndex, line = 0) {
     for (const c of colliders.values()) {
       if (c.sectionIndex === sectionIndex && c.heading && c.line === line) {
-        return { x: c.body.position.x, y: c.body.position.y, hx: c.hx, hy: c.hy, left: c.body.position.x - c.hx, right: c.body.position.x + c.hx, top: c.body.position.y + c.hy, bottom: c.body.position.y - c.hy };
+        const { x, y } = c.body.position;
+        return { x, y, hx: c.hx, hy: c.hy, left: x - c.hx, right: x + c.hx, top: y + c.hy, bottom: y - c.hy };
       }
     }
     return null;
   }
 
-  function buildPyramid(sectionIndex) {
-    const line = headingLine(sectionIndex);
-    const T = templates.cup;
-    if (!line || !T) return false;
-    const h = P.sizes.cup;
-    const r = (Math.max(T.size.x, T.size.z) * h) / 2;
-    const step = 2 * r + P.pyramid.gap;
-    const rows = P.pyramid.rows;
-    const cx = line.right - (rows * step) / 2 - 0.1;
-    for (let row = 0; row < rows; row++) {
-      const n = rows - row;
-      for (let i = 0; i < n; i++) {
-        spawn("cup", cx + (i - (n - 1) / 2) * step, line.top + h / 2 + row * (h + 0.004) + 0.002, { yaw: 0.4, spin: 0, vy: 0, sleep: true, tag: `pyr${sectionIndex}` });
-      }
-    }
-    return true;
-  }
-
-  function sectionsUpdate(dt, sections, sectionV) {
-    sections.forEach((s, i) => {
-      const v = sectionV[i] || 0;
-      if (v > 0.85 && !armed.get(i)) {
-        if (s.pyramid) {
-          if (!buildPyramid(i)) return;
-          run.state = "wait";
-          run.section = i;
-          run.t = 0;
-        }
-        armed.set(i, true);
-        (s.drop || []).forEach((kind, k) => queue.push({ at: clock + 0.25 + k * P.dropEvery, kind, section: i }));
-      } else if (v < 0.2 && armed.get(i)) {
-        armed.set(i, false);
-        if (run.section === i) run.state = "idle";
-        for (const p of [...props]) if (p.tag === `pyr${i}`) p.body.wakeUp();
-      }
-    });
-    for (let k = queue.length - 1; k >= 0; k--) {
-      const q = queue[k];
-      if (q.at > clock) continue;
-      queue.splice(k, 1);
-      if ((sectionV[q.section] || 0) < 0.5) continue;
-      const line = headingLine(q.section) || { left: -view.halfW * 0.6, right: view.halfW * 0.6 };
-      const x = line.left + 0.4 + Math.random() * Math.max(line.right - line.left - 0.8, 0.1);
-      spawn(q.kind, x, view.halfH + P.dropFrom + Math.random() * 0.8, { vy: -2, angle: (Math.random() - 0.5) * 1.2 });
-    }
-  }
-
-  // the car and the mouse in the physics
-  // (kinematic bodies fall asleep in cannon too, and a sleeping one doesn't touch sleeping ones: never)
-  const carBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, allowSleep: false });
-  let carHalf = null;
-  world.addBody(carBody);
   const mouseBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, shape: new CANNON.Sphere(P.mouse.radius), allowSleep: false });
   mouseBody.position.set(0, -1000, 0);
-  world.addBody(mouseBody);
+  textWorld.addBody(mouseBody);
   let mouseTarget = null;
 
-  // floating down the tunnel
-  const floaters = [];
-  const floatPool = (progress) => {
-    let pool = P.floatKinds[0][1];
-    for (const [from, kinds] of P.floatKinds) if (progress >= from) pool = kinds;
-    return pool;
-  };
-  function makeFloater(progress, z) {
-    const pool = floatPool(progress);
-    let kind = pool[(Math.random() * pool.length) | 0];
-    if (kind === "hand" && (!handNode || floaters.some((f) => f.kind === "hand"))) kind = "duck";
-    const T = templates[kind];
-    if (kind !== "hand" && !T) return null;
-    const node = kind === "hand" ? handNode : T.proto.clone(true);
-    node.visible = true;
-    node.scale.setScalar(P.floatSizes[kind]);
-    if (kind !== "hand") scene.add(node);
-    const a = Math.random() * Math.PI * 2;
-    const r = P.floaters.radius[0] + Math.random() * (P.floaters.radius[1] - P.floaters.radius[0]);
-    return {
-      kind,
-      node,
-      x: Math.cos(a) * r,
-      y: Math.sin(a) * r * 0.75,
-      z,
-      rx: Math.random() * 6,
-      ry: Math.random() * 6,
-      vrx: (Math.random() - 0.5) * P.floaters.spin,
-      vry: (Math.random() - 0.5) * P.floaters.spin,
-    };
-  }
-  let lastTravel = null;
+  // ================= the track =================
+  const R = P.road;
+  const roadGroup = new THREE.Group(); // in the track's frame (the scene adds it): moved back by the distance driven
+  const roadProps = [];
+  const floor = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(1, 0.5, 5000)) });
+  floor.position.set(0, -0.5, 0);
+  roadWorld.addBody(floor);
+  let floorHalf = 1;
+  const carBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, allowSleep: false });
+  roadWorld.addBody(carBody);
+  let carHalf = null;
+  let carZ = 0; // the car's place along the track (the distance it has driven)
+  let carSpeed = 0;
+  carBody.addEventListener("collide", (e) => {
+    const other = e.body;
+    const p = roadProps.find((x) => x.body === other);
+    if (!p || p.kicked) return;
+    p.kicked = true;
+    const side = Math.sign(other.position.x || Math.random() - 0.5) || 1;
+    const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+    const sp = Math.max(carSpeed, 3);
+    other.wakeUp();
+    other.velocity.set(side * rnd(R.kick.side), rnd(R.kick.up), sp * R.kick.forward + Math.random() * 2);
+    other.angularVelocity.set((Math.random() - 0.5) * R.kick.spin, (Math.random() - 0.5) * R.kick.spin, (Math.random() - 0.5) * R.kick.spin);
+  });
 
-  const _q = new THREE.Quaternion();
+  function onRoad(kind, x, z, h, opts = {}) {
+    if (!templates[kind]) return;
+    const { mesh, body } = make(kind, h, opts.yaw ?? Math.random() * Math.PI * 2);
+    body.position.set(x, h / 2 + 0.002 + (opts.lift || 0), z);
+    body.allowSleep = true;
+    body.sleep();
+    roadWorld.addBody(body);
+    roadGroup.add(mesh);
+    roadProps.push({ body, mesh, kicked: false });
+  }
+
+  function placeRoad(items, width) {
+    let z = carZ + R.ahead;
+    for (const item of items) {
+      if (item === "ducks") {
+        for (let i = 0; i < R.ducks; i++) {
+          onRoad("duck", (Math.random() - 0.5) * width * 0.5, z, P.roadSizes.duck, { yaw: Math.PI + (Math.random() - 0.5) * 1.4 });
+          z += R.every * 0.6;
+        }
+      } else if (item === "musa") {
+        onRoad("musa", (Math.random() < 0.5 ? -1 : 1) * width * 0.12, z, P.roadSizes.musa, { yaw: Math.PI + (Math.random() - 0.5) * 0.8 });
+      } else if (item === "pyramid" && templates.cup) {
+        const T = templates.cup;
+        const h = P.roadSizes.cup;
+        const r = (Math.max(T.size.x, T.size.z) * h) / 2;
+        const step = 2 * r + R.gap;
+        const n0 = R.pyramidRows;
+        // a square pyramid, as in the kitchen: n × n cups per layer
+        for (let layer = 0; layer < n0; layer++) {
+          const n = n0 - layer;
+          for (let i = 0; i < n * n; i++) {
+            const x = ((i % n) - (n - 1) / 2) * step;
+            const zz = z + (Math.floor(i / n) - (n - 1) / 2) * step;
+            onRoad("cup", x, zz, h, { yaw: 0.4, lift: layer * (h + 0.004) });
+          }
+        }
+        z += n0 * step;
+      }
+      z += R.every;
+    }
+  }
+
+  const armed = new Map(); // section index → placed (until it leaves again)
+  const queue = [];
+  let clock = 0;
+
   return {
     templatesReady: ready,
-    /** The scene's view of the text's plane (see `view` above). */
+    roadGroup,
     setView(v) {
       view = v;
     },
-    /** The car's box in the physics: its centre (world), turn (Quaternion) and half sizes (Vector3). */
-    setCar(center, quat, half, dt) {
-      if (!carHalf || Math.abs(carHalf.x - half.x) > 0.01 || Math.abs(carHalf.y - half.y) > 0.01) {
-        carBody.shapes.length = 0;
-        carBody.shapeOffsets.length = 0;
-        carBody.shapeOrientations.length = 0;
-        carBody.addShape(new CANNON.Box(new CANNON.Vec3(half.x, half.y, half.z)));
-        carHalf = half.clone();
-      }
-      const k = 1 / Math.max(dt, 1e-3);
-      carBody.velocity.set((center.x - carBody.position.x) * k, (center.y - carBody.position.y) * k, 0);
-      if (carBody.velocity.length() > 80) carBody.velocity.set(0, 0, 0);
-      carBody.position.set(center.x, center.y, center.z);
-      carBody.quaternion.set(quat.x, quat.y, quat.z, quat.w);
-    },
-    /** The pointer on the text's plane (world), or null. */
     setMouse(v) {
       mouseTarget = v ? v.clone() : null;
     },
-    /** The car's run at the pyramid: { x, y (its wheels), active } while it's on, else null. */
-    carRun() {
-      if (run.state === "idle") return null;
-      return { x: run.x, y: run.y, driving: run.state === "run" };
-    },
+    headingLine,
     /** The meshes a rocket can hit: the text's boxes. */
     obstacles: () => [...colliders.values()].map((c) => c.mesh),
-    headingLine,
-    /** A blast at `point` (world): the characters within `radius` thrown out from it. */
+    /** A blast at `point` (world): the characters on the text within `radius` thrown out from it. */
     blast(point, radius, strength) {
-      for (const p of props) {
+      for (const p of textProps) {
         const dx = p.body.position.x - point.x;
         const dy = p.body.position.y - point.y;
         const d = Math.hypot(dx, dy);
@@ -465,36 +400,36 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
         p.body.angularVelocity.z += (Math.random() - 0.5) * strength * 1.5;
       }
     },
-    update(dt, t, { sections, sectionV, sectionIndexOf, progress, travel }) {
+    /**
+     * Each frame. `car`: { half: Vector3 (its box, the track's frame), width (the track's) }; `distance`: how far
+     * it has driven along the track.
+     */
+    update(dt, t, { sections, sectionV, sectionIndexOf, distance, car }) {
       if (!view) return;
       clock += dt;
       syncColliders(dt, sectionIndexOf);
-      if (ready()) sectionsUpdate(dt, sections, sectionV);
 
-      // the car's run along the heading into the pyramid
-      if (run.state !== "idle") {
-        const line = headingLine(run.section);
-        if (line) {
-          run.y = line.top;
-          run.x0 = line.right + 1.6;
-          run.x1 = line.left + (line.right - line.left) * P.run.stopShare;
-        }
-        run.t += dt;
-        if (run.state === "wait") {
-          run.x = run.x0;
-          if (run.t > P.run.wait) {
-            run.state = "run";
-            run.t = 0;
-          }
-        } else if (run.state === "run") {
-          const k = Math.min(run.t / P.run.sec, 1);
-          const e = k < 0.7 ? (k / 0.7) * 0.82 : 0.82 + (1 - Math.pow(1 - (k - 0.7) / 0.3, 2)) * 0.18;
-          run.x = run.x0 + (run.x1 - run.x0) * e;
-          if (k >= 1) run.state = "done";
-        } else run.x = run.x1;
+      // a section coming on screen: its drops on the text, its things on the track
+      if (ready()) {
+        sections.forEach((s, i) => {
+          const v = sectionV[i] || 0;
+          if (v > 0.85 && !armed.get(i)) {
+            armed.set(i, true);
+            (s.drop || []).forEach((kind, k) => queue.push({ at: clock + 0.25 + k * P.dropEvery, kind, section: i }));
+            if (s.road) placeRoad(s.road, car.width);
+          } else if (v < 0.2 && armed.get(i)) armed.set(i, false);
+        });
+      }
+      for (let k = queue.length - 1; k >= 0; k--) {
+        const q = queue[k];
+        if (q.at > clock) continue;
+        queue.splice(k, 1);
+        if ((sectionV[q.section] || 0) < 0.5) continue;
+        const line = headingLine(q.section) || { left: -view.halfW * 0.6, right: view.halfW * 0.6 };
+        dropOnText(q.kind, line.left + 0.4 + Math.random() * Math.max(line.right - line.left - 0.8, 0.1), view.halfH + P.dropFrom + Math.random() * 0.8);
       }
 
-      // the mouse
+      // the mouse on the text
       if (mouseTarget) {
         const k = 1 / Math.max(dt, 1e-3);
         let vx = (mouseTarget.x - mouseBody.position.x) * k;
@@ -511,40 +446,44 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
         mouseBody.velocity.set(0, 0, 0);
         mouseBody.position.set(0, -1000, 0);
       }
-
-      world.step(P.physics.step, Math.min(dt, 0.05), 6);
-      for (const p of [...props]) {
+      textWorld.step(P.physics.step, Math.min(dt, 0.05), 6);
+      for (const p of [...textProps]) {
         p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
         p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
-        if (p.body.position.y < -view.halfH - 4 || Math.abs(p.body.position.x) > view.halfW + 6) removeProp(p);
+        if (p.body.position.y < -view.halfH - 4 || Math.abs(p.body.position.x) > view.halfW + 6) removeTextProp(p);
       }
 
-      // floaters
-      if (ready()) {
-        const dTravel = lastTravel == null ? 0 : travel - lastTravel;
-        lastTravel = travel;
-        while (floaters.length < P.floaters.count) {
-          const f = makeFloater(progress, P.floaters.from * (0.3 + Math.random() * 0.7));
-          if (!f) break;
-          floaters.push(f);
+      // the track: its width, the car driving on through what waits there
+      const halfW = car.width / 2;
+      if (Math.abs(halfW - floorHalf) > 0.01) {
+        floor.shapes[0].halfExtents.x = halfW;
+        floor.shapes[0].updateConvexPolyhedronRepresentation();
+        floor.updateBoundingRadius();
+        floor.aabbNeedsUpdate = true;
+        floorHalf = halfW;
+      }
+      if (!carHalf || carHalf.distanceTo(car.half) > 0.01) {
+        carBody.shapes.length = 0;
+        carBody.shapeOffsets.length = 0;
+        carBody.shapeOrientations.length = 0;
+        carBody.addShape(new CANNON.Box(new CANNON.Vec3(car.half.x, car.half.y, car.half.z)));
+        carHalf = car.half.clone();
+      }
+      carSpeed = (distance - carZ) / Math.max(dt, 1e-3);
+      carZ = distance;
+      carBody.velocity.set(0, 0, Math.min(Math.max(carSpeed, -60), 60));
+      carBody.position.set(0, car.half.y, carZ);
+      if (roadProps.length) roadWorld.step(P.physics.step, Math.min(dt, 0.05), 6);
+      roadGroup.position.z = -carZ;
+      for (let i = roadProps.length - 1; i >= 0; i--) {
+        const p = roadProps[i];
+        p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
+        p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
+        if (p.body.position.z < carZ - R.behind || p.body.position.y < -14) {
+          roadWorld.removeBody(p.body);
+          roadGroup.remove(p.mesh);
+          roadProps.splice(i, 1);
         }
-        for (let i = floaters.length - 1; i >= 0; i--) {
-          const f = floaters[i];
-          f.z += dTravel + P.floaters.drift * dt;
-          f.rx += f.vrx * dt;
-          f.ry += f.vry * dt;
-          f.node.position.set(f.x, f.y, f.z);
-          f.node.rotation.set(f.rx, f.ry, 0);
-          if (f.kind === "hand") f.node.rotation.set(0.5 + Math.sin(t * 0.3) * 0.3, f.ry, 0.4);
-          if (f.z > 3) {
-            if (f.kind === "hand") f.node.visible = false;
-            else scene.remove(f.node);
-            floaters.splice(i, 1);
-            const n = makeFloater(progress, P.floaters.from);
-            if (n) floaters.push(n);
-          }
-        }
-        if (mixer) mixer.update(dt);
       }
     },
   };

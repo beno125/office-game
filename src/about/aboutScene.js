@@ -1,12 +1,13 @@
 /**
- * The about page's 3D scene. The camera stays put, looking down an endless tunnel that streams toward it as you
- * scroll (aboutTunnel.js: its build, colour and turn from each section, blended), a swarm of shaded balls drifting in
- * front of it. The page's text stands in the 3D world on a plane `planeDist` in front of the camera
- * (aboutProps.js): the game's car (car-game20.glb) sits on that plane beside it, posed by each section, and the
- * rooms' characters land on the text and pile up there. In the section with `rockets` the car fires the meeting
- * room's rockets (meetingRoomRockets.js, its own flight and blasts) at the heading: each hit throws the letters, the
- * characters and the balls out, with a shockwave, a flash, sparks of light, a bloom kick and the camera shaken.
- * Also: the car's orange roof light bar, its blueprint / exploded view, and driving off down the tunnel at the end.
+ * The about page's 3D scene: the game's car (car-game20.glb) driving on a track of light (aboutTrack.js, a shader:
+ * no road, just its glow) in the dark, a quiet swarm of shaded balls behind it. The camera stays put; the car sits
+ * on a plane `planeDist` in front of it beside the page's text, the track running through it at each section's
+ * angle and flowing under it as it drives (blended between sections as you scroll). What waits on the track (the
+ * rooms' ducks, musa, cup pyramid: aboutProps.js) the car runs into and throws aside; the rooms' characters dropped
+ * on the text land on it. In the section with `rockets` the car fires the meeting room's rockets
+ * (meetingRoomRockets.js) at the heading: each hit throws the letters, the characters and the balls out, with a
+ * shockwave, a flash, sparks of light, a bloom kick and the camera shaken.
+ * Also: the car's orange roof light bar, its blueprint / exploded view, and driving off down the track at the end.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -17,7 +18,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { CAR_ROCKET_LAUNCHER, CAR_ROCKET_LAUNCHER_PARTS } from "../game/carRocketLauncher.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "../meeting-room/meetingRoomRockets.js";
-import { createAboutTunnel } from "./aboutTunnel.js";
+import { createAboutTrack } from "./aboutTrack.js";
 import { createAboutProps } from "./aboutProps.js";
 
 export const ABOUT_SCENE = {
@@ -29,24 +30,22 @@ export const ABOUT_SCENE = {
   portraitAspect: 0.8, // narrower than this (width / height): the phone layout, …
   portraitCar: { xShare: 0.3, y: 0.3 }, // … the car up here (its x × this; y a share of the half height)
   ease: 2.8, // 1/s: the scene following the scroll
-  reach: 0.7, // a section's tunnel build is on within this much scroll of it (sections)
-  travelPerSection: 34, // the tunnel streamed by per section scrolled (world units)
-  flowSpeed: 7, // … and on its own at flow 1 (units/s)
-  background: 0x050507,
-  fog: 0.017,
+  travelPerSection: 12, // the car drives this far along the track per section scrolled (on top of its speed)
+  background: 0x040406,
+  fog: 0.012,
   exposure: 0.95,
   bloom: { strength: 0.6, radius: 0.55, threshold: 0.85 },
   envIntensity: 0.4, // the room reflections on the car
   pixelRatioMax: 2,
   cloudDepth: 3, // the balls' swarm this far behind the text's plane
-  parallax: { tilt: 0.05, ease: 3 }, // rad the tunnel and swarm turn with the mouse
-  wheelSpin: { travel: 1.6, run: 16, max: 30 }, // rad per unit streamed; rad/s on its run; cap
+  parallax: { tilt: 0.05, ease: 3 }, // rad the track turns with the mouse
+  wheelSpin: { travel: 1.6, max: 30 }, // the wheels: rad per unit driven; cap (rad/s)
   wireEdgeAngle: 28,
   wireDarken: 0.88,
   explodeDist: 0.7,
   lightGlow: { front: 0xfff1d6, rear: 0xff2034, roof: 0xff7a14, exhaust: 0xff7a2a, intensity: 3.2, roofIntensity: 5 },
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
-  drive: { accel: 60, sec: 1.0 }, // driving off down the tunnel: units/s², s before it's done
+  drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the rockets at the heading
   rockets: { fireEvery: [1.5, 2.3], firstShot: [0.5, 0.9], aimDeg: 25, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
@@ -85,9 +84,11 @@ const WHEELS = [
   ["wheelRr", "wheelCoverRr"],
 ];
 const COLLIDER_NAME = /^canon-/;
-const LOOK_KEYS = ["twist", "flow", "lights", "wire", "explode"];
+const LOOK_KEYS = ["lights", "wire", "explode"];
 const CLOUD_KEYS = ["x", "y", "size", "swirl"];
-const CAR_KEYS = ["x", "y", "yaw", "tilt", "roll", "scale"];
+const CAR_KEYS = ["x", "y", "scale"];
+const TRACK_KEYS = ["yaw", "tilt", "speed", "width", "bend", "hill", "l0", "l1", "l2"];
+const trackOf = (s) => ({ ...s.track, l0: s.track.look[0], l1: s.track.look[1], l2: s.track.look[2] });
 
 const smooth = (t) => t * t * (3 - 2 * t);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -190,36 +191,43 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   };
 
   const loader = new GLTFLoader();
-  const tunnel = createAboutTunnel(THREE, scene);
+  const track = createAboutTrack(THREE, scene);
   const props = createAboutProps({ THREE, scene, loader, base, text });
   props.setView(view);
 
-  // ---- the car
+  // ---- the car on its track: `rig` the track's frame (the car at its origin facing +Z, the surface y = 0)
+  const rig = new THREE.Group();
+  rig.position.set(0, 0, -D);
+  scene.add(rig);
+  rig.add(track.ribbon, props.roadGroup);
   const carRoot = new THREE.Group();
-  carRoot.position.set(0, 0, -D);
-  scene.add(carRoot);
+  rig.add(carRoot);
   let car = null;
   const carCtx = { car: carRoot };
   const carDims = new THREE.Vector3(1, 1, S.carLength);
 
   // ---- the blend
   const rocketsIndex = sections.findIndex((s) => s.rockets);
-  const target = { look: {}, cloud: {}, car: {} };
-  const cur = { look: {}, cloud: {}, car: {} };
+  const tracks = sections.map(trackOf);
+  const target = { look: {}, cloud: {}, car: {}, track: {} };
+  const cur = { look: {}, cloud: {}, car: {}, track: {} };
   for (const k of LOOK_KEYS) target.look[k] = cur.look[k] = sections[0].look[k];
   for (const k of CLOUD_KEYS) target.cloud[k] = cur.cloud[k] = sections[0].cloud[k];
   for (const k of CAR_KEYS) target.car[k] = cur.car[k] = sections[0].car[k];
+  for (const k of TRACK_KEYS) target.track[k] = cur.track[k] = tracks[0][k];
   const accents = sections.map((s) => new THREE.Color(s.look.accent));
+  const accents2 = sections.map((s) => new THREE.Color(s.look.accent2 ?? s.look.accent));
   const targetAccent = accents[0].clone();
   const curAccent = targetAccent.clone();
+  const targetAccent2 = accents2[0].clone();
+  const curAccent2 = targetAccent2.clone();
+  const trackLook = new THREE.Vector3();
   let accentOverride = null;
   let progress = 0;
   let scrollVel = 0;
   let travelEased = 0;
-  let drift = 0;
-  let twist = 0;
+  let distance = 0; // how far the car has driven along its track
   let wheelAngle = 0;
-  let lastTravel = 0;
   const mouse = { x: 0, y: 0, sx: 0, sy: 0, px: -1, py: -1, has: false, lastPush: 0, lastX: 0, lastY: 0, lastT: 0 };
   let drive = null;
   let disposed = false;
@@ -265,7 +273,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     },
     isActive: () => false,
     getCarLength: () => S.carLength * cur.car.scale * carScaleMul(),
-    getTable: () => ({ mesh: null, y: carRoot.position.y, cx: 0, cz: -D, hx: 60, hz: 60 }),
+    getTable: () => ({ mesh: null, y: rig.position.y, cx: 0, cz: -D, hx: 60, hz: 60 }),
     getObstacles: () => props.obstacles(),
     hitCars: () => null,
     getRivals: () => {
@@ -342,7 +350,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sc = view.toScreen(p);
     text.impulse(sc.x, sc.y, H.textRadius, H.textStrength);
     props.blast(p, H.propsRadius, H.propsStrength);
-    tunnel.blast(p, H.ballsRadius, H.ballsStrength, cloudWorld);
+    track.blast(p, H.ballsRadius, H.ballsStrength, cloudWorld);
     newAim();
   }
 
@@ -408,12 +416,12 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const model = gltf.scene;
     const fix = new THREE.Group();
     fix.add(model);
-    // measured in the car's own frame: carRoot at rest while it's built
-    const rest = { p: carRoot.position.clone(), q: carRoot.quaternion.clone(), s: carRoot.scale.clone() };
-    carRoot.position.set(0, 0, 0);
-    carRoot.quaternion.identity();
-    carRoot.scale.setScalar(1);
-    carRoot.updateMatrixWorld(true);
+    // measured in the car's own frame: the rig at rest while it's built
+    const rest = { p: rig.position.clone(), q: rig.quaternion.clone(), s: rig.scale.clone() };
+    rig.position.set(0, 0, 0);
+    rig.quaternion.identity();
+    rig.scale.setScalar(1);
+    rig.updateMatrixWorld(true);
     carRoot.add(fix);
     const colliders = [];
     model.traverse((o) => {
@@ -511,9 +519,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
         return { node: p, base: p.position.clone(), offset: b.sub(a) };
       });
 
-    carRoot.position.copy(rest.p);
-    carRoot.quaternion.copy(rest.q);
-    carRoot.scale.copy(rest.s);
+    rig.position.copy(rest.p);
+    rig.quaternion.copy(rest.q);
+    rig.scale.copy(rest.s);
     car = { wheels, lightMats, solidMats, wireMat, parts, launcher, launcherOn: false };
     onReady?.();
   });
@@ -545,24 +553,15 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     for (const k of LOOK_KEYS) target.look[k] = a.look[k] + (b.look[k] - a.look[k]) * t;
     for (const k of CLOUD_KEYS) target.cloud[k] = a.cloud[k] + (b.cloud[k] - a.cloud[k]) * t;
     for (const k of CAR_KEYS) target.car[k] = a.car[k] + (b.car[k] - a.car[k]) * t;
+    for (const k of TRACK_KEYS) target.track[k] = tracks[i][k] + (tracks[j][k] - tracks[i][k]) * t;
     targetAccent.copy(accents[i]).lerp(accents[j], t);
-  }
-
-  const buildWeights = {};
-  function weighBuilds(p) {
-    for (const k of Object.keys(buildWeights)) buildWeights[k] = 0;
-    sections.forEach((s, i) => {
-      const w = smooth(clamp01(1 - Math.abs(p - i) / S.reach));
-      buildWeights[s.tunnel] = Math.max(buildWeights[s.tunnel] || 0, w);
-    });
+    targetAccent2.copy(accents2[i]).lerp(accents2[j], t);
   }
 
   const sectionV = sections.map(() => 0);
   const sectionIndexOf = (el) => (getSectionEls() || []).indexOf(el);
   const tmpColor = new THREE.Color();
-  const carCenter = new THREE.Vector3();
   const carHalf = new THREE.Vector3();
-  const _up = new THREE.Vector3();
   const _m = new THREE.Vector3();
 
   function frame() {
@@ -574,49 +573,44 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     for (let i = 0; i < sections.length; i++) sectionV[i] = parseFloat(els[i]?.style.getPropertyValue("--v") || "0");
 
     blend(progress);
-    weighBuilds(progress);
     const e = damp(S.ease, dt);
-    for (const g of ["look", "cloud", "car"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
+    for (const g of ["look", "cloud", "car", "track"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
     curAccent.lerp(accentOverride || targetAccent, e);
+    curAccent2.lerp(accentOverride || targetAccent2, e);
     scrollVel *= Math.exp(-4 * dt);
 
-    // the tunnel and the swarm
+    // driving: its speed, and on with the scroll (either way)
+    const lastEased = travelEased;
     travelEased += (progress * S.travelPerSection - travelEased) * damp(2, dt);
-    drift += cur.look.flow * S.flowSpeed * dt + (drive ? drive.v * dt : 0);
-    const travel = travelEased + drift;
-    twist += cur.look.twist * dt;
+    const dDist = Math.max(cur.track.speed, 0) * dt + Math.abs(travelEased - lastEased) + (drive ? drive.v * dt * 0.3 : 0);
+    distance += dDist;
+
+    // the swarm
     mouse.sx += (mouse.x - mouse.sx) * damp(S.parallax.ease, dt);
     mouse.sy += (mouse.y - mouse.sy) * damp(S.parallax.ease, dt);
-    tunnel.tunnel.rotation.set(-mouse.sy * S.parallax.tilt, -mouse.sx * S.parallax.tilt, 0);
     const kCloud = (D + S.cloudDepth) / D;
     cloudWorld.x = cur.cloud.x * view.halfW * kCloud;
     cloudWorld.y = cur.cloud.y * view.halfH * kCloud;
     cloudWorld.spread = cur.cloud.size * view.halfH * kCloud;
     cloudWorld.swirl = cur.cloud.swirl;
-    tunnel.update(buildWeights, travel, twist, cloudWorld, curAccent, dt, time);
+    track.updateBalls(cloudWorld, curAccent, dt, time);
     accentL.color.copy(curAccent);
-    accentR.color.copy(curAccent);
-    scene.background.copy(bg).lerp(curAccent, 0.035);
+    accentR.color.copy(curAccent2);
+    scene.background.copy(bg).lerp(curAccent, 0.03);
     scene.fog.color.copy(scene.background);
 
-    // the car's pose: the section's, or its run at the pyramid, or level with the heading it fires at
+    // where the car sits: the section's, or level with the heading it fires at
     const mul = carScaleMul();
     const scale = cur.car.scale * mul;
     let cx = cur.car.x * view.halfW;
     let cy = cur.car.y * view.halfH;
-    let yaw = cur.car.yaw;
     const portrait = camera.aspect < S.portraitAspect;
     if (portrait) {
       // the text fills the lower half here: the car above it, nearer the middle
       cx *= S.portraitCar.xShare;
       cy = S.portraitCar.y * view.halfH;
     }
-    const run = props.carRun();
-    if (run) {
-      cx = run.x;
-      cy = run.y;
-      yaw = -90;
-    } else if (!portrait && rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.4) {
+    if (!portrait && rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.4) {
       const line = props.headingLine(rocketsIndex);
       if (line) {
         const k = smooth(clamp01((sectionV[rocketsIndex] - 0.4) / 0.4));
@@ -625,33 +619,31 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
         if (cx < minX) cx += (minX - cx) * k;
       }
     }
-    const pe = damp(run ? 9 : 5, dt);
-    carRoot.position.x += (cx - carRoot.position.x) * pe;
-    carRoot.position.y += (cy - carRoot.position.y) * pe;
-    if (!drive) carRoot.position.z += (-D - carRoot.position.z) * pe;
-    const sway = run ? 0 : Math.sin(time * 0.5) * 0.05;
-    carRoot.rotation.set(THREE.MathUtils.degToRad(cur.car.tilt), THREE.MathUtils.degToRad(yaw) + sway, THREE.MathUtils.degToRad(cur.car.roll));
-    if (run) carRoot.rotation.y = THREE.MathUtils.degToRad(-90);
-    carRoot.scale.setScalar(scale);
+    const pe = damp(5, dt);
+    rig.position.x += (cx - rig.position.x) * pe;
+    rig.position.y += (cy - rig.position.y) * pe;
+    rig.rotation.set(
+      THREE.MathUtils.degToRad(cur.track.tilt) + mouse.sy * S.parallax.tilt,
+      THREE.MathUtils.degToRad(cur.track.yaw) + mouse.sx * S.parallax.tilt + Math.sin(time * 0.5) * 0.03,
+      0,
+    );
+    rig.scale.setScalar(scale);
+    trackLook.set(cur.track.l0, cur.track.l1, cur.track.l2);
+    track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
     if (drive) {
       drive.t += dt;
       drive.v += S.drive.accel * dt;
-      carRoot.position.z -= drive.v * dt;
+      carRoot.position.z += (drive.v * dt) / Math.max(scale, 0.1);
       if (drive.t >= S.drive.sec && !drive.done) {
         drive.done = true;
         drive.cb?.();
       }
     }
-    carRoot.updateMatrixWorld();
-    // its box in the physics
-    _up.set(0, (carDims.y * scale) / 2, 0).applyQuaternion(carRoot.quaternion);
-    carCenter.copy(carRoot.position).add(_up);
-    carHalf.set((carDims.x * scale) / 2, (carDims.y * scale) / 2, (carDims.z * scale) / 2).multiplyScalar(0.92);
-    props.setCar(carCenter, carRoot.quaternion, carHalf, dt);
+    rig.updateMatrixWorld();
+    carHalf.set(carDims.x / 2, carDims.y / 2, carDims.z / 2).multiplyScalar(0.92);
 
     if (car) {
-      const dTravel = travel - lastTravel;
-      wheelAngle += Math.min(Math.abs(dTravel) * S.wheelSpin.travel + (run?.driving ? S.wheelSpin.run * dt : 0) + (drive ? drive.v * dt : 0), S.wheelSpin.max * dt);
+      wheelAngle += Math.min(dDist * S.wheelSpin.travel + (drive ? drive.v * dt : 0), S.wheelSpin.max * dt);
       for (const w of car.wheels) w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
       const lights = Math.max(cur.look.lights, drive ? 1 : 0);
       for (const l of car.lightMats) l.mat.emissiveIntensity = (l.kind === "roof" ? S.lightGlow.roofIntensity : S.lightGlow.intensity) * lights;
@@ -667,9 +659,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       car.launcherOn = rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.5;
       if (car.launcher) for (const n of car.launcher) n.visible = car.launcherOn;
     }
-    lastTravel = travel;
 
-    props.update(dt, time, { sections, sectionV, sectionIndexOf, progress, travel });
+    props.update(dt, time, { sections, sectionV, sectionIndexOf, distance, car: { half: carHalf, width: cur.track.width } });
     rockets.update(dt);
     updateFx(dt);
     text.tick(dt);
@@ -694,7 +685,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const p = view.toPlane(ev.clientX, ev.clientY);
     props.setMouse(_m.set(p.x, p.y, -D));
     const k = (D + S.cloudDepth) / D;
-    tunnel.setMouse(_m.set(p.x * k, p.y * k, -D - S.cloudDepth));
+    track.setMouse(_m.set(p.x * k, p.y * k, -D - S.cloudDepth));
     // a quick sweep over the text shakes its letters
     const now = performance.now();
     const dtm = Math.max(now - mouse.lastT, 1);
@@ -709,7 +700,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   }
   function onPointerLeave() {
     props.setMouse(null);
-    tunnel.setMouse(null);
+    track.setMouse(null);
   }
   window.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointerleave", onPointerLeave);

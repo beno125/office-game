@@ -11,7 +11,6 @@ const ABOUT_REVEAL_RANGE = 0.55;
 const ABOUT_LEAVE_FADE_MS = 900;
 
 /** The crosses over the screen: a 5 × 4 grid (% of the screen). */
-const ABOUT_GRID = [10, 30, 50, 70, 90].flatMap((x) => [12.5, 37.5, 62.5, 87.5].map((y) => [x, y]));
 
 const hex = (n) => `#${n.toString(16).padStart(6, "0")}`;
 
@@ -153,11 +152,6 @@ export default function AboutPage() {
     >
       <canvas ref={canvasRef} className="about-canvas" />
       <div className="about-vignette" />
-      <div className="about-grid" aria-hidden>
-        {ABOUT_GRID.map(([x, y]) => (
-          <i key={`${x}-${y}`} style={{ left: `${x}%`, top: `${y}%` }} />
-        ))}
-      </div>
       <div className="about-flash" aria-hidden />
 
       <header className="about-topbar">
