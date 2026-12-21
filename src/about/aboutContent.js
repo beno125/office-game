@@ -53,7 +53,7 @@ export const ABOUT_SECTIONS = [
     look: { ...LOOK, accent: 0xff8a3d, accent2: 0xff3d6e },
     // the cups and the crash in the middle of the screen, the text above them (car was x 0.5, y -0.45; yaw -16, bend -0.8)
     car: { x: 0, y: -0.5, scale: 0.95 },
-    track: { ...TRACK, yaw: -4, tilt: 20, speed: 7, bend: -0.3, hill: 0.4, look: [0.4, 0, 1] },
+    track: { ...TRACK, yaw: 80, tilt: 14, speed: 7, bend: -0.3, hill: 0.4, look: [0.4, 0, 1] }, // its right side (yaw was -4: now the crash's angle, swung onto just before the hit)
     env: [],
     road: ["pyramid"],
   },

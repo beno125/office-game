@@ -380,7 +380,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     body.sleep();
     roadWorld.addBody(body);
     roadGroup.add(mesh);
-    roadProps.push({ body, mesh, kicked: false, section: placing });
+    roadProps.push({ kind, body, mesh, kicked: false, section: placing });
   }
 
   let placing = -1; // the section whose things are being placed
@@ -514,6 +514,15 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       mouseTarget = v ? v.clone() : null;
     },
     headingLine,
+    /** How far the car's nose still is from the nearest pyramid it hasn't hit (along the track), or null. */
+    hitGap() {
+      let g = Infinity;
+      for (const p of roadProps) {
+        if (p.kind !== "cup" || !p.body || p.kicked || crashed.has(p.section)) continue;
+        g = Math.min(g, p.body.position.z - carZ - (carHalf ? carHalf.z : 0));
+      }
+      return g === Infinity ? null : g;
+    },
     /** `fn` called as the car hits a pyramid. */
     onCrash(fn) {
       onCrash = fn;

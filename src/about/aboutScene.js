@@ -54,6 +54,9 @@ export const ABOUT_SCENE = {
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
   // the car into the cup pyramid: a slow-motion shot, the track swung round so the car comes at you, closer
   crash: { slow: 0.28, in: 0.18, hold: 1.1, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 },
+  // just before the hit: the camera swung round from the section's own angle onto the crash's, as the car's nose
+  // comes from `from` to `to` units of the pyramid (its yaw overshooting by `over` deg, rolling `roll` deg on the way)
+  swing: { from: 6.5, to: 1, over: 14, roll: 7 },
   frame: { x: 0.05, y: 0.06, pad: 1.12 }, // the car kept this far in from the screen's edges (shares of its half-width / -height), its box padded this much (its roof bar, the springs' swing)
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the last section: as the hand gets this close behind it (centre to centre, the track's frame), the car bolts: full
@@ -780,11 +783,19 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const pe = damp(5, dt);
     rig.position.x += (cx - rig.position.x) * pe;
     rig.position.y += (cy - rig.position.y) * pe;
-    const ck = smooth(crashK);
+    // the swing onto the crash's angle, just before it
+    let swingK = 0;
+    if (!crash) {
+      const g = props.hitGap();
+      if (g !== null) swingK = smooth(clamp01((S.swing.from - g) / (S.swing.from - S.swing.to)));
+    }
+    // (through the hit it stays on the crash's angle, then eases back with it)
+    const ck = crash ? (crash.t < S.crash.in ? 1 : smooth(crashK)) : swingK;
+    const swingArc = Math.sin(Math.PI * Math.min(swingK, 1)) * (crash ? 0 : 1); // its overshoot and roll, mid-swing
     rig.rotation.set(
       THREE.MathUtils.degToRad(cur.track.tilt + (S.crash.tilt - cur.track.tilt) * ck) + mouse.sy * S.parallax.tilt,
-      THREE.MathUtils.degToRad(cur.track.yaw + (S.crash.yaw - cur.track.yaw) * ck) + mouse.sx * S.parallax.tilt,
-      0,
+      THREE.MathUtils.degToRad(cur.track.yaw + (S.crash.yaw - cur.track.yaw) * ck - Math.sign(cur.track.yaw - S.crash.yaw) * S.swing.over * swingArc) + mouse.sx * S.parallax.tilt,
+      THREE.MathUtils.degToRad(S.swing.roll * swingArc),
     );
     rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck));
     trackLook.set(cur.track.l0, cur.track.l1, cur.track.l2);
