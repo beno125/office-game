@@ -16,11 +16,11 @@ export const ABOUT_BALLS = {
   // their colours: the section's own (its track's two accents, and between them), glowing: shares of each, the
   // others' glow from within (× their colour), the brightest ones' brightness, each one's own brightness ± this
   colors: { shares: [0.42, 0.36, 0.22], glow: 0.7, bright: 2.2, vary: 0.35 },
-  size: [0.01, 0.07],
-  away: [5, 9], // s gone between two appearances
-  free: [4, 7], // s swimming in schools
-  spiral: [6, 9], // s in the spiral …
-  spiralChance: 0.6, // … after their free flight, this often (else they go)
+  size: [0.012, 0.085], // (was 0.01–0.07)
+  away: [1.5, 3], // s gone between two appearances (was 5–9: on screen about half the time)
+  free: [6, 10], // s swimming in schools (was 4–7)
+  spiral: [7, 10], // s in the spiral … (was 6–9)
+  spiralChance: 0.7, // … after their free flight, this often (else they go) (was 0.6)
   grow: 1.2, // s to appear / disappear
   gather: 1.6, // s to gather into the spiral / scatter out of it
   box: { x: 1.25, y: 1.2, front: 4, back: 7 }, // their free flight: × the screen's half width / height at the text's plane, units in front / behind it
@@ -51,7 +51,7 @@ export const ABOUT_BALLS = {
   keepAt: 0.72, // kept to the visuals' side: their middle this share of the way out (× the box), …
   keepRange: 0.3, // … wandering this share of their usual range round it, …
   keepEase: 1.5, // … moving over this quickly as the sections change (1/s)
-  near: [4, 10], // world units from the camera: hidden closer than the first, whole from the second
+  near: [3, 7], // world units from the camera: hidden closer than the first, whole from the second (was 4–10)
   nearFly: [1.5, 4.5], // one thrown at you (a blast): gone this close, whole from this far (it doesn't white the screen out)
   spring: 3,
   // after a blast they stay scattered a while: the spring back and the damping × these, easing back over `time` s
@@ -120,7 +120,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
 
   // the cycle
   let phase = "away";
-  let left = 2.5; // s left in this phase (the first ones come soon)
+  let left = 1.2; // s left in this phase (the first ones come soon; was 2.5)
   let shown = 0; // 0..1 their size
   let coil = 0; // 0..1 gathered into the spiral
   let spiralT = 0; // s into the spiral
