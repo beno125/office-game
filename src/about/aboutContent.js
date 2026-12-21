@@ -40,8 +40,8 @@ export const ABOUT_SECTIONS = [
     nav: "The idea",
     align: "right",
     look: { ...LOOK, accent: 0x6d7bff, accent2: 0xff4fd8 },
-    car: { x: -0.5, y: -0.42, scale: 1 },
-    track: { ...TRACK, yaw: 16, bend: 1, look: [0.7, 0.8, 0] },
+    car: { x: -0.45, y: -0.82, scale: 0.9 }, // low: musa and the ducks pass under the text (was x -0.5, y -0.42, scale 1)
+    track: { ...TRACK, yaw: 62, bend: 0.4, look: [0.7, 0.8, 0] }, // from the track's side: musa and the ducks, on its far side, face you (yaw was 16, bend 1: their backs)
     env: [],
     road: ["ducks", "musa"],
   },
