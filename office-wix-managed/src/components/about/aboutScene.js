@@ -80,10 +80,10 @@ export const ABOUT_SCENE = {
     textStrength: 1500, // … this hard (px/s at the centre)
     propsRadius: 5.5, // characters thrown within this (world units) …
     propsStrength: 10,
-    ballsRadius: 18, // balls thrown within this (was 7 → 14) …
-    ballsStrength: 12, // … this hard out from it (was 4 → 9) …
-    ballsToward: 11, // … and at the screen, flying past you (units/s at its centre; was none)
-    ballsLoose: 1.7, // s they stay scattered (the page's balls loose 3): gathered again for the next one
+    ballsRadius: 24, // balls thrown within this (was 7 → 14 → 18) … (the rockets' blasts only)
+    ballsStrength: 20, // … this hard out from it (was 4 → 9 → 12) …
+    ballsToward: 17, // (was 11) … and at the screen, flying past you (units/s at its centre; was none)
+    ballsLoose: 2.2, // (was 1.7) // s they stay scattered (the page's balls loose 3): gathered again for the next one
     ballsOnScreen: true, // blown out from where it is on screen, at their depth (not deep in the scene, out of their reach)
     rings: [], // shockwaves: { size: final radius (world units), sec, width (share) } (none: was two pink rings, 7.5 / 4.5)
     flash: { size: 5, sec: 0.4 }, // the white flash at the hit (was 11: from the low camera it whited the screen out)
