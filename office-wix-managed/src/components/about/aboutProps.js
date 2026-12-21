@@ -36,7 +36,7 @@ export const ABOUT_PROPS = {
     gap: 0.01,
     behind: 20, // gone this far behind the car
     besideBehind: 70, // musa and the ducks kept this far behind it (was 20): left behind, getting smaller down the track (its end 75)
-    kick: { up: [5, 12], side: [3, 10], forward: 1.3, scatter: 6, spin: 14, atYou: 0.5, atYouTime: [0.5, 0.85], atYouReach: 0.9, atYouSpread: 9 }, // a cup thrown: up, aside, ahead (× the car's speed) ± scatter (units/s), spun; this share of them at you, reaching this share of the way to the camera in this time (s), spread over this much round it (units). The first hit bursts the whole pyramid
+    kick: { up: [5, 12], side: [3, 10], forward: 1.3, scatter: 6, spin: 14, atYou: 0.75, atYouTime: [0.45, 0.75], atYouReach: 0.97, atYouSpread: 7 }, // (atYou was 0.5, its time 0.5–0.85, reach 0.9, spread 9: now more of them, nearer the screen) // a cup thrown: up, aside, ahead (× the car's speed) ± scatter (units/s), spun; this share of them at you, reaching this share of the way to the camera in this time (s), spread over this much round it (units). The first hit bursts the whole pyramid
     ducksOut: 1.2, // the ducks this far past the track's edge, …
     ducksApart: 1.6, // … this far apart along it
     duckLook: 1.2, // rad they turn toward the car at most (from facing the track), …
@@ -325,7 +325,8 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
   floor.position.set(0, -0.5, 0);
   roadWorld.addBody(floor);
   let floorHalf = 1;
-  const carBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, allowSleep: false });
+  const CAR_GROUP = 4; // the car's collision group: a cup once thrown no longer meets it (one landing ahead of it was pushed along at its nose)
+  const carBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, allowSleep: false, collisionFilterGroup: CAR_GROUP });
   roadWorld.addBody(carBody);
   let carHalf = null;
   let carZ = 0; // the car's place along the track (the distance it has driven)
@@ -339,6 +340,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     if (p.kicked || !p.body) return;
     p.kicked = true;
     const other = p.body;
+    other.collisionFilterMask &= ~CAR_GROUP; // (through the car from now on: never caught at its nose)
     const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
     const side = Math.sign(other.position.x || Math.random() - 0.5) || 1;
     const sp = Math.max(carSpeed, 3);
