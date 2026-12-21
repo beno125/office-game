@@ -55,6 +55,9 @@ export const ABOUT_SCENE = {
   // the car into the cup pyramid: a slow-motion shot, the track swung round so the car comes at you, closer
   crash: { slow: 0.28, in: 0.18, hold: 1.1, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 },
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
+  // the last section: as the hand gets this close behind it (centre to centre, the track's frame), the car bolts: full
+  // throttle for `go` s, then eases back to its place (a spring: `back` Hz, critically damped) as the hand falls behind
+  escape: { reach: 4.6, accel: 46, go: 0.55, back: 0.32, rest: 1.2, squat: 0.016, lift: 0.004 }, // squat / lift: rad, units per unit/s² (its body rearing back on its springs)
   // the rockets at the heading
   // their ways: out of the launcher, through the heading (its letters dodge), down into the track
   rocketPaths: { through: [0.5, 0.66], roadZ: [6, 11], roadX: 0.6 }, // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6, either way) (its frame's units), within this share of its width
@@ -255,6 +258,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   let distance = 0; // how far the car has driven along its track
   let wheelAngle = 0;
   const ride = { init: false, e: 0, ev: 0, q: 0, qv: 0 }; // the body on its springs (over the bumps)
+  const esc = { z: 0, v: 0, a: 0, go: 0, rest: 0 }; // the car bolting from the hand: where along the track, its speed, its push, s of throttle left, s before it can bolt again
   const mouse = { x: 0, y: 0, sx: 0, sy: 0, px: -1, py: -1, has: false, lastPush: 0, lastX: 0, lastY: 0, lastT: 0 };
   let drive = null;
   let disposed = false;
@@ -764,6 +768,24 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     });
     balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
+    // bolting from the hand as it reaches the car
+    {
+      const E = S.escape;
+      const hz = hand.z();
+      esc.rest = Math.max(0, esc.rest - dt);
+      if (hz !== null && !drive && esc.go <= 0 && esc.rest <= 0 && esc.z - hz < E.reach) {
+        esc.go = E.go;
+        esc.rest = E.go + E.rest;
+      }
+      const w = Math.PI * 2 * E.back;
+      const throttle = esc.go > 0 ? E.accel : 0;
+      esc.go = Math.max(0, esc.go - dt);
+      const h = Math.min(dt, 1 / 30);
+      esc.a = throttle - w * w * esc.z - 2 * w * esc.v;
+      esc.v += esc.a * h;
+      esc.z += esc.v * h;
+      if (!drive) carRoot.position.z = esc.z;
+    }
     carHalf.set(carDims.x / 2, carDims.y / 2, carDims.z / 2).multiplyScalar(0.92);
 
     if (car) {
@@ -789,14 +811,19 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       const rz = CAR_SUSPENSION.damping;
       ride.ev += (-rw * rw * ride.e - 2 * rz * rw * ride.ev - ride.ay * Rd.gain) * rh;
       ride.qv += (-rw * rw * ride.q - 2 * rz * rw * ride.qv - ride.ap * Rd.gain) * rh;
+      // its push from bolting: the body rearing back (its nose up, its tail down), lifting a touch
+      const pushK = Math.pow(rk, 0.5);
+      ride.push = (ride.push || 0) + (esc.a - (ride.push || 0)) * pushK;
+      const pq = -ride.push * S.escape.squat;
+      const pushE = Math.max(0, ride.push) * S.escape.lift;
       ride.e = Math.max(-Rd.maxHeave, Math.min(Rd.maxHeave, ride.e + ride.ev * rh));
       ride.q = Math.max(-Rd.maxPitch, Math.min(Rd.maxPitch, ride.q + ride.qv * rh));
       const sp = car.sprung;
       if (sp) {
-        sp.outer.position.copy(sp.centre).addScaledVector(sp.up, ride.e * sp.unit);
-        sp.outer.quaternion.setFromAxisAngle(sp.axis, ride.q);
+        sp.outer.position.copy(sp.centre).addScaledVector(sp.up, (ride.e + pushE) * sp.unit);
+        sp.outer.quaternion.setFromAxisAngle(sp.axis, ride.q + Math.max(-Rd.maxPitch * 1.6, Math.min(Rd.maxPitch * 1.6, pq)));
       }
-      wheelAngle += Math.min(dDist * S.wheelSpin.travel + (drive ? drive.v * dt : 0), S.wheelSpin.max * dt);
+      wheelAngle += Math.min(dDist * S.wheelSpin.travel + (drive ? drive.v * dt : 0) + Math.max(0, esc.v) * dt, S.wheelSpin.max * dt);
       for (const w of car.wheels) w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
       const lights = Math.max(cur.look.lights, drive ? 1 : 0);
       for (const l of car.lightMats) l.mat.emissiveIntensity = (l.kind === "roof" ? S.lightGlow.roofIntensity : S.lightGlow.intensity) * lights;

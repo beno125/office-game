@@ -18,7 +18,7 @@ export const ABOUT_HAND = {
   walkSpeed: 1.5, // its walk clip's speed
   enter: 1.6, // s: coming in from far behind
   from: 26, // it starts this far behind the car …
-  behind: [4.4, 7], // … and lunges between these
+  behind: [3.9, 7], // … and lunges between these (was 4.4–7: now right up to the car, which bolts as it comes)
   lunge: 2.4, // s per lunge
   weave: 0.5, // its sway across the track
   fxScale: 1.7, // the office walk's additions scaled up this much
@@ -187,5 +187,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       fxFrame.worldToLocal(fxCam.position);
       fx.update(dt, flameOn * on, handLocal, 0, fxCam, carLocal, 1.8 / H.fxScale);
     },
+    /** Where it is along the track (its frame), when it's chasing; else null. */
+    z: () => (group.visible ? group.position.z : null),
   };
 }
