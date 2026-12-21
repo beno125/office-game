@@ -20,7 +20,7 @@ export const ABOUT_PROPS = {
   propEnv: 0.35, // the room reflections on them
   duckColors: { body: 0xf7d308, beak: 0xe0600f },
   sizes: { duck: 0.85, musa: 1.45, cup: 0.4 }, // dropped on the text: their height
-  roadSizes: { duck: 1.5, musa: 2.4, cup: 0.62 }, // (duck was 0.95, musa 1.5, cup 0.36) // on the track: their height (the car's frame: it's 3.6 long)
+  roadSizes: { duck: 1.5, musa: 2.4, cup: 1.25 }, // (duck was 0.95, musa 1.5, cup 0.36 → 0.62 → 1.25) // on the track: their height (the car's frame: it's 3.6 long)
   physics: { gravity: 22, step: 1 / 90, friction: 0.4, restitution: 0.2, mass: { duck: 0.6, musa: 1.6, cup: 0.12 } },
   textDepth: 1.4, // a text box's depth
   dropEvery: 0.32, // s between a section's drops on its text
@@ -32,7 +32,7 @@ export const ABOUT_PROPS = {
     ahead: 12, // things wait this far ahead of the car …
     every: 2.2, // … one after another this far apart
     ducks: 3, // how many ducks
-    pyramidRows: 4, // the cup pyramid: n × n cups at its base
+    pyramidRows: 3, // the cup pyramid: n × n cups at its base
     gap: 0.01,
     behind: 20, // gone this far behind the car
     kick: { up: [5, 12], side: [3, 10], forward: 1.3, scatter: 6, spin: 14, atYou: 0.5, atYouTime: [0.5, 0.85], atYouReach: 0.9, atYouSpread: 9 }, // a cup thrown: up, aside, ahead (× the car's speed) ± scatter (units/s), spun; this share of them at you, reaching this share of the way to the camera in this time (s), spread over this much round it (units). The first hit bursts the whole pyramid
