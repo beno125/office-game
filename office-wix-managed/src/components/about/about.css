@@ -373,54 +373,6 @@
   box-shadow: 0 0 10px var(--c);
 }
 
-/* sound */
-
-.about-rev {
-  position: relative;
-  overflow: hidden;
-  margin-top: 22px;
-  padding: 16px 30px;
-  font: 700 14px/1 inherit;
-  font-family: inherit;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--ink);
-  background: var(--glass);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  cursor: pointer;
-  touch-action: none;
-  backdrop-filter: blur(8px);
-  transition: transform 0.15s ease, box-shadow 0.3s ease;
-}
-
-.about-rev-meter {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--accent);
-  transform-origin: left;
-  transform: scaleX(0);
-  transition: transform 0.6s ease;
-}
-
-.about-rev.is-on {
-  transform: scale(0.97);
-  box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 60%, transparent);
-}
-
-.about-rev.is-on .about-rev-meter {
-  transform: scaleX(1);
-  transition: transform 1.2s cubic-bezier(0.2, 0.6, 0.2, 1);
-}
-
-.about-note {
-  display: block;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--ink-3);
-}
-
 /* stack */
 
 .about-cards {
@@ -459,35 +411,6 @@
   transform: translateY(-4px);
   border-color: var(--c);
   background: color-mix(in srgb, var(--c) 14%, rgba(14, 14, 26, 0.6));
-}
-
-/* claude */
-
-.about-stats {
-  display: grid;
-  grid-template-columns: repeat(4, auto);
-  justify-content: start;
-  gap: 30px;
-  margin: 30px 0 0;
-}
-
-.about-stats div {
-  border-left: 2px solid var(--accent);
-  padding-left: 14px;
-}
-
-.about-stats dt {
-  font-size: clamp(1.8rem, 3vw, 2.6rem);
-  font-weight: 850;
-  letter-spacing: -0.03em;
-}
-
-.about-stats dd {
-  margin: 4px 0 0;
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-3);
 }
 
 /* play */
@@ -630,10 +553,6 @@
     display: none;
   }
 
-  .about-stats {
-    grid-template-columns: repeat(2, auto);
-    gap: 18px 30px;
-  }
 
   .about-worlds-links {
     justify-content: flex-start;

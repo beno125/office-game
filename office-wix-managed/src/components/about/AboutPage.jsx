@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ABOUT_SECTIONS, ABOUT_WORLDS, ABOUT_STACK, ABOUT_STATS } from "./aboutContent.js";
+import { ABOUT_SECTIONS, ABOUT_WORLDS, ABOUT_STACK } from "./aboutContent.js";
 import { createAboutScene } from "./aboutScene.js";
-import { createAboutEngine } from "./aboutEngine.js";
 import { SCENE_ROUTES } from "../game/sceneRoutes.js";
 import "./about.css";
 
@@ -23,18 +22,14 @@ export default function AboutPage() {
   const scrollRef = useRef(null);
   const sectionRefs = useRef([]);
   const sceneRef = useRef(null);
-  const engineRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState(0);
   const [world, setWorld] = useState(0);
-  const [revving, setRevving] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    const sections = ABOUT_SECTIONS.map((s) => ({ ...s, shot: { ...s.shot } }));
-    const scene = createAboutScene({ canvas: canvasRef.current, sections, onReady: () => setReady(true) });
+    const scene = createAboutScene({ canvas: canvasRef.current, sections: ABOUT_SECTIONS, worlds: ABOUT_WORLDS, onReady: () => setReady(true) });
     sceneRef.current = scene;
-    engineRef.current = createAboutEngine();
     const scroller = scrollRef.current;
     let holds = [];
     let lastTop = scroller.scrollTop;
@@ -90,7 +85,7 @@ export default function AboutPage() {
         if (w !== lastWorld) {
           lastWorld = w;
           setWorld(w);
-          scene.setWorld(WORLDS_INDEX, ABOUT_WORLDS[w]);
+          scene.setWorld(w);
         }
       }
       const total = scroller.scrollHeight - vh;
@@ -109,7 +104,6 @@ export default function AboutPage() {
       scroller.removeEventListener("scroll", update);
       window.removeEventListener("resize", onResize);
       scene.dispose();
-      engineRef.current?.dispose();
     };
   }, []);
 
@@ -120,23 +114,6 @@ export default function AboutPage() {
   const scrollToSection = (i) => {
     const el = sectionRefs.current[i];
     scrollRef.current?.scrollTo({ top: el.offsetTop, behavior: "smooth" });
-  };
-
-  const onPointerDown = (e) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
-    if (e.target.closest("a, button, .about-card")) return;
-    sceneRef.current?.startDrag(e.clientX);
-  };
-
-  const revStart = () => {
-    setRevving(true);
-    sceneRef.current?.setRev(true);
-    engineRef.current?.press();
-  };
-  const revEnd = () => {
-    setRevving(false);
-    sceneRef.current?.setRev(false);
-    engineRef.current?.release();
   };
 
   const play = (path = SCENE_ROUTES.office) => {
@@ -203,7 +180,7 @@ export default function AboutPage() {
         <span />
       </div>
 
-      <div className="about-scroll" ref={scrollRef} onPointerDown={onPointerDown}>
+      <div className="about-scroll" ref={scrollRef}>
         {panel(
           "intro",
           <>
@@ -219,7 +196,7 @@ export default function AboutPage() {
             </p>
             <div className="about-hint">
               <span className="about-mouse" aria-hidden />
-              Scroll to explore · drag to spin the car
+              Scroll to explore
             </div>
           </>,
         )}
@@ -300,32 +277,6 @@ export default function AboutPage() {
         )}
 
         {panel(
-          "sound",
-          <>
-            <span className="about-kicker">05 — Sound</span>
-            <h2>An engine you can hear</h2>
-            <p>
-              The engine is mixed live with the Web Audio API from recorded layers (idle, revs, gear shifts, tyre
-              squeal), and each room's music is timed to the beat of its intro and countdown.
-            </p>
-            <button
-              type="button"
-              className={`about-rev${revving ? " is-on" : ""}`}
-              onPointerDown={revStart}
-              onPointerUp={revEnd}
-              onPointerLeave={() => revving && revEnd()}
-              onPointerCancel={revEnd}
-              onKeyDown={(e) => (e.key === " " || e.key === "Enter") && !e.repeat && revStart()}
-              onKeyUp={(e) => (e.key === " " || e.key === "Enter") && revEnd()}
-            >
-              <span className="about-rev-meter" />
-              Hold to rev
-            </button>
-            <small className="about-note">Sound plays only while you hold it.</small>
-          </>,
-        )}
-
-        {panel(
           "stack",
           <>
             <span className="about-kicker">06 — The stack</span>
@@ -344,26 +295,6 @@ export default function AboutPage() {
                 </div>
               ))}
             </div>
-          </>,
-        )}
-
-        {panel(
-          "claude",
-          <>
-            <span className="about-kicker">07 — Made with Claude Code</span>
-            <h2>Built in conversation</h2>
-            <p>
-              The game was written with Claude Code as a pair programmer: describe a feature, try it in the browser,
-              refine it. Cameras, physics, cinematic intros, the sound engine, and this page.
-            </p>
-            <dl className="about-stats">
-              {ABOUT_STATS.map((s) => (
-                <div key={s.label}>
-                  <dt>{s.value}</dt>
-                  <dd>{s.label}</dd>
-                </div>
-              ))}
-            </dl>
           </>,
         )}
 
