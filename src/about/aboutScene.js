@@ -47,9 +47,13 @@ export const ABOUT_SCENE = {
   explodeDist: 0.7,
   lightGlow: { front: 0xfff1d6, rear: 0xff2034, roof: 0xff7a14, exhaust: 0xff7a2a, intensity: 3.2, roofIntensity: 5 },
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
+  // the car into the cup pyramid: a slow-motion shot, the track swung round so the car comes at you, closer
+  crash: { slow: 0.28, in: 0.18, hold: 1.1, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 },
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the rockets at the heading
-  rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimDeg: 25, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
+  // their ways (shares, at random): the game's arc; round the track (a turn round it on the way); a high climb; low along it first
+  rocketPaths: { arc: 0.25, orbit: 0.4, high: 0.2, skim: 0.15, orbitR: [2.2, 3.6], highUp: [4, 6], skimSide: [1.5, 2.5] }, // (car lengths)
+  rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
     textStrength: 1500, // … this hard (px/s at the centre)
@@ -57,10 +61,7 @@ export const ABOUT_SCENE = {
     propsStrength: 10,
     ballsRadius: 7,
     ballsStrength: 4,
-    rings: [
-      { size: 7.5, sec: 0.55, width: 0.08 },
-      { size: 4.5, sec: 0.8, width: 0.16 },
-    ], // shockwaves: their final radius (world units), s, thickness (share)
+    rings: [], // shockwaves: { size: final radius (world units), sec, width (share) } (none: was two pink rings, 7.5 / 4.5)
     flash: { size: 11, sec: 0.4 }, // the white flash at the hit
     sparks: { count: 70, speed: [7, 24], life: [0.35, 0.85], gravity: 14, length: 0.05 }, // streaks of light
     bloomKick: 1.6, // added to the bloom's strength, dying away …
@@ -208,6 +209,12 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   rig.add(env.group);
   const hand = createAboutHand({ THREE, rig, loader, base });
   const chaseIndex = sections.findIndex((s) => s.chase);
+  let crash = null; // { t } the pyramid shot
+  props.onCrash(() => {
+    if (!crash) crash = { t: 0 };
+  });
+  const camLocal = new THREE.Vector3();
+  const _rigInv = new THREE.Matrix4();
   let car = null;
   const carCtx = { car: carRoot };
   const carDims = new THREE.Vector3(1, 1, S.carLength);
@@ -248,8 +255,14 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   const rocketsOn = () => rocketsIndex >= 0 && sectionV[rocketsIndex] > S.rockets.onAt && !drive && car && car.launcherOn;
   const newAim = () => {
     const line = props.headingLine(rocketsIndex);
-    rocketAim = line ? { x: line.left + 0.3 + Math.random() * Math.max(line.right - line.left - 0.6, 0.1) } : null;
+    // at the heading's far side: the rocket flies along it, through its letters, first
+    rocketAim = line ? { x: line.left + 0.2 + Math.random() * Math.max((line.right - line.left) * S.rockets.aimShare, 0.1) } : null;
   };
+  const _pa = new THREE.Vector3();
+  const _pu = new THREE.Vector3();
+  const _ps = new THREE.Vector3();
+  const _pd = new THREE.Vector3();
+  const _pf = new THREE.Vector3();
   const rockets = createMeetingRoomRockets({
     THREE,
     scene,
@@ -273,12 +286,47 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       crackOpacity: 0,
       blastFlashLight: 140,
       blastFlashSec: 1.1,
-      loopChance: 0.35,
+      loopChance: 0.55, // (was 0.35)
+      loopRadius: 1.2, // (the game's 0.75)
+      flightSpeed: 4.6, // longer in the air (the game's 7)
+    },
+    shapePath: (p0, p1, p2, p3, len) => {
+      const P = S.rocketPaths;
+      const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+      const pick = Math.random();
+      rig.updateMatrixWorld();
+      _pa.setFromMatrixColumn(rig.matrixWorld, 2).normalize(); // along the track
+      _pu.setFromMatrixColumn(rig.matrixWorld, 1).normalize(); // up from it
+      _ps.crossVectors(_pa, _pu).normalize(); // across it
+      _pd.copy(p3).sub(p0);
+      _pf.copy(p1).sub(p0); // the game's first leg: out along its rail (kept, so its nose never snaps round as it starts)
+      const lead = _pf.length();
+      _pf.normalize();
+      if (pick < P.arc) return;
+      if (pick < P.arc + P.orbit) {
+        // a turn round the track: under it on one side, over it on the other
+        const R = rnd(P.orbitR) * len;
+        const th = Math.random() * Math.PI * 2;
+        const sg = Math.random() < 0.5 ? 1 : -1;
+        // out along its rail, swinging wide round to the track's other side, back in onto its aim
+        p1.copy(p0).addScaledVector(_pf, Math.max(lead, R * 1.4));
+        p2.copy(p0).addScaledVector(_pd, 0.75).addScaledVector(_ps, -Math.cos(th) * R * sg).addScaledVector(_pu, -Math.abs(Math.sin(th)) * R * 0.6);
+      } else if (pick < P.arc + P.orbit + P.high) {
+        // a high climb, then down onto its aim
+        const up = rnd(P.highUp) * len;
+        p1.copy(p0).addScaledVector(_pf, Math.max(lead, up));
+        p2.copy(p3).addScaledVector(_pd, -0.1).addScaledVector(_pu, up * 0.8);
+      } else {
+        // low along the track, off to its side, then up to its aim
+        const side = rnd(P.skimSide) * len * (Math.random() < 0.5 ? 1 : -1);
+        p1.copy(p0).addScaledVector(_pf, lead);
+        p2.copy(p0).addScaledVector(_pd, 0.6).addScaledVector(_ps, side).addScaledVector(_pu, -0.3 * len);
+      }
     },
     isActive: () => false,
     getCarLength: () => S.carLength * cur.car.scale * carScaleMul(),
     getTable: () => ({ mesh: null, y: rig.position.y, cx: 0, cz: -D, hx: 60, hz: 60 }),
-    getObstacles: () => props.obstacles(),
+    getObstacles: () => [], // through the text (its letters dodge it), to blow up at its aim
     hitCars: () => null,
     getRivals: () => {
       if (!rocketsOn()) return [];
@@ -576,6 +624,16 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     for (let i = 0; i < sections.length; i++) sectionV[i] = parseFloat(els[i]?.style.getPropertyValue("--v") || "0");
 
     blend(progress);
+    // the pyramid shot: its slow motion (sdt: the car, the things on the track) and its weight k
+    let crashK = 0;
+    if (crash) {
+      const C = S.crash;
+      crash.t += dt;
+      const t = crash.t;
+      crashK = t < C.in ? smooth(t / C.in) : t < C.in + C.hold ? 1 : smooth(clamp01(1 - (t - C.in - C.hold) / C.out));
+      if (t > C.in + C.hold + C.out) crash = null;
+    }
+    const sdt = dt * (1 - (1 - S.crash.slow) * crashK);
     const e = damp(S.ease, dt);
     for (const g of ["look", "car", "track"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
     curAccent.lerp(accentOverride || targetAccent, e);
@@ -585,7 +643,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     // driving: its speed, and on with the scroll (either way)
     const lastEased = travelEased;
     travelEased += (progress * S.travelPerSection - travelEased) * damp(2, dt);
-    const dDist = Math.max(cur.track.speed, 0) * dt + Math.abs(travelEased - lastEased) + (drive ? drive.v * dt * 0.3 : 0);
+    const dDist = Math.max(cur.track.speed, 0) * sdt + Math.abs(travelEased - lastEased) + (drive ? drive.v * dt * 0.3 : 0);
     distance += dDist;
 
     // the swarm
@@ -619,12 +677,13 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const pe = damp(5, dt);
     rig.position.x += (cx - rig.position.x) * pe;
     rig.position.y += (cy - rig.position.y) * pe;
+    const ck = smooth(crashK);
     rig.rotation.set(
-      THREE.MathUtils.degToRad(cur.track.tilt) + mouse.sy * S.parallax.tilt,
-      THREE.MathUtils.degToRad(cur.track.yaw) + mouse.sx * S.parallax.tilt,
+      THREE.MathUtils.degToRad(cur.track.tilt + (S.crash.tilt - cur.track.tilt) * ck) + mouse.sy * S.parallax.tilt,
+      THREE.MathUtils.degToRad(cur.track.yaw + (S.crash.yaw - cur.track.yaw) * ck) + mouse.sx * S.parallax.tilt,
       0,
     );
-    rig.scale.setScalar(scale);
+    rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck));
     trackLook.set(cur.track.l0, cur.track.l1, cur.track.l2);
     track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
     if (drive) {
@@ -669,8 +728,17 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       if (car.launcher) for (const n of car.launcher) n.visible = car.launcherOn;
     }
 
-    props.update(dt, time, { sections, sectionV, sectionIndexOf, distance, car: { half: carHalf, width: cur.track.width } });
+    // the camera in the track's frame (the cups thrown at you), and its far side (the ducks and musa face you from there)
+    _rigInv.copy(rig.matrixWorld).invert();
+    camLocal.copy(camera.position).applyMatrix4(_rigInv);
+    const farSide = Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1;
+    props.update(sdt, time, { sections, sectionV, sectionIndexOf, distance, car: { half: carHalf, width: cur.track.width, farSide, cam: camLocal, pending: Math.abs(progress * S.travelPerSection - travelEased) } });
     rockets.update(dt);
+    // the letters getting out of a flying rocket's way
+    for (const rp of rockets.flyingPositions()) {
+      const sp = view.toScreen(rp);
+      text.impulse(sp.x, sp.y, S.rockets.dodge.px, S.rockets.dodge.strength * dt * 60);
+    }
     updateFx(dt);
     text.tick(dt);
 

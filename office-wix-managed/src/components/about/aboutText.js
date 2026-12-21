@@ -38,11 +38,13 @@ function split(el, letters) {
             const l = document.createElement("span");
             l.className = "about-letter";
             l.textContent = ch;
+            l.style.setProperty("--i", pieces.length); // its place in its element (the entrances' stagger)
             word.appendChild(l);
             pieces.push(l);
           }
         } else {
           word.textContent = part;
+          word.style.setProperty("--i", pieces.length);
           pieces.push(word);
         }
         frag.appendChild(word);

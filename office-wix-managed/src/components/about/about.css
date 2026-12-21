@@ -226,6 +226,85 @@
   max-width: 880px;
 }
 
+/* ---- the text's entrances (data-enter), on the section's --v (0 away … 1 in place); letters and words staggered
+   by their place in their element (--i, aboutText.js), each with its own --k (0 … 1). Their own `translate` /
+   `rotate` / `scale`, so the physics' `transform` on them still works. */
+.about-letter,
+.about-word {
+  --k: clamp(0, calc(var(--v) * 2 - var(--i, 0) * var(--step, 0.02)), 1);
+}
+.about-letter {
+  --step: 0.028;
+}
+.about-panel p .about-word {
+  --step: 0.014;
+}
+.about-section:not([data-enter="slide"]) .about-panel {
+  transform: none;
+  filter: none;
+  opacity: clamp(0, calc(var(--v) * 4), 1);
+}
+/* letters: the heading's letters rise and turn up one by one, the rest fades up */
+[data-enter="letters"] .about-letter {
+  opacity: var(--k);
+  translate: 0 calc((1 - var(--k)) * 0.55em);
+  rotate: calc((1 - var(--k)) * -14deg);
+}
+[data-enter="letters"] .about-panel p,
+[data-enter="letters"] .about-kicker,
+[data-enter="letters"] .about-hint {
+  opacity: var(--v);
+  translate: 0 calc((1 - var(--v)) * 24px);
+}
+/* wipe: uncovered from its own side, a line of light at the edge */
+[data-enter="wipe"] .about-panel {
+  opacity: 1;
+  clip-path: inset(-30% calc((1 - var(--v)) * 100%) -30% 0);
+  translate: calc((1 - var(--v)) * 30px) 0;
+}
+[data-enter="wipe"][data-align="right"] .about-panel {
+  clip-path: inset(-30% 0 -30% calc((1 - var(--v)) * 100%));
+  translate: calc((1 - var(--v)) * -30px) 0;
+}
+/* rise: each line up out of a mask */
+[data-enter="rise"] h2,
+[data-enter="rise"] .about-panel p {
+  clip-path: inset(-10% -10% -10% -10%);
+}
+[data-enter="rise"] .about-letter,
+[data-enter="rise"] .about-panel p .about-word {
+  translate: 0 calc((1 - var(--k)) * 110%);
+  opacity: calc(var(--k) * 1.5);
+}
+[data-enter="rise"] .about-kicker {
+  opacity: var(--v);
+}
+/* words: word by word (and letter by letter) out of a blur */
+[data-enter="words"] .about-letter,
+[data-enter="words"] .about-panel p .about-word {
+  opacity: var(--k);
+  filter: blur(calc((1 - var(--k)) * 10px));
+  scale: calc(1.25 - var(--k) * 0.25);
+}
+[data-enter="words"] .about-kicker,
+[data-enter="words"] .about-chips {
+  opacity: var(--v);
+}
+/* scale: shrinking in to its place, its letters closing up */
+[data-enter="scale"] .about-panel {
+  scale: calc(1.35 - var(--v) * 0.35);
+  opacity: var(--v);
+}
+[data-enter="scale"] h2 {
+  letter-spacing: calc(-0.035em + (1 - var(--v)) * 0.3em);
+}
+/* focus: out of a big blur, settling */
+[data-enter="focus"] .about-panel {
+  filter: blur(calc((1 - var(--v)) * (1 - var(--v)) * 22px));
+  scale: calc(0.9 + var(--v) * 0.1);
+  opacity: var(--v);
+}
+
 .about-kicker {
   display: inline-block;
   margin-bottom: 18px;

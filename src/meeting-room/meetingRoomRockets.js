@@ -772,6 +772,7 @@ export function createMeetingRoomRockets(deps) {
     onCinematicImpact = () => {}, // (point, directCtx) → that rocket's blast (directCtx null: it missed the car)
     getShotCamera = () => null, // the slow-motion shot's camera position (a Vector3) while it films, else null
     getTimeScale = () => 1, // the game's speed (share of real time: the slow motion's)
+    shapePath = null, // (p0, p1, p2, p3, len) → may move the way's middle points (p1, p2) as it starts its flight
   } = deps;
   const S = settings;
 
@@ -1690,6 +1691,7 @@ export function createMeetingRoomRockets(deps) {
     rk.p2.copy(T).addScaledVector(back, D * 0.18);
     rk.p2.y = Math.max(T.y, rk.p0.y) + h;
     rk.p3.copy(T);
+    if (shapePath) shapePath(rk.p0, rk.p1, rk.p2, rk.p3, len);
     buildLut(rk);
     rk.dist = 0;
     rk.state = "fly";
@@ -2393,6 +2395,8 @@ export function createMeetingRoomRockets(deps) {
     /** A slow-motion shot's chips still on their way to its camera (not yet past it). */
     cineChipsFlying: () => chips.some((c) => c.t >= 0 && c.shotT > 0 && (c.delay > 0 || c.t < c.shotT + 0.02)),
     threatFor,
+    /** Where each rocket in flight is now (world; read only: the about page's letters get out of its way). */
+    flyingPositions: () => launchers.flatMap((L) => L.rockets.filter((rk) => rk.state === "fly").map((rk) => rk.group.position)),
     settings: S,
     dispose() {
       canvas.removeEventListener("pointerdown", onPointerDown);

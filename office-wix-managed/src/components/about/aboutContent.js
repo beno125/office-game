@@ -1,6 +1,9 @@
 /**
  * The about page's content, one entry per scroll section, in order. Each section sets the scene behind its text
  * (blended between sections as you scroll):
+ *   enter     how its text comes in (about.css): "slide" (sideways), "letters" (the heading's letters rising one by one),
+ *             "wipe" (uncovered from its side), "rise" (lines up out of a mask), "words" (word by word out of a blur),
+ *             "scale" (shrinking in to its place), "focus" (out of a big blur)
  *   look      accent / accent2 (the scene's light colours: the track shades between them), lights / wire / explode
  *             (the car's head, tail and roof lights; blueprint: dark with its edges drawn; its parts pulled apart)
  *   car       where the car sits on screen: { x, y } (share of the half width / height), scale
@@ -9,8 +12,9 @@
  *             bend / hill (it bending away sideways / up beyond the car), look [lanes, grid, liquid] (0..1 each)
  *   env       the surroundings of the track (aboutEnv.js): "gates", "pillars", "city", "orbs", "floor" (one or more)
  *   chase     the office's green hand chases the car down the track, its flame lit (aboutHand.js)
- *   road      what waits on the track ahead for the car to run into, as the section comes on screen (the rooms'
- *             order): "ducks", "musa" (the office's), "pyramid" (the kitchen's cup pyramid)
+ *   road      what waits by / on the track ahead as the section comes on screen (the rooms' order): "ducks" (three
+ *             in a row beside it, their eyes following the car), "musa" (beside it, waving hello as the car goes by),
+ *             "pyramid" (the kitchen's cup pyramid on it, for the car to drive through)
  *   drop      characters dropped onto the section's text (they land on it, dent its letters, fall when it goes)
  *   rockets   the car fires the meeting room's rockets at the section's heading
  */
@@ -20,6 +24,7 @@ const TRACK = { tilt: 18, speed: 6, width: 5.2, bend: 0, hill: 0 };
 export const ABOUT_SECTIONS = [
   {
     id: "intro",
+    enter: "letters",
     nav: "Intro",
     align: "left",
     look: { ...LOOK, accent: 0x8b5cff, accent2: 0x3dd5ff },
@@ -30,26 +35,29 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "idea",
+    enter: "wipe",
     nav: "The idea",
     align: "right",
     look: { ...LOOK, accent: 0x6d7bff, accent2: 0xff4fd8 },
     car: { x: -0.5, y: -0.42, scale: 1 },
     track: { ...TRACK, yaw: 62, bend: -1.2, look: [0.7, 0.8, 0] },
-    env: ["gates"],
+    env: ["floor"],
     road: ["ducks", "musa"],
   },
   {
     id: "worlds",
+    enter: "rise",
     nav: "Rooms",
     align: "left",
     look: { ...LOOK, accent: 0xff8a3d, accent2: 0xff3d6e },
     car: { x: 0.5, y: -0.45, scale: 0.95 },
     track: { ...TRACK, yaw: 18, tilt: 20, speed: 7, bend: 1, hill: 0.4, look: [0.4, 0, 1] },
-    env: ["city"],
+    env: ["orbs", "floor"],
     road: ["pyramid"],
   },
   {
     id: "blender",
+    enter: "words",
     nav: "Blender",
     align: "right",
     look: { ...LOOK, accent: 0x3dd5ff, accent2: 0x8b5cff, lights: 0, wire: 1, explode: 0 },
@@ -59,6 +67,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "three",
+    enter: "slide",
     nav: "three.js",
     align: "left",
     look: { ...LOOK, accent: 0xff4fd8, accent2: 0x7a4dff },
@@ -70,15 +79,17 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "stack",
+    enter: "scale",
     nav: "Stack",
     align: "center",
     look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
     car: { x: 0, y: -0.8, scale: 0.6 },
     track: { ...TRACK, yaw: -42, tilt: 22, speed: 8, bend: 0.5, hill: 0.6, look: [0.6, 0.4, 0.4] },
-    env: ["gates", "floor"],
+    env: ["orbs"],
   },
   {
     id: "play",
+    enter: "focus",
     nav: "Play",
     align: "center",
     // the hand's greens (its flame 0x59ff5f, its lightning): the track and its surroundings in them

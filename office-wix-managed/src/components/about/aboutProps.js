@@ -1,8 +1,9 @@
 /**
  * The about page's characters from the game's rooms, and their physics (cannon-es), in two worlds:
- *  - On the track (`road` in aboutContent.js): as a section comes on screen, what it lists waits on the track ahead
- *    of the car (the rooms' order: the office's ducks and musa, the kitchen's cup pyramid) and the car runs into it
- *    as it drives: each thing it hits is thrown up and aside, and off the track's edges they fall away. In the
+ *  - By and on the track (`road` in aboutContent.js): as a section comes on screen, what it lists waits ahead of the
+ *    car (the rooms' order): the office's ducks, three in a row beside the track, their eyes (and heads) following
+ *    the car as it goes by; its musa beside it, waving hello as the car passes; the kitchen's cup pyramid on the
+ *    track, which the car drives through (each cup it hits thrown up and aside, off the track's edges). In the
  *    track's own frame (aboutTrack.js: the car at its origin facing +Z, the surface y = 0); the car drives on through
  *    it (`distance`) while the scene keeps it put and the track flows by under it.
  *  - On the text (`drop`): each line of a heading or paragraph on screen (aboutText.js boxes) is a box in the text's
@@ -19,7 +20,7 @@ export const ABOUT_PROPS = {
   propEnv: 0.35, // the room reflections on them
   duckColors: { body: 0xf7d308, beak: 0xe0600f },
   sizes: { duck: 0.85, musa: 1.45, cup: 0.4 }, // dropped on the text: their height
-  roadSizes: { duck: 0.7, musa: 1.5, cup: 0.36 }, // on the track: their height (the car's frame: it's 3.6 long)
+  roadSizes: { duck: 0.95, musa: 1.5, cup: 0.36 }, // on the track: their height (the car's frame: it's 3.6 long)
   physics: { gravity: 22, step: 1 / 90, friction: 0.4, restitution: 0.2, mass: { duck: 0.6, musa: 1.6, cup: 0.12 } },
   textDepth: 1.4, // a text box's depth
   dropEvery: 0.32, // s between a section's drops on its text
@@ -34,7 +35,15 @@ export const ABOUT_PROPS = {
     pyramidRows: 4, // the cup pyramid: n × n cups at its base
     gap: 0.01,
     behind: 20, // gone this far behind the car
-    kick: { up: [4, 8], side: [2, 5], forward: 1.25, spin: 9 }, // a thing the car hits: thrown up (units/s), aside, ahead (× the car's speed), spun (rad/s)
+    kick: { up: [5, 11], side: [3, 8], forward: 1.4, spin: 12, atYou: 0.45, atYouSpeed: [9, 15] }, // a cup the car hits: thrown up, aside, ahead (× the car's speed), spun; this share of them at the camera (units/s)
+    ducksOut: 0.9, // the ducks this far past the track's edge, …
+    ducksApart: 1.1, // … this far apart along it
+    duckLook: 1.2, // rad they turn toward the car at most (from facing the track), …
+    duckEase: 5, // … this quickly (1/s)
+    eyes: { r: 0.075, pupil: 0.042, apart: 0.09, up: 0.1, back: 0.07 }, // × the duck's height: their size, spacing, place by its beak
+    musaOut: 1.2, // musa this far past the edge (the ducks and musa on the track's far side: facing you)
+    musaTurn: 0, // rad: its own turn so it faces the track
+    wave: { reach: 6, rock: 0.32, speed: 9, hop: 0.12 }, // it waves while the car is within this far: rocking (rad), how fast (rad/s), hopping (× its height) // a thing the car hits: thrown up (units/s), aside, ahead (× the car's speed), spun (rad/s)
   },
 };
 
@@ -139,6 +148,11 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       const g = new THREE.Group();
       g.add(duckBody, duckBeak);
       templates.duck = centred(g);
+      // which way it faces (its beak), and where its head is
+      templates.duck.proto.updateMatrixWorld(true);
+      const bc = new THREE.Box3().setFromObject(duckBeak).getCenter(new THREE.Vector3());
+      templates.duck.beak = bc;
+      templates.duck.fwd = new THREE.Vector3(bc.x, 0, bc.z).normalize();
     }
     if (musa) {
       const tex = new THREE.TextureLoader().load(`${base}${P.musaMap}`);
@@ -315,16 +329,33 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
   let carHalf = null;
   let carZ = 0; // the car's place along the track (the distance it has driven)
   let carSpeed = 0;
+  let onCrash = null; // the car into the pyramid (the scene's shot of it)
+  const crashed = new Set(); // sections whose pyramid it has hit
+  const camPhys = new CANNON.Vec3(0, 6, 40); // the camera in the track's physics frame
+  const _toCam = new CANNON.Vec3();
   carBody.addEventListener("collide", (e) => {
     const other = e.body;
     const p = roadProps.find((x) => x.body === other);
     if (!p || p.kicked) return;
     p.kicked = true;
+    if (!crashed.has(p.section)) {
+      crashed.add(p.section);
+      onCrash?.();
+    }
     const side = Math.sign(other.position.x || Math.random() - 0.5) || 1;
     const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
     const sp = Math.max(carSpeed, 3);
     other.wakeUp();
-    other.velocity.set(side * rnd(R.kick.side), rnd(R.kick.up), sp * R.kick.forward + Math.random() * 2);
+    if (Math.random() < R.kick.atYou) {
+      // at you: toward the camera, spread a little
+      camPhys.vsub(other.position, _toCam);
+      _toCam.normalize();
+      _toCam.x += (Math.random() - 0.5) * 0.35;
+      _toCam.y += Math.random() * 0.25;
+      _toCam.normalize();
+      _toCam.scale(rnd(R.kick.atYouSpeed), _toCam);
+      other.velocity.set(_toCam.x, _toCam.y, _toCam.z);
+    } else other.velocity.set(side * rnd(R.kick.side), rnd(R.kick.up), sp * R.kick.forward + Math.random() * 2);
     other.angularVelocity.set((Math.random() - 0.5) * R.kick.spin, (Math.random() - 0.5) * R.kick.spin, (Math.random() - 0.5) * R.kick.spin);
   });
 
@@ -342,20 +373,99 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
   let placing = -1; // the section whose things are being placed
   function removeRoadProp(i) {
     const p = roadProps[i];
-    roadWorld.removeBody(p.body);
+    if (p.body) roadWorld.removeBody(p.body);
     roadGroup.remove(p.mesh);
     roadProps.splice(i, 1);
   }
+  const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, envMapIntensity: 0.6 });
+  const eyeBlack = new THREE.MeshStandardMaterial({ color: 0x080808, roughness: 0.2 });
+  const eyeGeo = new THREE.SphereGeometry(1, 16, 12);
+  /** A duck beside the track at (x, z), facing it, with eyes of its own (their pupils follow the car). */
+  function duckBeside(x, z) {
+    const T = templates.duck;
+    const h = P.roadSizes.duck;
+    const E = R.eyes;
+    const mesh = T.proto.clone(true);
+    mesh.children[0].rotation.y = 0;
+    const side = new THREE.Vector3(-T.fwd.z, 0, T.fwd.x);
+    const eyes = [-1, 1].map((sgn) => {
+      const c = T.beak.clone().addScaledVector(T.fwd, -E.back).add(new THREE.Vector3(0, E.up, 0)).addScaledVector(side, sgn * E.apart);
+      const white = new THREE.Mesh(eyeGeo, eyeWhite);
+      white.scale.setScalar(E.r);
+      white.position.copy(c);
+      const pupil = new THREE.Mesh(eyeGeo, eyeBlack);
+      pupil.scale.setScalar(E.pupil);
+      mesh.add(white, pupil);
+      return { c, pupil };
+    });
+    const holder = new THREE.Group();
+    holder.position.set(x, h / 2, z);
+    mesh.scale.setScalar(h);
+    holder.add(mesh);
+    roadGroup.add(holder);
+    const face = Math.atan2(-Math.sign(x), 0) - Math.atan2(T.fwd.x, T.fwd.z); // facing the track
+    mesh.rotation.y = face;
+    roadProps.push({ kind: "duck", body: null, mesh: holder, inner: mesh, face, eyes, x, z, section: placing });
+  }
+  /** Musa beside the track at (x, z), facing it: it waves hello as the car goes by. */
+  function musaBeside(x, z) {
+    const h = P.roadSizes.musa;
+    const mesh = templates.musa.proto.clone(true);
+    mesh.scale.setScalar(h);
+    mesh.position.y = h / 2;
+    const rocker = new THREE.Group(); // rocks about its feet
+    rocker.add(mesh);
+    const holder = new THREE.Group();
+    holder.position.set(x, 0, z);
+    holder.rotation.y = (x > 0 ? -Math.PI / 2 : Math.PI / 2) + R.musaTurn;
+    holder.add(rocker);
+    roadGroup.add(holder);
+    roadProps.push({ kind: "musa", body: null, mesh: holder, rocker, h, x, z, section: placing, waveT: 0 });
+  }
+  const _toCar = new THREE.Vector3();
+  const _inv = new THREE.Quaternion();
+  /** The ducks looking at the car, musa waving at it. */
+  function animateBeside(p, dt, t) {
+    const dz = carZ - p.z;
+    if (p.kind === "duck") {
+      // turn toward the car (within duckLook of facing the track)
+      const want = Math.atan2(-p.x, dz) - Math.atan2(templates.duck.fwd.x, templates.duck.fwd.z);
+      let d = want - p.face;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      d = Math.max(-R.duckLook, Math.min(R.duckLook, d));
+      const target = p.face + d;
+      let cur = p.inner.rotation.y;
+      let dd = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
+      p.inner.rotation.y = cur + dd * (1 - Math.exp(-R.duckEase * dt));
+      // the pupils toward the car (in the duck's own frame)
+      const h = P.roadSizes.duck;
+      _inv.copy(p.inner.quaternion).invert();
+      for (const e of p.eyes) {
+        _toCar.set(-p.x, 1.2 - h / 2, dz).divideScalar(h).sub(e.c).applyQuaternion(_inv).normalize();
+        _toCar.addScaledVector(templates.duck.fwd, 0.5).normalize();
+        e.pupil.position.copy(e.c).addScaledVector(_toCar, R.eyes.r * 0.72);
+      }
+    } else if (p.kind === "musa") {
+      const W = R.wave;
+      const on = Math.max(0, 1 - Math.abs(dz) / W.reach);
+      p.waveT += dt * W.speed;
+      const k = on * on * (3 - 2 * on);
+      p.rocker.rotation.z = Math.sin(p.waveT) * W.rock * k;
+      p.rocker.position.y = Math.abs(Math.sin(p.waveT)) * W.hop * p.h * k;
+    }
+  }
+  let farSide = 1; // the track's side away from the camera (its things face you from there)
+  let pending = 0; // the way the car still has to go with the scroll (things placed past it)
   function placeRoad(items, width) {
-    let z = carZ + R.ahead;
+    let z = carZ + pending + R.ahead;
     for (const item of items) {
-      if (item === "ducks") {
-        for (let i = 0; i < R.ducks; i++) {
-          onRoad("duck", (Math.random() - 0.5) * width * 0.5, z, P.roadSizes.duck, { yaw: Math.PI + (Math.random() - 0.5) * 1.4 });
-          z += R.every * 0.6;
-        }
-      } else if (item === "musa") {
-        onRoad("musa", (Math.random() < 0.5 ? -1 : 1) * width * 0.12, z, P.roadSizes.musa, { yaw: Math.PI + (Math.random() - 0.5) * 0.8 });
+      if (item === "ducks" && templates.duck) {
+        // three in a row along the track, beside it
+        const x = farSide * (width / 2 + R.ducksOut);
+        for (let i = 0; i < R.ducks; i++) duckBeside(x, z + i * R.ducksApart);
+        z += (R.ducks - 1) * R.ducksApart;
+      } else if (item === "musa" && templates.musa) {
+        musaBeside(farSide * (width / 2 + R.musaOut), z);
       } else if (item === "pyramid" && templates.cup) {
         const T = templates.cup;
         const h = P.roadSizes.cup;
@@ -391,6 +501,10 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       mouseTarget = v ? v.clone() : null;
     },
     headingLine,
+    /** `fn` called as the car hits a pyramid. */
+    onCrash(fn) {
+      onCrash = fn;
+    },
     /** The meshes a rocket can hit: the text's boxes. */
     obstacles: () => [...colliders.values()].map((c) => c.mesh),
     /** A blast at `point` (world): the characters on the text within `radius` thrown out from it. */
@@ -408,7 +522,8 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       }
     },
     /**
-     * Each frame. `car`: { half: Vector3 (its box, the track's frame), width (the track's) }; `distance`: how far
+     * Each frame. `car`: { half: Vector3 (its box, the track's frame), width (the track's), farSide (±1), cam (the camera
+     * in the track's frame) }; `distance`: how far
      * it has driven along the track.
      */
     update(dt, t, { sections, sectionV, sectionIndexOf, distance, car }) {
@@ -429,6 +544,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
             }
           } else if (v < 0.2 && armed.get(i)) {
             armed.set(i, false);
+            crashed.delete(i);
             // its section gone: what it left on the track goes with it
             for (let k = roadProps.length - 1; k >= 0; k--) if (roadProps[k].section === i) removeRoadProp(k);
           }
@@ -468,6 +584,9 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       }
 
       // the track: its width, the car driving on through what waits there
+      farSide = car.farSide || 1;
+      pending = car.pending || 0;
+      if (car.cam) camPhys.set(car.cam.x, car.cam.y, car.cam.z + distance);
       const halfW = car.width / 2;
       if (Math.abs(halfW - floorHalf) > 0.01) {
         floor.shapes[0].halfExtents.x = halfW;
@@ -491,6 +610,11 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       roadGroup.position.z = -carZ;
       for (let i = roadProps.length - 1; i >= 0; i--) {
         const p = roadProps[i];
+        if (!p.body) {
+          animateBeside(p, dt, t);
+          if (p.z < carZ - R.behind) removeRoadProp(i);
+          continue;
+        }
         p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
         p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
         if (p.body.position.z < carZ - R.behind || p.body.position.y < -14) removeRoadProp(i);

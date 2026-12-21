@@ -8,6 +8,8 @@ import "./about.css";
 
 /** A section's text comes in this close to its place (in screen heights). */
 const ABOUT_REVEAL_RANGE = 0.55;
+/** A section's height in screen heights (its text held still and sharp for all but the first and last half screen). */
+const ABOUT_PIN = 2.2;
 /** The car's drive-off before the game opens (the page fades out with it), ms. */
 const ABOUT_LEAVE_FADE_MS = 900;
 
@@ -137,7 +139,8 @@ export default function AboutPage() {
         ref={ref(i)}
         className={`about-section about-s-${id}`}
         data-align={s.align}
-        style={{ height: `${(s.pin || 1) * 100}vh` }}
+        data-enter={s.enter || "slide"}
+        style={{ height: `${(s.pin || ABOUT_PIN) * 100}vh` }}
       >
         <div className="about-sticky">
           <div className="about-panel">{children}</div>
