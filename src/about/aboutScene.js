@@ -840,7 +840,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       rigMatrix: rig.matrixWorld,
       time,
     });
-    balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
+    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams
     // (in its section once musa and the ducks have gone by and left the scene)

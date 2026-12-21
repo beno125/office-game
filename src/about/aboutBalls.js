@@ -12,7 +12,10 @@ import { trackBump } from "./aboutTrack.js";
  */
 export const ABOUT_BALLS = {
   count: 4200, // (half on small screens)
-  glowing: 14,
+  glowing: 260, // the brightest, lit from within (was 14)
+  // their colours: the section's own (its track's two accents, and between them), glowing: shares of each, the
+  // others' glow from within (× their colour), the brightest ones' brightness, each one's own brightness ± this
+  colors: { shares: [0.42, 0.36, 0.22], glow: 0.7, bright: 2.2, vary: 0.35 },
   size: [0.01, 0.07],
   away: [5, 9], // s gone between two appearances
   free: [4, 7], // s swimming in schools
@@ -53,7 +56,6 @@ export const ABOUT_BALLS = {
   damping: 1.8,
   mouseRadius: 1.8,
   mousePush: 6,
-  tint: 0.1,
 };
 
 const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
@@ -64,8 +66,18 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   const count = window.innerWidth < 760 ? Math.round(B.count / 2) : B.count;
   const glowN = Math.min(B.glowing, count);
   const geo = new THREE.IcosahedronGeometry(1, 1); // (many of them, small: a lighter sphere)
-  const mat = new THREE.MeshStandardMaterial({ color: 0x9a9ea8, roughness: 0.5, metalness: 0.1, envMapIntensity: 0.35 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.1, envMapIntensity: 0.35 });
+  // each glowing in its own colour (its instance colour, from within as well as lit)
+  const glowU = { uBallGlow: { value: B.colors.glow } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, glowU);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uBallGlow;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\ntotalEmissiveRadiance += vColor.rgb * uBallGlow;\n#endif");
+  };
+  mat.customProgramCacheKey = () => "aboutBallsGlow";
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  glowMat.color.setScalar(B.colors.bright);
   const balls = new THREE.InstancedMesh(geo, mat, count - glowN);
   const glowBalls = new THREE.InstancedMesh(geo, glowMat, glowN);
   balls.frustumCulled = glowBalls.frustumCulled = false;
@@ -93,6 +105,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       rj: B.ring.loose[0] + Math.random() * (B.ring.loose[1] - B.ring.loose[0]), // … this much farther / nearer the track, …
       aj: (Math.random() * 2 - 1) * B.ring.scatter, // … turned off by this
       ph: Math.random() * Math.PI * 2,
+      ...(() => {
+        const s = B.colors.shares;
+        const q = Math.random() * (s[0] + s[1] + s[2]);
+        return { hue: q < s[0] ? 0 : q < s[0] + s[1] ? 1 : 2, shade: 1 + (Math.random() * 2 - 1) * B.colors.vary }; // its colour (accent, accent2, between), its own brightness
+      })(),
       wx: 0, wy: 0, wz: 0, // where it is (world), for the blasts
       dx: 0, dy: 0, dz: 0, vx: 0, vy: 0, vz: 0, // pushed off it (mouse, blasts), springing back
     };
@@ -110,6 +127,13 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   const mouseW = new THREE.Vector3(1e6, 0, 0);
   const o = new THREE.Object3D();
   const tmp = new THREE.Color();
+  const white = new THREE.Color(1, 1, 1);
+  const palette = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
+  // (their colours there from the first frame, so their shaders are built with them)
+  for (let i = 0; i < count; i++) {
+    if (i < count - glowN) balls.setColorAt(i, white);
+    else glowBalls.setColorAt(i - (count - glowN), white);
+  }
   let wasHidden = true;
 
   // the schools' leaders: each wandering its own smooth way over the screen
@@ -189,7 +213,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
 
   return {
     /** `view`: { halfW, halfH, D } (the text's plane); `rigMatrix`: the track frame's world matrix. */
-    update({ dt, t, accent, view, rigMatrix, trackWidth, avoid = null, keep = null }) {
+    update({ dt, t, accent, accent2 = accent, view, rigMatrix, trackWidth, avoid = null, keep = null }) {
       // out of the text's zone: their free flight kept over to the visuals' side (keep: { x: -1 / 0 / 1, y })
       const ek = 1 - Math.exp(-Math.min(dt, 0.1) * B.keepEase);
       keepX += ((keep ? keep.x : 0) - keepX) * ek;
@@ -212,8 +236,18 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       if (wasHidden) scatter(t);
       wasHidden = false;
 
-      mat.color.setRGB(0.4, 0.41, 0.44).lerp(accent, B.tint);
-      glowMat.color.copy(tmp.setRGB(1.2, 1.2, 1.25).lerp(accent, 0.25));
+      // their colours: the section's palette (eased with it), each its own of it
+      palette[0].copy(accent);
+      palette[1].copy(accent2);
+      palette[2].copy(accent).lerp(accent2, 0.5).lerp(white, 0.25);
+      for (let i = 0; i < count; i++) {
+        const b = ball[i];
+        tmp.copy(palette[b.hue]).multiplyScalar(b.shade);
+        if (i < count - glowN) balls.setColorAt(i, tmp);
+        else glowBalls.setColorAt(i - (count - glowN), tmp);
+      }
+      if (balls.instanceColor) balls.instanceColor.needsUpdate = true;
+      if (glowBalls.instanceColor) glowBalls.instanceColor.needsUpdate = true;
       const R = B.ring;
       const h = Math.min(dt, 1 / 30);
       const cK = smooth(coil);
