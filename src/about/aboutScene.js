@@ -298,8 +298,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       crackOpacity: 0,
       blastFlashLight: 140,
       blastFlashSec: 1.1,
-      loopChance: 0.55, // (was 0.35)
-      loopRadius: 0.85, // (the game's 0.75; was 1.2: out of the frame)
+      loopChance: 0.3, // (was 0.55)
+      loopRadius: 0.6, // (the game's 0.75; was 0.85: out of the frame)
+      arcMax: 1.3, // its climb out of the launcher at most (car lengths; the game's 2.4: out of the frame)
       flightSpeed: 4.6, // longer in the air (the game's 7)
     },
     shapePath: (p0, p1, p2, p3) => {
@@ -335,6 +336,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       return rocketAim ? [{ ctx: aimCtx, x: rocketAim.x, z: -D }] : [];
     },
     canFire: () => rocketsOn(),
+
     onBlast: (point) => hitFx(point),
   });
 
@@ -723,7 +725,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       const line = props.headingLine(rocketsIndex);
       if (line) {
         const k = smooth(clamp01((sectionV[rocketsIndex] - 0.4) / 0.4));
-        cy += (line.bottom - 0.1 - cy) * k;
+        // (its height its own: low, room above it for the rockets; it only keeps clear of the heading's side)
         const minX = line.right + carDims.z * scale * 0.8;
         if (cx < minX) cx += (minX - cx) * k;
       }

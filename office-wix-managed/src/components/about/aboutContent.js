@@ -73,7 +73,7 @@ export const ABOUT_SECTIONS = [
     align: "left",
     look: { ...LOOK, accent: 0xff4fd8, accent2: 0x7a4dff },
     // seen from behind and above (the launcher on its back in view), driving off toward the text: it fires at it
-    car: { x: 0.5, y: -0.3, scale: 1.05 },
+    car: { x: 0.5, y: -0.66, scale: 0.9 }, // low: room above it for the rockets' flight
     track: { ...TRACK, yaw: 164, tilt: 28, speed: 1.5, bend: 0.8, look: [1, 0, 0.5] },
     env: [],
     rockets: true,
