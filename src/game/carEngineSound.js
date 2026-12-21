@@ -176,6 +176,17 @@ const HAND_SLOWMO_VOLUME = 0.7;
 const HAND_SLOWMO_FADE_IN = 0.08; // s
 const HAND_SLOWMO_FADE_OUT = 0.5; // s, as the slow motion ends
 /**
+ * The office hand's walk (loaded with handSlowMo): two layers from their starts as it starts walking, faded out as it
+ * ends: freesound_community-jump-scare_7 (its first 20 s, a building drone; a 1 s fade at the end) and
+ * luminewave-true-evil-short-version (whole, 15.7 s). Not slowed with the slow motion.
+ */
+const HAND_WALK_SOUNDS = [
+  { file: "hand-walk-scare.m4a", volume: 0.6 },
+  { file: "hand-walk-evil.m4a", volume: 0.6 },
+];
+const HAND_WALK_SOUND_FADE_IN = 0.05; // s
+const HAND_WALK_SOUND_FADE_OUT = 0.8; // s, as the walk ends
+/**
  * The office's ramp jump, as its slow motion begins (loaded with rampSlowMoBoom): kalsstockmedia-intense-cinematic-boom-3
  * cut to its first 3.5 s (the hit and its tail; a 0.4 s fade at the end). Not slowed with the slow motion.
  */
@@ -340,6 +351,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       carCrash() {},
       cupHit() {},
       updateHandSlowMo() {},
+      updateHandWalk() {},
       rampSlowMoBoom() {},
       updateRampHeartbeat() {},
       updateMusic() {},
@@ -379,6 +391,8 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
   let rampHeartbeatBuffer = null;
   let rampHeartbeat = null; // { src, gain } while it plays
   let handSlowMo = null; // { src, gain } while it plays
+  const handWalkBuffers = HAND_WALK_SOUNDS.map(() => null);
+  let handWalkLayers = null; // [{ src, gain }] while it plays
   const musicTrack = (musicName && STAGE_MUSIC[musicName]) || null;
   let musicBuffer = null;
   let music = null; // { src, gain, offset, at } while it plays: started `offset` s into the track at context time `at`
@@ -459,6 +473,11 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
       sharedClip(ctx, `${baseUrl}${HAND_SLOWMO_FILE}`)
         .then((b) => (handSlowMoBuffer = b))
         .catch((e) => console.warn("Hand slow motion sound failed to load:", e));
+      HAND_WALK_SOUNDS.forEach(({ file }, i) =>
+        sharedClip(ctx, `${baseUrl}${file}`)
+          .then((b) => (handWalkBuffers[i] = b))
+          .catch((e) => console.warn("Hand walk sound failed to load:", e)),
+      );
     }
     if (withRampSlowMoBoom) {
       sharedClip(ctx, `${baseUrl}${RAMP_SLOWMO_BOOM_FILE}`)
@@ -771,6 +790,37 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     src.start(ctx.currentTime);
     src.onended = () => gain.disconnect();
     return { src, gain };
+  }
+  /** The hand's walk (on: it's walking now): its layers from their starts as it starts, faded out as it ends. */
+  function updateHandWalk(on) {
+    if (disposed || !ctx) return;
+    const now = ctx.currentTime;
+    if (on && !handWalkLayers) {
+      if (handWalkBuffers.some((b) => !b) || ctx.state !== "running" || !active) return;
+      handWalkLayers = HAND_WALK_SOUNDS.map(({ volume }, i) => {
+        const src = ctx.createBufferSource();
+        src.buffer = handWalkBuffers[i];
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(volume, now + HAND_WALK_SOUND_FADE_IN);
+        src.connect(gain).connect(master);
+        src.start(now);
+        src.onended = () => gain.disconnect();
+        return { src, gain };
+      });
+    } else if (!on && handWalkLayers) {
+      for (const { src, gain } of handWalkLayers) {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(0, now + HAND_WALK_SOUND_FADE_OUT);
+        try {
+          src.stop(now + HAND_WALK_SOUND_FADE_OUT + 0.02);
+        } catch (e) {
+          /* already stopped */
+        }
+      }
+      handWalkLayers = null;
+    }
   }
   /** The ramp jump's slow motion beginning: the boom, once. */
   function rampSlowMoBoom() {
@@ -1233,6 +1283,7 @@ export function createCarEngineSound({ baseUrl, settings = {}, rocketHit: withRo
     carCrash,
     cupHit,
     updateHandSlowMo,
+    updateHandWalk,
     rampSlowMoBoom,
     updateRampHeartbeat,
     updateMusic,
