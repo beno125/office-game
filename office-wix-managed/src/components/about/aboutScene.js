@@ -60,6 +60,9 @@ export const ABOUT_SCENE = {
   // just before the hit: the camera swung round from the section's own angle onto the crash's, as the car's nose
   // comes from `from` to `to` units of the pyramid (its yaw overshooting by `over` deg, rolling `roll` deg on the way)
   swing: { from: 6.5, to: 1, over: 14, roll: 7 },
+  // the hand's tries at the car (aboutHand.js grabs): the car swerving out of its way (units across, its frame;
+  // turning into it, rad), how fast (1/s); the shot jolting with each: rolling (deg), pushing in (×), shaking
+  chase: { dodge: 1.3, lean: 0.25, ease: 9, roll: 6, zoom: 0.08, shake: 0.35 },
   spotAfter: 32, // Mister Spot comes in once musa and the ducks are this far from the car (left behind)
   spotFx: { landShake: 0.5, landBloom: 0.9, fireShake: 0.18, fireBloom: 0.5 }, // Mister Spot's landing / first shot: the camera's shake, the bloom's kick
   frame: { x: 0.05, y: 0.06, pad: 1.12 }, // the car kept this far in from the screen's edges (shares of its half-width / -height), its box padded this much (its roof bar, the springs' swing)
@@ -320,6 +323,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   let raf = 0;
   const clock = new THREE.Clock();
   let shake = 0;
+  let chaseDodge = 0; // the car out of the hand's way (its frame, across)
+  let grabK = 0; // the hand's try at it now (0..1), its way out (±1)
+  let grabSide = 1;
   let bloomKick = 0;
   let screenFlash = 0;
 
@@ -846,9 +852,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     rig.rotation.set(
       THREE.MathUtils.degToRad(cur.track.tilt + (S.crash.tilt - cur.track.tilt) * ck) + mouse.sy * S.parallax.tilt,
       THREE.MathUtils.degToRad(cur.track.yaw + (S.crash.yaw - cur.track.yaw) * ck - Math.sign(cur.track.yaw - S.crash.yaw) * S.swing.over * swingArc) + mouse.sx * S.parallax.tilt,
-      THREE.MathUtils.degToRad(S.swing.roll * swingArc),
+      THREE.MathUtils.degToRad(S.swing.roll * swingArc + S.chase.roll * grabK * grabSide),
     );
-    rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck));
+    rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck) * (1 + S.chase.zoom * grabK));
     trackLook.set(cur.track.l0, cur.track.l1, cur.track.l2);
     track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, bumps: cur.track.bumps || 0, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
     if (drive) {
@@ -876,16 +882,26 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     // Mister Spot firing at the car, which steps aside from its beams
     // (in its section once musa and the ducks have gone by and left the scene)
     spot.update(dt, time, spotIndex >= 0 && !drive && props.besidePassed(spotIndex, S.spotAfter) ? sectionV[spotIndex] || 0 : 0, { distance, bumps: cur.track.bumps || 0, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null, farSide: Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight });
-    if (!drive) {
-      carRoot.position.x = spot.dodge;
-      carRoot.rotation.y = spot.lean;
+    // the hand's try at the car: it swerves out of its way, the shot jolting
+    {
+      const g = hand.grab();
+      if (g.k > 0.85 && grabK <= 0.85) shake = Math.max(shake, S.chase.shake);
+      grabK = g.k;
+      grabSide = g.side;
+      const lastDodge = chaseDodge;
+      chaseDodge += (g.side * S.chase.dodge * Math.min(1, g.k * 1.6) - chaseDodge) * (1 - Math.exp(-S.chase.ease * dt));
+      const dv = (chaseDodge - lastDodge) / Math.max(dt, 1e-3);
+      if (!drive) {
+        carRoot.position.x = spot.dodge + chaseDodge;
+        carRoot.rotation.y = spot.lean + Math.max(-1, Math.min(1, dv / 6)) * S.chase.lean;
+      }
     }
     // bolting from the hand as it reaches the car
     {
       const E = S.escape;
       const hz = hand.z();
       esc.rest = Math.max(0, esc.rest - dt);
-      if (hz !== null && !drive && esc.go <= 0 && esc.rest <= 0 && esc.z - hz < E.reach) {
+      if (hz !== null && !drive && hand.final() && esc.go <= 0 && esc.rest <= 0 && esc.z - hz < E.reach) {
         esc.go = E.go;
         exhaust?.burst(); // (fire as it bolts)
         hand.outrun();

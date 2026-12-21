@@ -18,8 +18,11 @@ export const ABOUT_HAND = {
   walkSpeed: 1.5, // its walk clip's speed
   enter: 1.6, // s: coming in from far behind
   from: 26, // it starts this far behind the car …
-  behind: [3.9, 7], // … and lunges between these (was 4.4–7: now right up to the car, which bolts as it comes)
-  lunge: 2.4, // s per lunge
+  // then it tries for the car, `count` times: holding `hold` behind it (swaying in and out by `sway`) for `wait` s,
+  // it lunges in `lunge` s to `reach` behind it, pouncing up `pounce`, as the car swerves aside, and falls back in
+  // `back` s; the next time it comes on (to `final` behind it), the car bolts (aboutScene.js S.escape)
+  // (was a slow lunge in and out between 3.9 and 7 behind it, every 2.4 s, the car bolting the first time)
+  grabs: { count: 3, hold: 6.2, sway: 0.8, wait: [0.7, 1.3], lunge: 0.38, reach: 1.5, pounce: 0.9, back: 0.75, final: 3.4, finalIn: 0.5 },
   // outrun by the car (it bolts as the hand reaches it): it falls back this far over `fall` s, out of the frame, and
   // doesn't come back (the car going on to its last stop); again only once the section has gone and come back
   outrun: { lag: 30, fall: 0.9 },
@@ -148,6 +151,59 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
   let t = 0; // s into the chase
   let wasOn = false;
   let dropT = -1; // s since the car outran it (-1: chasing)
+  const G = H.grabs;
+  const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+  const smooth = (x) => x * x * (3 - 2 * x);
+  // its tries: { phase: wait / lunge / back / final, t: s into it, len: s it lasts, n: tries made, side: the car's way out }
+  const grab = { phase: "wait", t: 0, len: 1, n: 0, side: 1, k: 0, behind: G.hold, from: G.hold, lift: 0 };
+  function resetGrabs() {
+    Object.assign(grab, { phase: "wait", t: 0, len: H.enter + rnd(G.wait), n: 0, side: Math.random() < 0.5 ? 1 : -1, k: 0, behind: G.hold, from: G.hold, lift: 0 });
+  }
+  function stepGrabs(dt, time) {
+    grab.t += dt;
+    const u = Math.min(grab.t / grab.len, 1);
+    const hold = G.hold + Math.sin(time * 2.1) * G.sway;
+    if (grab.phase === "wait") {
+      grab.behind += (hold - grab.behind) * (1 - Math.exp(-4 * dt));
+      grab.k = 0;
+      grab.lift = 0;
+      if (u >= 1) {
+        grab.from = grab.behind;
+        grab.phase = grab.n < G.count ? "lunge" : "final";
+        grab.t = 0;
+        grab.len = grab.phase === "lunge" ? G.lunge : G.finalIn;
+      }
+    } else if (grab.phase === "lunge") {
+      const e = 1 - (1 - u) ** 3; // fast, then reaching
+      grab.behind = grab.from + (G.reach - grab.from) * e;
+      grab.k = e;
+      grab.lift = Math.sin(Math.PI * u) * G.pounce;
+      if (u >= 1) {
+        grab.phase = "back";
+        grab.t = 0;
+        grab.len = G.back;
+        grab.from = grab.behind;
+      }
+    } else if (grab.phase === "back") {
+      const e = smooth(u);
+      grab.behind = grab.from + (hold - grab.from) * e;
+      grab.k = 1 - e;
+      grab.lift = 0;
+      if (u >= 1) {
+        grab.n++;
+        grab.side = -grab.side; // (the car the other way next time)
+        grab.phase = "wait";
+        grab.t = 0;
+        grab.len = rnd(G.wait);
+      }
+    } else {
+      // the last: on at the car, which bolts
+      const e = 1 - (1 - u) ** 2;
+      grab.behind = grab.from + (G.final - grab.from) * e;
+      grab.k = 0;
+      grab.lift = 0;
+    }
+  }
 
   return {
     /** Each frame: `weight` the chase section's (0..1), `camera`. */
@@ -162,15 +218,19 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
         t = 0;
         dropT = -1;
         flameLight.intensity = 0;
+        resetGrabs();
         return;
       }
-      if (!wasOn) t = 0;
+      if (!wasOn) {
+        t = 0;
+        resetGrabs();
+      }
       wasOn = true;
       t += dt;
       const enter = Math.min(t / H.enter, 1);
       const e = 1 - Math.pow(1 - enter, 3);
-      const lunge = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / H.lunge);
-      const behind = H.behind[0] + (H.behind[1] - H.behind[0]) * lunge;
+      if (dropT < 0) stepGrabs(dt, time);
+      const behind = grab.behind;
       // outrun: falling back out of the frame, then catching up again
       let lag = 0;
       if (dropT >= 0) {
@@ -179,8 +239,11 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
         lag = dropT < O.fall ? O.lag * (dropT / O.fall) ** 2 : O.lag;
       }
       const z = -(H.from + (behind - H.from) * e) - lag;
-      group.position.set(Math.sin(t * 1.3) * H.weave, 0, z);
-      group.rotation.y = Math.sin(t * 1.3) * 0.12;
+      // (lunging: straight at where the car was, up in a pounce, tipped forward)
+      const free = 1 - grab.k;
+      group.position.set(Math.sin(t * 1.3) * H.weave * free, grab.lift, z);
+      group.rotation.y = Math.sin(t * 1.3) * 0.12 * free;
+      group.rotation.x = grab.k * 0.25;
       mixer?.update(dt);
 
       // the flame catching as it comes in: a burst, then burning
@@ -203,6 +266,10 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
     outrun() {
       if (dropT < 0) dropT = 0;
     },
+    /** Its try at the car now: k 0..1 (lunging in → reached → falling back), the car's way out (±1). */
+    grab: () => ({ k: group.visible && dropT < 0 ? grab.k : 0, side: grab.side }),
+    /** Whether it's on its last go at the car (which bolts). */
+    final: () => group.visible && grab.phase === "final",
     /** Where it is along the track (its frame), when it's chasing; else null. */
     z: () => (group.visible ? group.position.z : null),
   };

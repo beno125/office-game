@@ -107,7 +107,7 @@ export const ABOUT_SECTIONS = [
     // the hand's greens (its flame 0x59ff5f, its lightning): the track and its surroundings in them
     look: { ...LOOK, accent: 0x3dff6e, accent2: 0x14d9a4 },
     car: { x: 0, y: -0.12, scale: 0.85 },
-    track: { ...TRACK, yaw: -64, tilt: 16, speed: 10, bend: 0, hill: 1.2, look: [1, 0, 1] },
+    track: { ...TRACK, yaw: -128, tilt: 8, speed: 10, bend: 0, hill: 1.2, look: [1, 0, 1] }, // low, from behind the hand and aside: it big in front, lunging at the car, not hiding it (was yaw -64, tilt 16: from the side)
     env: [],
     chase: true,
   },
