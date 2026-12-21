@@ -54,6 +54,7 @@ export const ABOUT_SCENE = {
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
   // the car into the cup pyramid: a slow-motion shot, the track swung round so the car comes at you, closer
   crash: { slow: 0.28, in: 0.18, hold: 1.1, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 },
+  frame: { x: 0.05, y: 0.06, pad: 1.12 }, // the car kept this far in from the screen's edges (shares of its half-width / -height), its box padded this much (its roof bar, the springs' swing)
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the last section: as the hand gets this close behind it (centre to centre, the track's frame), the car bolts: full
   // throttle for `go` s, then eases back to its place (a spring: `back` Hz, critically damped) as the hand falls behind
@@ -235,6 +236,48 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   let car = null;
   const carCtx = { car: carRoot };
   const carDims = new THREE.Vector3(1, 1, S.carLength);
+  const _fc = new THREE.Vector3();
+  /** The car's box on screen (NDC): its min / max, and its depth. */
+  function carOnScreen(out) {
+    rig.updateMatrixWorld();
+    const pad = S.frame.pad;
+    const hx = (carDims.x / 2) * pad;
+    const hz = (carDims.z / 2) * pad;
+    const y1 = carDims.y * pad;
+    out.x0 = out.y0 = Infinity;
+    out.x1 = out.y1 = -Infinity;
+    out.depth = 0;
+    for (let i = 0; i < 8; i++) {
+      _fc.set(i & 1 ? hx : -hx, i & 2 ? y1 : -0.05, i & 4 ? hz : -hz).applyMatrix4(carRoot.matrixWorld);
+      out.depth += -_fc.z / 8;
+      _fc.project(camera);
+      out.x0 = Math.min(out.x0, _fc.x);
+      out.x1 = Math.max(out.x1, _fc.x);
+      out.y0 = Math.min(out.y0, _fc.y);
+      out.y1 = Math.max(out.y1, _fc.y);
+    }
+    return out;
+  }
+  const _fb = {};
+  /** Never touching the screen's edges: smaller if it can't fit, then moved in (the track with it). */
+  function keepInFrame() {
+    const lx = 1 - S.frame.x;
+    const ly = 1 - S.frame.y;
+    let b = carOnScreen(_fb);
+    const k = Math.min(1, (2 * lx) / Math.max(b.x1 - b.x0, 1e-6), (2 * ly) / Math.max(b.y1 - b.y0, 1e-6));
+    if (k < 1) {
+      rig.scale.multiplyScalar(k);
+      b = carOnScreen(_fb);
+    }
+    const dx = b.x1 > lx ? lx - b.x1 : b.x0 < -lx ? -lx - b.x0 : 0;
+    const dy = b.y1 > ly ? ly - b.y1 : b.y0 < -ly ? -ly - b.y0 : 0;
+    if (dx || dy) {
+      const depthK = b.depth / D;
+      rig.position.x += dx * view.halfW * depthK;
+      rig.position.y += dy * view.halfH * depthK;
+      rig.updateMatrixWorld();
+    }
+  }
 
   // ---- the blend
   const rocketsIndex = sections.findIndex((s) => s.rockets);
@@ -775,6 +818,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       esc.rest = Math.max(0, esc.rest - dt);
       if (hz !== null && !drive && esc.go <= 0 && esc.rest <= 0 && esc.z - hz < E.reach) {
         esc.go = E.go;
+        hand.outrun();
         esc.rest = E.go + E.rest;
       }
       const w = Math.PI * 2 * E.back;
@@ -844,6 +888,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       car.launcherOn = rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.5;
       if (car.launcher) for (const n of car.launcher) n.visible = car.launcherOn;
     }
+
+    if (car && !drive) keepInFrame();
 
     // the camera in the track's frame (the cups thrown at you), and its far side (the ducks and musa face you from there)
     _rigInv.copy(rig.matrixWorld).invert();

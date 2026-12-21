@@ -20,6 +20,9 @@ export const ABOUT_HAND = {
   from: 26, // it starts this far behind the car …
   behind: [3.9, 7], // … and lunges between these (was 4.4–7: now right up to the car, which bolts as it comes)
   lunge: 2.4, // s per lunge
+  // outrun by the car (it bolts as the hand reaches it): it falls back this far over `fall` s (out of the frame),
+  // stays out `away` s, then catches up again over `back` s
+  outrun: { lag: 30, fall: 0.9, away: 1.4, back: 1.8 },
   weave: 0.5, // its sway across the track
   fxScale: 1.7, // the office walk's additions scaled up this much
   fx: { emberBrightness: 2, boltCore: 1.4, boltGlow: 0.5, boltWidth: 0.2, strikeEvery: [1.2, 2.2], smokeBrightness: 0.7, rushBrightness: 0.6, smokeOpacity: 0.05, rushOpacity: 0.04, flashLight: 12, trailLight: 5 },
@@ -144,6 +147,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
   let on = 0; // 0..1 the chase's weight
   let t = 0; // s into the chase
   let wasOn = false;
+  let dropT = -1; // s since the car outran it (-1: chasing)
 
   return {
     /** Each frame: `weight` the chase section's (0..1), `camera`. */
@@ -156,6 +160,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
         if (wasOn) fx.update(dt, 0, null, 0, null);
         wasOn = false;
         t = 0;
+        dropT = -1;
         flameLight.intensity = 0;
         return;
       }
@@ -166,7 +171,17 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       const e = 1 - Math.pow(1 - enter, 3);
       const lunge = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / H.lunge);
       const behind = H.behind[0] + (H.behind[1] - H.behind[0]) * lunge;
-      const z = -(H.from + (behind - H.from) * e);
+      // outrun: falling back out of the frame, then catching up again
+      let lag = 0;
+      if (dropT >= 0) {
+        const O = H.outrun;
+        dropT += dt;
+        if (dropT < O.fall) lag = O.lag * (dropT / O.fall) ** 2;
+        else if (dropT < O.fall + O.away) lag = O.lag;
+        else if (dropT < O.fall + O.away + O.back) lag = O.lag * (1 - (1 - (1 - (dropT - O.fall - O.away) / O.back) ** 3));
+        else dropT = -1;
+      }
+      const z = -(H.from + (behind - H.from) * e) - lag;
       group.position.set(Math.sin(t * 1.3) * H.weave, 0, z);
       group.rotation.y = Math.sin(t * 1.3) * 0.12;
       mixer?.update(dt);
@@ -186,6 +201,10 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       fxCam.position.copy(camera.position);
       fxFrame.worldToLocal(fxCam.position);
       fx.update(dt, flameOn * on, handLocal, 0, fxCam, carLocal, 1.8 / H.fxScale);
+    },
+    /** The car bolting from it: it falls back out of the frame, then catches up again. */
+    outrun() {
+      if (dropT < 0) dropT = 0;
     },
     /** Where it is along the track (its frame), when it's chasing; else null. */
     z: () => (group.visible ? group.position.z : null),
