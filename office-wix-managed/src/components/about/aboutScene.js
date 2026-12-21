@@ -42,6 +42,12 @@ export const ABOUT_SCENE = {
   exposure: 0.95,
   bloom: { strength: 0.5, radius: 0.8, threshold: 0.85 }, // (was 0.6, 0.55: the lights' glow tight round them, looking stuck on; now wider, fading out, and a little weaker on the elements)
   envIntensity: 0.28, // the room reflections on the car (was 0.4: their grey washed its colours out)
+  // its chrome, as in the game's levels (officeSceneModule.js: the exhausts' and the air intake's base): its exhausts
+  // (egzoz) and its air intake's base (airInBase), polished metal reflecting the room (were its paint's dull grey)
+  chrome: {
+    egzoz: { color: 0xcccccc, metalness: 1, roughness: 0.05, envMapIntensity: 1.5 },
+    airInBase: { color: 0xc8ccd0, metalness: 0.9, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 4, emissive: 0x707478, emissiveIntensity: 0.08 },
+  },
   carColor: { sat: 1.4, light: 0.9 }, // its paint richer (the tone mapping fades it): its saturation ×, its lightness ×
   pixelRatioMax: 2,
   parallax: { tilt: 0.02, ease: 3 }, // rad the track turns with the mouse
@@ -683,7 +689,13 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       if (!o.isMesh || launcherNames.has(o.name)) return;
       const lightKind = LIGHT_PARTS[o.name] || null;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const chrome = S.chrome[o.name];
       const own = mats.map((m) => {
+        if (chrome) {
+          const cm = chrome.clearcoat ? new THREE.MeshPhysicalMaterial(chrome) : new THREE.MeshStandardMaterial(chrome);
+          solidMats.set(cm, { color: cm.color.clone(), env: chrome.envMapIntensity });
+          return cm;
+        }
         if (lightKind) {
           const lm = m.clone();
           lm.envMapIntensity = S.envIntensity;
