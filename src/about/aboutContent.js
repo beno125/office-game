@@ -75,7 +75,7 @@ export const ABOUT_SECTIONS = [
     // facing the text, its wheels level with the heading: it fires at it
     car: { x: 0.62, y: -0.15, scale: 0.8 },
     track: { ...TRACK, yaw: -72, tilt: 16, speed: 1.5, bend: -0.8, look: [1, 0, 0.5] },
-    env: ["pillars"],
+    env: ["orbs", "floor"],
     rockets: true,
   },
   {
