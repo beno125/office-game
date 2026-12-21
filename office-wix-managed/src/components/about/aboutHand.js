@@ -12,8 +12,9 @@ export const ABOUT_HAND = {
   file: "about/about-office-props.glb",
   length: 3.8, // the hand's length (the car is 3.6)
   turn: 0, // rad about its height: its fingers along the track (+Z)
-  env: 0.5, // the room reflections on it (more wash its colour out)
-  specular: 0.5, // its shine (the model's is 2: the whole hand pale)
+  env: 0.22, // the room reflections on it (more wash its colour out; was 0.5: pale)
+  paint: { sat: 1.9, light: 0.85 }, // its own green (its texture) fuller: saturation ×, brightness × (was as modelled: washed out)
+  specular: 0.3, // its shine (the model's is 2: the whole hand pale; was 0.5)
   glow: { color: 0x0f8a2c, intensity: 0.35 }, // a green glow of its own, so it reads in the dark (its colour kept)
   walkSpeed: 1.5, // its walk clip's speed
   enter: 1.6, // s: coming in from far behind
@@ -63,6 +64,17 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       if (o.isSkinnedMesh) o.frustumCulled = false;
       if (o.isMesh && o.material) {
         o.material.envMapIntensity = H.env;
+        // (its colour's in its texture: saturated as it's read)
+        o.material.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace(
+            "#include <map_fragment>",
+            `#include <map_fragment>
+            { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+              diffuseColor.rgb = max(mix(vec3(lum), diffuseColor.rgb, ${H.paint.sat.toFixed(3)}), 0.0) * ${H.paint.light.toFixed(3)}; }`,
+          );
+        };
+        o.material.customProgramCacheKey = () => "aboutHandPaint";
+        o.material.needsUpdate = true;
         if (o.material.specularColor) o.material.specularColor.setScalar(H.specular);
         if (o.material.emissive) {
           o.material.emissive.set(H.glow.color);
