@@ -633,6 +633,11 @@
     align-items: flex-start;
     padding-top: 6vh;
   }
+  /* the rockets: the text up top, the car in the middle below it (was centred) */
+  .about-s-three .about-sticky {
+    align-items: flex-start;
+    padding-top: 9vh;
+  }
 }
 
 /* --- the text as pieces the scene throws about (aboutText.js) --- */

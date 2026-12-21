@@ -82,7 +82,7 @@ export const ABOUT_SECTIONS = [
     align: "left",
     look: { ...LOOK, accent: 0xff4fd8, accent2: 0x7a4dff },
     // seen from behind and above (the launcher on its back in view), driving off toward the text: it fires at it
-    car: { x: 0.6, y: -0.84, scale: 0.78 }, // back down the track, low in the corner: the track ahead open for the hits and the balls' burst (was x 0.5, y -0.66, scale 0.9)
+    car: { x: 0.12, y: -0.5, scale: 0.68 }, // in the middle below the text (raised, about.css), further down the track (smaller): the track round it open for the hits and the balls' burst (was x 0.6, y -0.84, scale 0.78: cut off in the corner; before that 0.5, -0.66, 0.9)
     track: { ...TRACK, yaw: 140, tilt: 9, speed: 1.5, bend: 0.8, look: [1, 0, 0.5] }, // low, from behind and aside: the track running off into the distance, the rockets climbing away (was yaw 164, tilt 28: flat, from above)
     env: [],
     rockets: true,

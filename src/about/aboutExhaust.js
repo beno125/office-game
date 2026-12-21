@@ -7,64 +7,73 @@ export const ABOUT_EXHAUST = {
   every: [2.5, 6], // s between bursts
   first: [1.2, 2.5], // s before the first
   duration: 1.5, // s (the game's)
-  count: 60, // flame points each (the game's)
-  spread: 0.06 * 0.22, // (the game's, in the exhaust's frame)
-  rise: 2.5, // (the game's)
-  size: 0.1, // a flame point's size, × the car's length (world units)
+  // a jet, not a blob (was 60 points 0.1 car lengths big, 0.8 of the exhaust's own tiny units long: one smudge)
+  count: 140, // flame points each (was 60)
+  length: 0.6, // the jet's length, × the car's length (shorter in its flicker's pauses)
+  low: 0.55, // its brightness in the flicker's pauses (it doesn't go out between its flares)
+  radius: 0.025, // its width at the nozzle, × the car's length, …
+  flare: 2.6, // … widening this many times toward its tip
+  size: [0.05, 0.016], // a point's size at the nozzle → the tip, × the car's length (was 0.1 everywhere)
+  speed: 2.4, // its points' run along it (lengths/s)
+  wobble: 0.35, // the tip's lick from side to side (× its width)
   back: 0.35, // behind the exhaust (the game's)
+  tilt: 0.6, // rad up from straight back (straight back, seen from behind, it's a dot)
 };
 
 const VERT = `
-  attribute vec3 color;
-  varying vec3 vColor;
-  varying float vHeight;
-  uniform float uSize;
+  attribute vec2 seed;
+  varying float vT;
+  uniform float uSize0, uSize1, uLen, uRad, uFlare, uTime, uWobble;
   void main() {
-    vColor = color;
-    vHeight = position.y;
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    float t = position.x;
+    vT = t;
+    float w = uRad * (1.0 + (uFlare - 1.0) * t);
+    vec3 p = vec3(position.y * w, t * uLen, position.z * w);
+    p.x += sin(uTime * 23.0 + t * 7.0 + seed.x * 6.0) * uWobble * w * t;
+    p.z += cos(uTime * 19.0 + t * 5.0 + seed.y * 6.0) * uWobble * w * t;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = uSize / max(0.1, -mv.z);
+    gl_PointSize = mix(uSize0, uSize1, t) * (0.7 + seed.x * 0.6) / max(0.1, -mv.z);
   }`;
 const FRAG = `
-  varying vec3 vColor;
-  varying float vHeight;
+  varying float vT;
   uniform float uFade;
   void main() {
     vec2 c = gl_PointCoord - 0.5;
-    c.y *= 0.45;
-    float d = length(c) * 1.6;
-    float a = 1.0 - smoothstep(0.0, 1.0, d);
-    a *= uFade * (1.0 - smoothstep(0.25, 0.85, vHeight));
-    vec3 fire = mix(vColor, vec3(1.0, 0.95, 0.6), smoothstep(0.0, 1.1, vHeight) * 0.8);
-    gl_FragColor = vec4(fire, a);
+    float d = length(c) * 2.0;
+    float a = exp(-d * d * 4.0) * (1.0 - smoothstep(0.0, 1.0, d));
+    // white-blue at the nozzle, yellow, orange, a deep red at the tip, fading out
+    vec3 col = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.35), smoothstep(0.0, 0.18, vT));
+    col = mix(col, vec3(1.0, 0.42, 0.08), smoothstep(0.18, 0.55, vT));
+    col = mix(col, vec3(0.7, 0.08, 0.03), smoothstep(0.55, 1.0, vT));
+    a *= uFade * (1.0 - smoothstep(0.55, 1.0, vT)) * (0.6 + 0.4 * (1.0 - vT));
+    gl_FragColor = vec4(col * (2.2 - 1.2 * vT), a);
   }`;
 
 export function createAboutExhaust(THREE, carModel, X = ABOUT_EXHAUST) {
-  const colors = [new THREE.Color(0xff6600), new THREE.Color(0xffaa00), new THREE.Color(0xff3300)];
   const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
   const flames = [];
+  const scl = new THREE.Vector3();
   for (const name of ["egzozLightLeft", "egzozLightRight"]) {
     const anchor = carModel.getObjectByName(name);
     if (!anchor || !anchor.parent) continue;
-    const rise = new Float32Array(X.count);
-    const spread = new Float32Array(X.count * 2);
+    const run = new Float32Array(X.count);
+    const across = new Float32Array(X.count * 2);
     const pos = new Float32Array(X.count * 3);
-    const col = new Float32Array(X.count * 3);
+    const seed = new Float32Array(X.count * 2);
     for (let i = 0; i < X.count; i++) {
-      rise[i] = Math.random() * 2;
-      const r = Math.sqrt(Math.random()) * X.spread;
+      run[i] = Math.random();
+      const r = Math.sqrt(Math.random());
       const a = Math.random() * Math.PI * 2;
-      spread[i * 2] = Math.cos(a) * r;
-      spread[i * 2 + 1] = Math.sin(a) * r;
-      const c = colors[i % 3].clone().multiplyScalar(0.9 + Math.random() * 0.25);
-      col.set([c.r, c.g, c.b], i * 3);
+      across[i * 2] = Math.cos(a) * r;
+      across[i * 2 + 1] = Math.sin(a) * r;
+      seed.set([Math.random(), Math.random()], i * 2);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    geo.setAttribute("seed", new THREE.BufferAttribute(seed, 2));
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uSize: { value: 1 }, uFade: { value: 0 } },
+      uniforms: { uSize0: { value: 1 }, uSize1: { value: 1 }, uLen: { value: 1 }, uRad: { value: 0.1 }, uFlare: { value: X.flare }, uTime: { value: 0 }, uWobble: { value: X.wobble }, uFade: { value: 0 } },
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
@@ -72,15 +81,16 @@ export function createAboutExhaust(THREE, carModel, X = ABOUT_EXHAUST) {
       blending: THREE.AdditiveBlending,
     });
     const points = new THREE.Points(geo, mat);
-    points.rotation.x = -Math.PI / 2; // (its flames out backwards, as the game's)
+    points.rotation.x = -Math.PI / 2 + X.tilt; // (its flames out backwards, as the game's, and up)
     points.frustumCulled = false;
     points.visible = false;
     anchor.parent.add(points);
-    flames.push({ anchor, points, rise, spread, attr: geo.attributes.position, timer: 0, next: 0, target: 0, value: 0 });
+    flames.push({ anchor, points, run, across, attr: geo.attributes.position, timer: 0, next: 0, target: 0, value: 0 });
   }
 
   let next = rnd(X.first);
   let start = -1; // s into the burst (-1: none)
+  let time = 0;
 
   return {
     /** A burst now (unless one's on). */
@@ -90,6 +100,7 @@ export function createAboutExhaust(THREE, carModel, X = ABOUT_EXHAUST) {
     /** `pxPerUnit`: the camera's pixels per world unit at distance 1; `carLength`: the car's length (world units). */
     update(dt, on, pxPerUnit, carLength) {
       if (!flames.length) return;
+      time += dt;
       if (start < 0 && on) {
         next -= dt;
         if (next <= 0) start = 0;
@@ -106,8 +117,6 @@ export function createAboutExhaust(THREE, carModel, X = ABOUT_EXHAUST) {
       start += dt;
       const k = Math.min(start / X.duration, 1);
       const baseFade = 1 - Math.pow(k, 0.5);
-      const easeIn = Math.min(1, (k / 0.25) ** 2);
-      const stretch = 1 + (1 - easeIn) * 1.4;
       for (const f of flames) {
         // the game's flicker: bursts, more of them at first, with pauses between
         f.timer += dt;
@@ -119,19 +128,27 @@ export function createAboutExhaust(THREE, carModel, X = ABOUT_EXHAUST) {
           f.next = burst ? 0.015 + Math.random() * 0.04 : 0.14 - 0.1 * boost + Math.random() * (0.32 - 0.22 * boost);
         }
         f.value += (f.target - f.value) * Math.min(1, dt * (f.target > 0.5 ? 80 : 65));
-        const fade = baseFade * f.value;
+        const fade = baseFade * (X.low + (1 - X.low) * f.value);
         f.points.visible = fade > 0.05;
         f.points.position.copy(f.anchor.position);
         f.points.position.z -= X.back;
-        f.points.material.uniforms.uFade.value = fade;
+        // world sizes into the exhaust's own (scaled) frame
+        f.anchor.parent.getWorldScale(scl);
+        const toLocal = 1 / Math.max(scl.x, 1e-6);
+        const u = f.points.material.uniforms;
+        u.uFade.value = fade;
+        u.uTime.value = time;
+        u.uLen.value = X.length * carLength * toLocal * (0.65 + 0.35 * f.value) * (0.6 + 0.4 * baseFade);
+        u.uRad.value = X.radius * carLength * toLocal;
         // its size on screen as the car's (gl_PointSize is in pixels)
-        f.points.material.uniforms.uSize.value = X.size * carLength * pxPerUnit;
-        for (let i = 0; i < f.rise.length; i++) {
-          f.rise[i] += dt * X.rise;
-          if (f.rise[i] > 1) f.rise[i] -= 1;
-          f.attr.array[i * 3] = f.spread[i * 2];
-          f.attr.array[i * 3 + 1] = f.rise[i] * 0.8 * stretch;
-          f.attr.array[i * 3 + 2] = f.spread[i * 2 + 1];
+        u.uSize0.value = X.size[0] * carLength * pxPerUnit;
+        u.uSize1.value = X.size[1] * carLength * pxPerUnit;
+        for (let i = 0; i < f.run.length; i++) {
+          f.run[i] += dt * X.speed;
+          if (f.run[i] > 1) f.run[i] -= 1;
+          f.attr.array[i * 3] = f.run[i];
+          f.attr.array[i * 3 + 1] = f.across[i * 2];
+          f.attr.array[i * 3 + 2] = f.across[i * 2 + 1];
         }
         f.attr.needsUpdate = true;
       }
