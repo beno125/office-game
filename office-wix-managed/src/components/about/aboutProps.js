@@ -35,7 +35,7 @@ export const ABOUT_PROPS = {
     pyramidRows: 4, // the cup pyramid: n × n cups at its base
     gap: 0.01,
     behind: 20, // gone this far behind the car
-    kick: { up: [5, 11], side: [3, 8], forward: 1.4, spin: 12, atYou: 0.45, atYouSpeed: [9, 15] }, // a cup the car hits: thrown up, aside, ahead (× the car's speed), spun; this share of them at the camera (units/s)
+    kick: { up: [5, 12], side: [3, 10], forward: 1.3, scatter: 6, spin: 14, atYou: 0.5, atYouTime: [0.5, 0.85], atYouReach: 0.9, atYouSpread: 9 }, // a cup thrown: up, aside, ahead (× the car's speed) ± scatter (units/s), spun; this share of them at you, reaching this share of the way to the camera in this time (s), spread over this much round it (units). The first hit bursts the whole pyramid
     ducksOut: 1.2, // the ducks this far past the track's edge, …
     ducksApart: 1.6, // … this far apart along it
     duckLook: 1.2, // rad they turn toward the car at most (from facing the track), …
@@ -333,30 +333,42 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
   const crashed = new Set(); // sections whose pyramid it has hit
   const camPhys = new CANNON.Vec3(0, 6, 40); // the camera in the track's physics frame
   const _toCam = new CANNON.Vec3();
-  carBody.addEventListener("collide", (e) => {
-    const other = e.body;
-    const p = roadProps.find((x) => x.body === other);
-    if (!p || p.kicked) return;
+  /** A cup the car hits: thrown up, aside and ahead, or at you (aimed past the camera, its fall allowed for). */
+  function kick(p, power = 1) {
+    if (p.kicked || !p.body) return;
     p.kicked = true;
+    const other = p.body;
+    const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+    const side = Math.sign(other.position.x || Math.random() - 0.5) || 1;
+    const sp = Math.max(carSpeed, 3);
+    const K = R.kick;
+    other.wakeUp();
+    if (Math.random() < K.atYou) {
+      // at you: to a point by the camera (spread round the screen), in time T, rising against the fall
+      const T = rnd(K.atYouTime);
+      _toCam.set(
+        other.position.x + (camPhys.x - other.position.x) * K.atYouReach + (Math.random() - 0.5) * K.atYouSpread,
+        other.position.y + (camPhys.y - other.position.y) * K.atYouReach + (Math.random() - 0.5) * K.atYouSpread * 0.6,
+        other.position.z + (camPhys.z - other.position.z) * K.atYouReach,
+      );
+      other.velocity.set(
+        (_toCam.x - other.position.x) / T,
+        (_toCam.y - other.position.y) / T + 0.5 * P.physics.gravity * T,
+        (_toCam.z - other.position.z) / T,
+      );
+    } else other.velocity.set(side * rnd(K.side) * power, rnd(K.up) * power, sp * K.forward + (Math.random() - 0.3) * K.scatter);
+    other.angularVelocity.set((Math.random() - 0.5) * K.spin, (Math.random() - 0.5) * K.spin, (Math.random() - 0.5) * K.spin);
+  }
+  carBody.addEventListener("collide", (e) => {
+    const p = roadProps.find((x) => x.body === e.body);
+    if (!p || p.kicked) return;
+    kick(p, 1.15);
     if (!crashed.has(p.section)) {
       crashed.add(p.section);
       onCrash?.();
+      // the whole pyramid bursts: every cup of it thrown out at once
+      for (const q of roadProps) if (q.section === p.section && q.body && !q.kicked) kick(q, 0.75 + Math.random() * 0.6);
     }
-    const side = Math.sign(other.position.x || Math.random() - 0.5) || 1;
-    const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
-    const sp = Math.max(carSpeed, 3);
-    other.wakeUp();
-    if (Math.random() < R.kick.atYou) {
-      // at you: toward the camera, spread a little
-      camPhys.vsub(other.position, _toCam);
-      _toCam.normalize();
-      _toCam.x += (Math.random() - 0.5) * 0.35;
-      _toCam.y += Math.random() * 0.25;
-      _toCam.normalize();
-      _toCam.scale(rnd(R.kick.atYouSpeed), _toCam);
-      other.velocity.set(_toCam.x, _toCam.y, _toCam.z);
-    } else other.velocity.set(side * rnd(R.kick.side), rnd(R.kick.up), sp * R.kick.forward + Math.random() * 2);
-    other.angularVelocity.set((Math.random() - 0.5) * R.kick.spin, (Math.random() - 0.5) * R.kick.spin, (Math.random() - 0.5) * R.kick.spin);
   });
 
   function onRoad(kind, x, z, h, opts = {}) {

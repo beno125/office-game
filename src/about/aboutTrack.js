@@ -12,14 +12,27 @@ export const ABOUT_TRACK = {
   straight: 13, // straight this far each side of the car (where the things on it sit), bending beyond
   fade: [26, 68], // it fades out from this far to this far from the car (the track's frame)
   near: [4, 10], // … and in from this close to the camera to this (world units: it doesn't run into your face)
-
+  // the bumps (a section's `track.bumps`, 0..1): sharp rises and drops along the track, flowing under the car
+  bumps: { height: 0.6, period: 9, sharp: 1.8, vary: 0.35, varyFreq: 0.17 }, // units up and down at most, units crest to crest, how sharp (steep sides, flat tops), how much their height varies along, how fast
 };
+
+/** The track's height at `d` along it (its own frame: d = z + the distance driven), with `bumps` (0..1). */
+export function trackBump(d, bumps) {
+  if (bumps <= 0) return 0;
+  const B = ABOUT_TRACK.bumps;
+  const w = Math.tanh(B.sharp * Math.sin((d * Math.PI * 2) / B.period)) / Math.tanh(B.sharp);
+  return bumps * B.height * (1 - B.vary + B.vary * Math.sin(d * B.varyFreq)) * w;
+}
 
 const trackVertex = /* glsl */ `
   uniform float uWidth;
   uniform float uBend;
   uniform float uHill;
   uniform float uStraight;
+  uniform float uBumps;
+  uniform float uDistV;
+  uniform vec4 uBumpK; // height, period, sharp, vary
+  uniform float uBumpF;
   varying vec2 vUv;
   varying float vZ;
   varying float vDepth;
@@ -30,6 +43,9 @@ const trackVertex = /* glsl */ `
     float side = sign(z);
     p.x = p.x * uWidth + uBend * far * far * 0.006 * side;
     p.y = uHill * far * far * 0.003;
+    float d = z + uDistV;
+    float w = tanh(uBumpK.z * sin(d * 6.2831853 / uBumpK.y)) / tanh(uBumpK.z);
+    p.y += uBumps * uBumpK.x * (1.0 - uBumpK.w + uBumpK.w * sin(d * uBumpF)) * w;
     vUv = vec2(position.x * 2.0, z);
     vZ = z;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -110,6 +126,10 @@ export function createAboutTrack(THREE, T = ABOUT_TRACK) {
       uBend: { value: 0 },
       uHill: { value: 0 },
       uStraight: { value: T.straight },
+      uBumps: { value: 0 },
+      uDistV: { value: 0 },
+      uBumpK: { value: new THREE.Vector4(T.bumps.height, T.bumps.period, T.bumps.sharp, T.bumps.vary) },
+      uBumpF: { value: T.bumps.varyFreq },
       uAccent: { value: new THREE.Color() },
       uAccent2: { value: new THREE.Color() },
       uLook: { value: new THREE.Vector3(1, 0, 0) },
@@ -129,9 +149,11 @@ export function createAboutTrack(THREE, T = ABOUT_TRACK) {
 
   return {
     ribbon,
-    /** The track's look: { width, bend, hill, look: Vector3 }, its accents, how far driven, alpha. */
-    setTrack({ width, bend, hill, look, distance, alpha, time }, accent, accent2) {
+    /** The track's look: { width, bend, hill, bumps, look: Vector3 }, its accents, how far driven, alpha. */
+    setTrack({ width, bend, hill, bumps = 0, look, distance, alpha, time }, accent, accent2) {
       const u = mat.uniforms;
+      u.uBumps.value = bumps;
+      u.uDistV.value = distance;
       u.uWidth.value = width;
       u.uBend.value = bend;
       u.uHill.value = hill;

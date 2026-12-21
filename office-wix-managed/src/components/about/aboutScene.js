@@ -18,7 +18,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { CAR_ROCKET_LAUNCHER, CAR_ROCKET_LAUNCHER_PARTS } from "../game/carRocketLauncher.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "../meeting-room/meetingRoomRockets.js";
-import { createAboutTrack, ABOUT_TRACK } from "./aboutTrack.js";
+import { createAboutTrack, ABOUT_TRACK, trackBump } from "./aboutTrack.js";
+import { CAR_SUSPENSION } from "../game/carSuspension.js";
 import { createAboutEnv } from "./aboutEnv.js";
 import { createAboutBalls } from "./aboutBalls.js";
 import { createAboutHand } from "./aboutHand.js";
@@ -41,6 +42,9 @@ export const ABOUT_SCENE = {
   envIntensity: 0.4, // the room reflections on the car
   pixelRatioMax: 2,
   parallax: { tilt: 0.02, ease: 3 }, // rad the track turns with the mouse
+  // over the bumps: the car's wheels on the track (its pose from its axles' heights), its body on springs over them
+  // (the game's: CAR_SUSPENSION freq / damping), swinging from how the ground under it moves
+  ride: { gain: 1, maxHeave: 0.24, maxPitch: 0.13, smooth: 0.04 }, // × the ground's accelerations, at most (units, rad), its smoothing (s)
   wheelSpin: { travel: 1.6, max: 30 }, // the wheels: rad per unit driven; cap (rad/s)
   wireEdgeAngle: 28,
   wireDarken: 0.88,
@@ -89,7 +93,7 @@ const WHEELS = [
 const COLLIDER_NAME = /^canon-/;
 const LOOK_KEYS = ["lights", "wire", "explode"];
 const CAR_KEYS = ["x", "y", "scale"];
-const TRACK_KEYS = ["yaw", "tilt", "speed", "width", "bend", "hill", "l0", "l1", "l2"];
+const TRACK_KEYS = ["yaw", "tilt", "speed", "width", "bend", "hill", "bumps", "l0", "l1", "l2"];
 const trackOf = (s) => ({ ...s.track, l0: s.track.look[0], l1: s.track.look[1], l2: s.track.look[2] });
 
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -240,6 +244,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   let travelEased = 0;
   let distance = 0; // how far the car has driven along its track
   let wheelAngle = 0;
+  const ride = { init: false, e: 0, ev: 0, q: 0, qv: 0 }; // the body on its springs (over the bumps)
   const mouse = { x: 0, y: 0, sx: 0, sy: 0, px: -1, py: -1, has: false, lastPush: 0, lastX: 0, lastY: 0, lastT: 0 };
   let drive = null;
   let disposed = false;
@@ -574,7 +579,41 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     rig.position.copy(rest.p);
     rig.quaternion.copy(rest.q);
     rig.scale.copy(rest.s);
-    car = { wheels, lightMats, solidMats, wireMat, parts, launcher, launcherOn: false };
+    // the body on its springs: all but the wheels under one group, turned / lifted about the axles' middle
+    const axles = wheels.map((w) => carRoot.worldToLocal(w.pivot.getWorldPosition(new THREE.Vector3())));
+    const zs = axles.map((a) => a.z);
+    const axleF = Math.max(...zs);
+    const axleR = Math.min(...zs);
+    const axleY = axles.reduce((a, b) => a + b.y, 0) / Math.max(axles.length, 1);
+    let sprung = null;
+    {
+      const pivots = new Set(wheels.map((w) => w.pivot));
+      const holdsWheel = (o) => {
+        let found = false;
+        o.traverse((c) => {
+          if (pivots.has(c)) found = true;
+        });
+        return found;
+      };
+      const body = partsParent.children.filter((c) => !holdsWheel(c));
+      if (body.length && axles.length) {
+        partsParent.updateMatrixWorld(true);
+        const toLocal = new THREE.Matrix4().copy(partsParent.matrixWorld).invert().multiply(carRoot.matrixWorld);
+        const centre = new THREE.Vector3(0, axleY, (axleF + axleR) / 2).applyMatrix4(toLocal);
+        const outer = new THREE.Group();
+        outer.position.copy(centre);
+        const inner = new THREE.Group();
+        inner.position.copy(centre).negate();
+        outer.add(inner);
+        partsParent.add(outer);
+        for (const c of body) inner.add(c); // (outer ∘ inner: no change at rest)
+        const axis = new THREE.Vector3(1, 0, 0).transformDirection(toLocal).normalize();
+        const up = new THREE.Vector3(0, 1, 0).transformDirection(toLocal).normalize();
+        const unit = new THREE.Vector3(0, 1, 0).applyMatrix4(toLocal).sub(new THREE.Vector3().applyMatrix4(toLocal)).length(); // local units per carRoot unit
+        sprung = { outer, centre, axis, up, unit };
+      }
+    }
+    car = { wheels, lightMats, solidMats, wireMat, parts, launcher, launcherOn: false, axleF, axleR, sprung };
     onReady?.();
   });
 
@@ -685,7 +724,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     );
     rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck));
     trackLook.set(cur.track.l0, cur.track.l1, cur.track.l2);
-    track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
+    track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, bumps: cur.track.bumps || 0, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
     if (drive) {
       drive.t += dt;
       drive.v += S.drive.accel * dt;
@@ -706,11 +745,40 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       rigMatrix: rig.matrixWorld,
       time,
     });
-    balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width });
+    balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 } });
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     carHalf.set(carDims.x / 2, carDims.y / 2, carDims.z / 2).multiplyScalar(0.92);
 
     if (car) {
+      // over the bumps: its pose from the ground under its axles, its body swinging on its springs
+      const bumps = cur.track.bumps || 0;
+      const dCar = distance + carRoot.position.z;
+      const hF = trackBump(dCar + car.axleF, bumps);
+      const hR = trackBump(dCar + car.axleR, bumps);
+      const gy = (hF + hR) / 2;
+      const gp = -Math.atan2(hF - hR, Math.max(car.axleF - car.axleR, 1e-3));
+      carRoot.position.y = gy;
+      carRoot.rotation.x = gp;
+      const Rd = S.ride;
+      const rh = Math.max(Math.min(dt, 1 / 30), 1e-3);
+      if (!ride.init) Object.assign(ride, { init: true, y: gy, p: gp, vy: 0, vp: 0, ay: 0, ap: 0 });
+      const vy = (gy - ride.y) / rh;
+      const vp = (gp - ride.p) / rh;
+      const rk = 1 - Math.exp(-rh / Rd.smooth);
+      ride.ay += ((vy - ride.vy) / rh - ride.ay) * rk;
+      ride.ap += ((vp - ride.vp) / rh - ride.ap) * rk;
+      Object.assign(ride, { y: gy, p: gp, vy, vp });
+      const rw = Math.PI * 2 * CAR_SUSPENSION.freq;
+      const rz = CAR_SUSPENSION.damping;
+      ride.ev += (-rw * rw * ride.e - 2 * rz * rw * ride.ev - ride.ay * Rd.gain) * rh;
+      ride.qv += (-rw * rw * ride.q - 2 * rz * rw * ride.qv - ride.ap * Rd.gain) * rh;
+      ride.e = Math.max(-Rd.maxHeave, Math.min(Rd.maxHeave, ride.e + ride.ev * rh));
+      ride.q = Math.max(-Rd.maxPitch, Math.min(Rd.maxPitch, ride.q + ride.qv * rh));
+      const sp = car.sprung;
+      if (sp) {
+        sp.outer.position.copy(sp.centre).addScaledVector(sp.up, ride.e * sp.unit);
+        sp.outer.quaternion.setFromAxisAngle(sp.axis, ride.q);
+      }
       wheelAngle += Math.min(dDist * S.wheelSpin.travel + (drive ? drive.v * dt : 0), S.wheelSpin.max * dt);
       for (const w of car.wheels) w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
       const lights = Math.max(cur.look.lights, drive ? 1 : 0);

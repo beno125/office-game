@@ -9,7 +9,8 @@
  *   car       where the car sits on screen: { x, y } (share of the half width / height), scale
  *   track     the track the car drives on (aboutTrack.js): yaw (deg: the way it drives, 0 = toward you, 90 = to the
  *             right, 180 = away), tilt (deg: the track's surface turned toward you), speed (units/s), width,
- *             bend / hill (it bending away sideways / up beyond the car), look [lanes, grid, liquid] (0..1 each)
+ *             bend / hill (it bending away sideways / up beyond the car), bumps (0..1: sharp rises and drops the
+ *             car rides over, its body on its springs), look [lanes, grid, liquid] (0..1 each)
  *   env       the surroundings of the track (aboutEnv.js): "gates", "pillars", "city", "orbs", "floor" (one or more)
  *   chase     the office's green hand chases the car down the track, its flame lit (aboutHand.js)
  *   road      what waits by / on the track ahead as the section comes on screen (the rooms' order): "ducks" (three
@@ -19,7 +20,7 @@
  *   rockets   the car fires the meeting room's rockets at the section's heading
  */
 const LOOK = { lights: 1, wire: 0, explode: 0 };
-const TRACK = { tilt: 18, speed: 6, width: 5.2, bend: 0, hill: 0 };
+const TRACK = { tilt: 18, speed: 6, width: 5.2, bend: 0, hill: 0, bumps: 0 };
 
 export const ABOUT_SECTIONS = [
   {
@@ -84,7 +85,7 @@ export const ABOUT_SECTIONS = [
     align: "center",
     look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
     car: { x: 0, y: -0.8, scale: 0.6 },
-    track: { ...TRACK, yaw: -42, tilt: 22, speed: 8, bend: 0.5, hill: 0.6, look: [0.6, 0.4, 0.4] },
+    track: { ...TRACK, yaw: -42, tilt: 22, speed: 8, bend: 0.5, hill: 0.6, bumps: 1, look: [0.6, 0.4, 0.4] },
     env: ["orbs"],
   },
   {

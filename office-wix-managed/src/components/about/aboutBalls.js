@@ -1,3 +1,5 @@
+import { trackBump } from "./aboutTrack.js";
+
 /**
  * The about page's balls (Lusion-like shaded spheres, a few glowing): not there all the time but now and then.
  * They come in a cycle: gone for a while; then they appear (growing in) and swim over the screen as one cloud, like a
@@ -39,6 +41,10 @@ export const ABOUT_BALLS = {
   // the spiral (above): each fish its own way behind the head of the stream, up to `stream` s (a long, loose ribbon
   // coiling round the track, not one ball), its distance from the track × `loose` (at random), its turn off by up to
   // `scatter` rad, its place in the cloud kept × `keep`
+  // they keep off the track and the car: within `band` of the track's surface (its frame's units) and over it (or
+  // `margin` past its edges) they're pushed away from it and out toward its nearer edge (round it, not through it);
+  // within `car` of the car's middle, out from it
+  avoid: { band: 0.9, margin: 0.5, push: 70, edge: 45, car: 2.4, carPush: 80 },
   near: [4, 10], // world units from the camera: hidden closer than the first, whole from the second
   spring: 3,
   damping: 1.8,
@@ -138,6 +144,10 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   }
   // the fish near each other (a grid of cells the size of their spacing)
   const grid = new Map();
+  const _inv = new THREE.Matrix4();
+  const _ax = new THREE.Vector3();
+  const _ay = new THREE.Vector3();
+  const _az = new THREE.Vector3();
   let frameN = 0;
   const cell = (x) => Math.floor(x / SC.separation);
   function scatter(t) {
@@ -169,7 +179,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
 
   return {
     /** `view`: { halfW, halfH, D } (the text's plane); `rigMatrix`: the track frame's world matrix. */
-    update({ dt, t, accent, view, rigMatrix, trackWidth }) {
+    update({ dt, t, accent, view, rigMatrix, trackWidth, avoid = null }) {
       box.x = view.halfW * B.box.x;
       box.y = view.halfH * B.box.y;
       box.z0 = -view.D - B.box.back;
@@ -211,6 +221,16 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       frameN++;
       const me = rigMatrix ? rigMatrix.elements : null;
       const spR = trackWidth * R.radius;
+      // the track's frame, both ways: to keep them off it
+      const AV = B.avoid;
+      if (rigMatrix && avoid) {
+        _inv.copy(rigMatrix).invert();
+        _ax.setFromMatrixColumn(rigMatrix, 0).normalize();
+        _ay.setFromMatrixColumn(rigMatrix, 1).normalize();
+        _az.setFromMatrixColumn(rigMatrix, 2).normalize();
+      }
+      const ie = rigMatrix && avoid ? _inv.elements : null;
+      const hw = trackWidth / 2 + AV.margin;
       for (let i = 0; i < count; i++) {
         const p = ball[i];
         // swimming in its school: to its place by the leader, the leader's way, apart from its neighbours
@@ -281,6 +301,38 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         ax += sx;
         ay += sy;
         az += sz;
+        }
+        if (ie) {
+          // off the track and the car: where it is in the track's frame
+          const lx = ie[0] * p.x + ie[4] * p.y + ie[8] * p.z + ie[12];
+          const ly = ie[1] * p.x + ie[5] * p.y + ie[9] * p.z + ie[13];
+          const lz = ie[2] * p.x + ie[6] * p.y + ie[10] * p.z + ie[14];
+          let px = 0;
+          let py = 0;
+          if (Math.abs(lx) < hw) {
+            const dy = ly - trackBump(lz + avoid.distance, avoid.bumps);
+            if (Math.abs(dy) < AV.band) {
+              const k = 1 - Math.abs(dy) / AV.band;
+              py += (dy >= 0 ? 1 : -1) * k * AV.push;
+              px += (lx >= 0 ? 1 : -1) * k * AV.edge;
+            }
+          }
+          const cy = ly - avoid.carY;
+          const cd = Math.hypot(lx, cy, lz);
+          if (cd < AV.car) {
+            const k = ((1 - cd / AV.car) * AV.carPush) / Math.max(cd, 1e-3);
+            px += lx * k;
+            py += cy * k;
+            const kz = lz * k;
+            ax += _az.x * kz;
+            ay += _az.y * kz;
+            az += _az.z * kz;
+          }
+          if (px || py) {
+            ax += _ax.x * px + _ay.x * py;
+            ay += _ax.y * px + _ay.y * py;
+            az += _ax.z * px + _ay.z * py;
+          }
         }
         ax += Math.sin(t * 2.1 + p.ph * 5) * SC.jitter;
         ay += Math.cos(t * 1.7 + p.ph * 3) * SC.jitter * 0.6;
