@@ -35,6 +35,7 @@ export const ABOUT_PROPS = {
     pyramidRows: 3, // the cup pyramid: n × n cups at its base
     gap: 0.01,
     behind: 20, // gone this far behind the car
+    besideBehind: 70, // musa and the ducks kept this far behind it (was 20): left behind, getting smaller down the track (its end 75)
     kick: { up: [5, 12], side: [3, 10], forward: 1.3, scatter: 6, spin: 14, atYou: 0.5, atYouTime: [0.5, 0.85], atYouReach: 0.9, atYouSpread: 9 }, // a cup thrown: up, aside, ahead (× the car's speed) ± scatter (units/s), spun; this share of them at you, reaching this share of the way to the camera in this time (s), spread over this much round it (units). The first hit bursts the whole pyramid
     ducksOut: 1.2, // the ducks this far past the track's edge, …
     ducksApart: 1.6, // … this far apart along it
@@ -417,7 +418,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     roadGroup.add(holder);
     const face = Math.atan2(-Math.sign(x), 0) - Math.atan2(T.fwd.x, T.fwd.z); // facing the track
     mesh.rotation.y = face;
-    roadProps.push({ kind: "duck", body: null, mesh: holder, inner: mesh, face, eyes, x, z, section: placing });
+    roadProps.push({ kind: "duck", body: null, mesh: holder, inner: mesh, face, eyes, x, z, y0: holder.position.y, section: placing });
   }
   /** Musa beside the track at (x, z), facing it: it waves hello as the car goes by. */
   function musaBeside(x, z) {
@@ -432,7 +433,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     holder.rotation.y = (x > 0 ? -Math.PI / 2 : Math.PI / 2) + R.musaTurn;
     holder.add(rocker);
     roadGroup.add(holder);
-    roadProps.push({ kind: "musa", body: null, mesh: holder, rocker, h, x, z, section: placing, waveT: 0 });
+    roadProps.push({ kind: "musa", body: null, mesh: holder, rocker, h, x, z, y0: 0, section: placing, waveT: 0 });
   }
   const _toCar = new THREE.Vector3();
   const _inv = new THREE.Quaternion();
@@ -623,8 +624,19 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
       for (let i = roadProps.length - 1; i >= 0; i--) {
         const p = roadProps[i];
         if (!p.body) {
+          // turned to face the camera (their fronts always toward you; the ducks still look round at the car)
+          if (car.cam) {
+            const ang = Math.atan2(car.cam.x - p.mesh.position.x, car.cam.z + carZ - p.z);
+            if (p.kind === "duck") p.face = ang - Math.atan2(templates.duck.fwd.x, templates.duck.fwd.z);
+            else p.mesh.rotation.y = ang + R.musaTurn;
+          }
           animateBeside(p, dt, t);
-          if (p.z < carZ - R.behind) removeRoadProp(i);
+          // beside the track as it bends / climbs away past its straight (as aboutTrack.js's shader)
+          const zr = p.z - carZ;
+          const far = Math.max(Math.abs(zr) - (car.straight || 13), 0);
+          p.mesh.position.x = p.x + (car.bend || 0) * far * far * 0.006 * Math.sign(zr);
+          p.mesh.position.y = p.y0 + (car.hill || 0) * far * far * 0.003;
+          if (p.z < carZ - R.besideBehind) removeRoadProp(i);
           continue;
         }
         p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);

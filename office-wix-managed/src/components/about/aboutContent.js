@@ -41,7 +41,7 @@ export const ABOUT_SECTIONS = [
     align: "right",
     look: { ...LOOK, accent: 0x6d7bff, accent2: 0xff4fd8 },
     car: { x: -0.45, y: -0.82, scale: 0.9 }, // low: musa and the ducks pass under the text (was x -0.5, y -0.42, scale 1)
-    track: { ...TRACK, yaw: 62, bend: 0.4, look: [0.7, 0.8, 0] }, // from the track's side: musa and the ducks, on its far side, face you (yaw was 16, bend 1: their backs)
+    track: { ...TRACK, yaw: 30, bend: 0.4, look: [0.7, 0.8, 0] }, // down the track: musa and the ducks (turned to you) left behind, getting smaller into the distance (yaw was 62: side on, they ran off the frame's side)
     env: [],
     road: ["ducks", "musa"],
   },
@@ -51,8 +51,9 @@ export const ABOUT_SECTIONS = [
     nav: "Rooms",
     align: "left",
     look: { ...LOOK, accent: 0xff8a3d, accent2: 0xff3d6e },
-    car: { x: 0.5, y: -0.45, scale: 0.95 },
-    track: { ...TRACK, yaw: -16, tilt: 20, speed: 7, bend: -0.8, hill: 0.4, look: [0.4, 0, 1] },
+    // the cups and the crash in the middle of the screen, the text above them (car was x 0.5, y -0.45; yaw -16, bend -0.8)
+    car: { x: 0, y: -0.5, scale: 0.95 },
+    track: { ...TRACK, yaw: -4, tilt: 20, speed: 7, bend: -0.3, hill: 0.4, look: [0.4, 0, 1] },
     env: [],
     road: ["pyramid"],
   },

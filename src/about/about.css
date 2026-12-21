@@ -621,9 +621,10 @@
   }
 }
 
-/* the idea: its text up top, clear of musa and the ducks by the track below it */
+/* the idea and the rooms: their text up top, clear of musa and the ducks / the cups by the track below it */
 @media (min-width: 761px) and (min-aspect-ratio: 1/1) {
-  .about-s-idea .about-sticky {
+  .about-s-idea .about-sticky,
+  .about-s-worlds .about-sticky {
     align-items: flex-start;
     padding-top: 13vh;
   }

@@ -895,7 +895,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     _rigInv.copy(rig.matrixWorld).invert();
     camLocal.copy(camera.position).applyMatrix4(_rigInv);
     const farSide = Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1;
-    props.update(sdt, time, { sections, sectionV, sectionIndexOf, distance, car: { half: carHalf, width: cur.track.width, farSide, cam: camLocal, pending: Math.abs(progress * S.travelPerSection - travelEased) } });
+    props.update(sdt, time, { sections, sectionV, sectionIndexOf, distance, car: { half: carHalf, width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight, farSide, cam: camLocal, pending: Math.abs(progress * S.travelPerSection - travelEased) } });
     rockets.update(dt);
     // the letters getting out of a flying rocket's way
     for (const rp of rockets.flyingPositions()) {
