@@ -12,7 +12,9 @@ export const ABOUT_HAND = {
   file: "about/about-office-props.glb",
   length: 3.8, // the hand's length (the car is 3.6)
   turn: 0, // rad about its height: its fingers along the track (+Z)
-  env: 1.4, // the room reflections on it (it's dark: lit up by them)
+  env: 0.5, // the room reflections on it (more wash its colour out)
+  specular: 0.5, // its shine (the model's is 2: the whole hand pale)
+  glow: { color: 0x0f8a2c, intensity: 0.35 }, // a green glow of its own, so it reads in the dark (its colour kept)
   walkSpeed: 1.5, // its walk clip's speed
   enter: 1.6, // s: coming in from far behind
   from: 26, // it starts this far behind the car …
@@ -20,8 +22,8 @@ export const ABOUT_HAND = {
   lunge: 2.4, // s per lunge
   weave: 0.5, // its sway across the track
   fxScale: 1.7, // the office walk's additions scaled up this much
-  fx: { emberBrightness: 2, boltCore: 1.4, boltGlow: 0.5, boltWidth: 0.2, strikeEvery: [1.2, 2.2], smokeBrightness: 0.7, rushBrightness: 0.6, smokeOpacity: 0.1, rushOpacity: 0.09, flashLight: 12, trailLight: 5 },
-  flame: { count: 320, radius: 0.32, height: 1.7, speed: [0.7, 1.5], size: 90, ignite: 0.45, light: 70, lightDistance: 12 },
+  fx: { emberBrightness: 2, boltCore: 1.4, boltGlow: 0.5, boltWidth: 0.2, strikeEvery: [1.2, 2.2], smokeBrightness: 0.7, rushBrightness: 0.6, smokeOpacity: 0.05, rushOpacity: 0.04, flashLight: 12, trailLight: 5 },
+  flame: { count: 320, radius: 0.32, height: 1.7, speed: [0.7, 1.5], size: 90, ignite: 0.45, light: 22, lightDistance: 9 },
 };
 
 function settingsFor(H) {
@@ -52,7 +54,14 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
     if (!hand) return;
     hand.traverse((o) => {
       if (o.isSkinnedMesh) o.frustumCulled = false;
-      if (o.isMesh && o.material) o.material.envMapIntensity = H.env;
+      if (o.isMesh && o.material) {
+        o.material.envMapIntensity = H.env;
+        if (o.material.specularColor) o.material.specularColor.setScalar(H.specular);
+        if (o.material.emissive) {
+          o.material.emissive.set(H.glow.color);
+          o.material.emissiveIntensity = H.glow.intensity;
+        }
+      }
     });
     const inner = new THREE.Group();
     inner.add(hand);
@@ -142,6 +151,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       on += (weight - on) * (1 - Math.exp(-4 * dt));
       const active = loaded && on > 0.02;
       group.visible = active;
+      fxFrame.visible = active; // (its sprites and lights stay out of the other sections)
       if (!active) {
         if (wasOn) fx.update(dt, 0, null, 0, null);
         wasOn = false;

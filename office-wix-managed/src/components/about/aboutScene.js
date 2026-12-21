@@ -1,6 +1,6 @@
 /**
  * The about page's 3D scene: the game's car (car-game20.glb) driving on a track of light (aboutTrack.js, a shader:
- * no road, just its glow) in the dark, a quiet swarm of shaded balls behind it. The camera stays put; the car sits
+ * no road, just its glow) in the dark; now and then a swarm of shaded balls (aboutBalls.js). The camera stays put; the car sits
  * on a plane `planeDist` in front of it beside the page's text, the track running through it at each section's
  * angle and flowing under it as it drives (blended between sections as you scroll). What waits on the track (the
  * rooms' ducks, musa, cup pyramid: aboutProps.js) the car runs into and throws aside; the rooms' characters dropped
@@ -20,6 +20,7 @@ import { CAR_ROCKET_LAUNCHER, CAR_ROCKET_LAUNCHER_PARTS } from "../game/carRocke
 import { createMeetingRoomRockets, MR_ROCKETS } from "../meeting-room/meetingRoomRockets.js";
 import { createAboutTrack, ABOUT_TRACK } from "./aboutTrack.js";
 import { createAboutEnv } from "./aboutEnv.js";
+import { createAboutBalls } from "./aboutBalls.js";
 import { createAboutHand } from "./aboutHand.js";
 import { createAboutProps } from "./aboutProps.js";
 
@@ -39,7 +40,6 @@ export const ABOUT_SCENE = {
   bloom: { strength: 0.6, radius: 0.55, threshold: 0.85 },
   envIntensity: 0.4, // the room reflections on the car
   pixelRatioMax: 2,
-  cloudDepth: 3, // the balls' swarm this far behind the text's plane
   parallax: { tilt: 0.02, ease: 3 }, // rad the track turns with the mouse
   wheelSpin: { travel: 1.6, max: 30 }, // the wheels: rad per unit driven; cap (rad/s)
   wireEdgeAngle: 28,
@@ -87,7 +87,6 @@ const WHEELS = [
 ];
 const COLLIDER_NAME = /^canon-/;
 const LOOK_KEYS = ["lights", "wire", "explode"];
-const CLOUD_KEYS = ["x", "y", "size", "swirl"];
 const CAR_KEYS = ["x", "y", "scale"];
 const TRACK_KEYS = ["yaw", "tilt", "speed", "width", "bend", "hill", "l0", "l1", "l2"];
 const trackOf = (s) => ({ ...s.track, l0: s.track.look[0], l1: s.track.look[1], l2: s.track.look[2] });
@@ -193,7 +192,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   };
 
   const loader = new GLTFLoader();
-  const track = createAboutTrack(THREE, scene);
+  const track = createAboutTrack(THREE);
+  const balls = createAboutBalls(THREE, scene);
   const props = createAboutProps({ THREE, scene, loader, base, text });
   props.setView(view);
 
@@ -215,10 +215,9 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   // ---- the blend
   const rocketsIndex = sections.findIndex((s) => s.rockets);
   const tracks = sections.map(trackOf);
-  const target = { look: {}, cloud: {}, car: {}, track: {} };
-  const cur = { look: {}, cloud: {}, car: {}, track: {} };
+  const target = { look: {}, car: {}, track: {} };
+  const cur = { look: {}, car: {}, track: {} };
   for (const k of LOOK_KEYS) target.look[k] = cur.look[k] = sections[0].look[k];
-  for (const k of CLOUD_KEYS) target.cloud[k] = cur.cloud[k] = sections[0].cloud[k];
   for (const k of CAR_KEYS) target.car[k] = cur.car[k] = sections[0].car[k];
   for (const k of TRACK_KEYS) target.track[k] = cur.track[k] = tracks[0][k];
   const accents = sections.map((s) => new THREE.Color(s.look.accent));
@@ -242,7 +241,6 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   let shake = 0;
   let bloomKick = 0;
   let screenFlash = 0;
-  const cloudWorld = { x: 0, y: 0, z: -D - S.cloudDepth, spread: 4, swirl: 0.3 };
 
   // ---- the rockets: the car's launcher firing at the heading
   let rocketAim = null; // { x } the next shot's spot on the heading
@@ -356,7 +354,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sc = view.toScreen(p);
     text.impulse(sc.x, sc.y, H.textRadius, H.textStrength);
     props.blast(p, H.propsRadius, H.propsStrength);
-    track.blast(p, H.ballsRadius, H.ballsStrength, cloudWorld);
+    balls.blast(p, H.ballsRadius, H.ballsStrength);
     newAim();
   }
 
@@ -557,7 +555,6 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const a = sections[i];
     const b = sections[j];
     for (const k of LOOK_KEYS) target.look[k] = a.look[k] + (b.look[k] - a.look[k]) * t;
-    for (const k of CLOUD_KEYS) target.cloud[k] = a.cloud[k] + (b.cloud[k] - a.cloud[k]) * t;
     for (const k of CAR_KEYS) target.car[k] = a.car[k] + (b.car[k] - a.car[k]) * t;
     for (const k of TRACK_KEYS) target.track[k] = tracks[i][k] + (tracks[j][k] - tracks[i][k]) * t;
     targetAccent.copy(accents[i]).lerp(accents[j], t);
@@ -580,7 +577,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
 
     blend(progress);
     const e = damp(S.ease, dt);
-    for (const g of ["look", "cloud", "car", "track"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
+    for (const g of ["look", "car", "track"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
     curAccent.lerp(accentOverride || targetAccent, e);
     curAccent2.lerp(accentOverride || targetAccent2, e);
     scrollVel *= Math.exp(-4 * dt);
@@ -594,12 +591,6 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     // the swarm
     mouse.sx += (mouse.x - mouse.sx) * damp(S.parallax.ease, dt);
     mouse.sy += (mouse.y - mouse.sy) * damp(S.parallax.ease, dt);
-    const kCloud = (D + S.cloudDepth) / D;
-    cloudWorld.x = cur.cloud.x * view.halfW * kCloud;
-    cloudWorld.y = cur.cloud.y * view.halfH * kCloud;
-    cloudWorld.spread = cur.cloud.size * view.halfH * kCloud;
-    cloudWorld.swirl = cur.cloud.swirl;
-    track.updateBalls(cloudWorld, curAccent, dt, time);
     accentL.color.copy(curAccent);
     accentR.color.copy(curAccent2);
     scene.background.copy(bg).lerp(curAccent, 0.03);
@@ -656,6 +647,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       rigMatrix: rig.matrixWorld,
       time,
     });
+    balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width });
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     carHalf.set(carDims.x / 2, carDims.y / 2, carDims.z / 2).multiplyScalar(0.92);
 
@@ -701,8 +693,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     mouse.y = (ev.clientY / window.innerHeight) * 2 - 1;
     const p = view.toPlane(ev.clientX, ev.clientY);
     props.setMouse(_m.set(p.x, p.y, -D));
-    const k = (D + S.cloudDepth) / D;
-    track.setMouse(_m.set(p.x * k, p.y * k, -D - S.cloudDepth));
+    balls.setMouse(_m.set(p.x, p.y, -D));
     // a quick sweep over the text shakes its letters
     const now = performance.now();
     const dtm = Math.max(now - mouse.lastT, 1);
@@ -717,7 +708,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   }
   function onPointerLeave() {
     props.setMouse(null);
-    track.setMouse(null);
+    balls.setMouse(null);
   }
   window.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointerleave", onPointerLeave);

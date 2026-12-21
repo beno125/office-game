@@ -7,8 +7,6 @@
  *   track     the track the car drives on (aboutTrack.js): yaw (deg: the way it drives, 0 = toward you, 90 = to the
  *             right, 180 = away), tilt (deg: the track's surface turned toward you), speed (units/s), width,
  *             bend / hill (it bending away sideways / up beyond the car), look [lanes, grid, liquid] (0..1 each)
- *   cloud     the balls' swarm: { x, y } its centre (share of the half width / height), size (share of the half
- *             height), swirl (0..1)
  *   env       the surroundings of the track (aboutEnv.js): "gates", "pillars", "city", "orbs", "floor" (one or more)
  *   chase     the office's green hand chases the car down the track, its flame lit (aboutHand.js)
  *   road      what waits on the track ahead for the car to run into, as the section comes on screen (the rooms'
@@ -28,7 +26,6 @@ export const ABOUT_SECTIONS = [
     car: { x: 0.45, y: -0.4, scale: 1 },
     track: { ...TRACK, yaw: 40, bend: 1.2, hill: 0.3, look: [1, 0, 0.6] },
     env: ["orbs"],
-    cloud: { x: 0.35, y: 0.25, size: 0.9, swirl: 0.4 },
     drop: ["duck"],
   },
   {
@@ -39,7 +36,6 @@ export const ABOUT_SECTIONS = [
     car: { x: -0.5, y: -0.42, scale: 1 },
     track: { ...TRACK, yaw: 62, bend: -1.2, look: [0.7, 0.8, 0] },
     env: ["gates"],
-    cloud: { x: -0.5, y: 0.3, size: 0.6, swirl: 0.3 },
     road: ["ducks", "musa"],
   },
   {
@@ -50,7 +46,6 @@ export const ABOUT_SECTIONS = [
     car: { x: 0.5, y: -0.45, scale: 0.95 },
     track: { ...TRACK, yaw: 18, tilt: 20, speed: 7, bend: 1, hill: 0.4, look: [0.4, 0, 1] },
     env: ["city"],
-    cloud: { x: 0.55, y: 0.2, size: 0.6, swirl: 0.25 },
     road: ["pyramid"],
   },
   {
@@ -61,7 +56,6 @@ export const ABOUT_SECTIONS = [
     car: { x: -0.45, y: -0.2, scale: 1 },
     track: { ...TRACK, yaw: -22, tilt: 24, speed: 0, bend: 0.6, look: [0, 1, 0.15] },
     env: ["floor"],
-    cloud: { x: -0.4, y: 0.1, size: 0.8, swirl: 0.15 },
   },
   {
     id: "three",
@@ -72,7 +66,6 @@ export const ABOUT_SECTIONS = [
     car: { x: 0.62, y: -0.15, scale: 0.8 },
     track: { ...TRACK, yaw: -72, tilt: 16, speed: 1.5, bend: -0.8, look: [1, 0, 0.5] },
     env: ["pillars"],
-    cloud: { x: 0.5, y: 0.3, size: 0.7, swirl: 0.45 },
     rockets: true,
   },
   {
@@ -83,18 +76,17 @@ export const ABOUT_SECTIONS = [
     car: { x: 0, y: -0.8, scale: 0.6 },
     track: { ...TRACK, yaw: -42, tilt: 22, speed: 8, bend: 0.5, hill: 0.6, look: [0.6, 0.4, 0.4] },
     env: ["gates", "floor"],
-    cloud: { x: 0, y: 0.1, size: 1.1, swirl: 0.3 },
   },
   {
     id: "play",
     nav: "Play",
     align: "center",
-    look: { ...LOOK, accent: 0x8b5cff, accent2: 0xff4fd8 },
+    // the hand's greens (its flame 0x59ff5f, its lightning): the track and its surroundings in them
+    look: { ...LOOK, accent: 0x3dff6e, accent2: 0x14d9a4 },
     car: { x: 0, y: -0.12, scale: 0.85 },
     track: { ...TRACK, yaw: -38, tilt: 18, speed: 10, bend: 0, hill: 0.9, look: [1, 0, 1] },
     env: ["orbs", "pillars"],
     chase: true,
-    cloud: { x: 0, y: 0.25, size: 0.9, swirl: 0.6 },
   },
 ];
 

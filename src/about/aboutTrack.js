@@ -5,7 +5,6 @@
  * ends (`bend` / `hill`), flowing under the car as it drives (`distance`). Each section blends its own look in
  * (aboutContent.js `track.look`: lanes / grid / liquid). Built in the track's own frame: the car at its origin
  * facing +Z, the track's surface at y = 0.
- * And a quiet swarm of shaded balls behind it all (Lusion-like), pushed by the mouse and by the blasts.
  */
 export const ABOUT_TRACK = {
   length: 150, // the ribbon's length (half each side of the car)
@@ -13,18 +12,7 @@ export const ABOUT_TRACK = {
   straight: 13, // straight this far each side of the car (where the things on it sit), bending beyond
   fade: [26, 68], // it fades out from this far to this far from the car (the track's frame)
   near: [4, 10], // … and in from this close to the camera to this (world units: it doesn't run into your face)
-  balls: {
-    count: 420, // (half on small screens)
-    glowing: 14,
-    size: [0.01, 0.075],
-    spreadShare: 0.45,
-    depth: 0.7,
-    spring: 3,
-    damping: 1.8,
-    mouseRadius: 1.8,
-    mousePush: 6,
-    tint: 0.1,
-  },
+
 };
 
 const trackVertex = /* glsl */ `
@@ -108,15 +96,7 @@ const trackFragment = /* glsl */ `
     gl_FragColor = vec4(col + vec3(0.012, 0.012, 0.02), alpha);
   }`;
 
-function gauss() {
-  let u = 0;
-  let v = 0;
-  while (u === 0) u = Math.random();
-  while (v === 0) v = Math.random();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
-
-export function createAboutTrack(THREE, scene, T = ABOUT_TRACK) {
+export function createAboutTrack(THREE, T = ABOUT_TRACK) {
   // ---- the ribbon (in the track's frame: added by the scene)
   const geo = new THREE.PlaneGeometry(1, T.length, 1, T.segments);
   geo.rotateX(-Math.PI / 2); // lying flat, its length along z
@@ -147,40 +127,6 @@ export function createAboutTrack(THREE, scene, T = ABOUT_TRACK) {
   ribbon.renderOrder = -1;
   ribbon.position.y = 0.005;
 
-  // ---- the balls
-  const B = T.balls;
-  const count = window.innerWidth < 760 ? Math.round(B.count / 2) : B.count;
-  const glowN = Math.min(B.glowing, count);
-  const ballGeo = new THREE.IcosahedronGeometry(1, 2);
-  const ballMat = new THREE.MeshStandardMaterial({ color: 0x9a9ea8, roughness: 0.5, metalness: 0.1, envMapIntensity: 0.35 });
-  const glowBallMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-  const balls = new THREE.InstancedMesh(ballGeo, ballMat, count - glowN);
-  const glowBalls = new THREE.InstancedMesh(ballGeo, glowBallMat, glowN);
-  balls.frustumCulled = glowBalls.frustumCulled = false;
-  scene.add(balls, glowBalls);
-  const ball = Array.from({ length: count }, (_, i) => {
-    const glow = i >= count - glowN;
-    const r = B.size[0] + Math.pow(Math.random(), glow ? 1.2 : 3) * (B.size[1] - B.size[0]);
-    return {
-      hx: gauss() * B.spreadShare,
-      hy: gauss() * B.spreadShare,
-      hz: Math.max(-2.2, Math.min(2.2, gauss())) * B.spreadShare * B.depth,
-      r,
-      sp: 0.4 + Math.random() * 0.9,
-      ph: Math.random() * Math.PI * 2,
-      dx: 0,
-      dy: 0,
-      dz: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-    };
-  });
-  const o = new THREE.Object3D();
-  const mouseW = new THREE.Vector3(1e6, 0, 0);
-  const tmp = new THREE.Color();
-  let swirlAngle = 0;
-
   return {
     ribbon,
     /** The track's look: { width, bend, hill, look: Vector3 }, its accents, how far driven, alpha. */
@@ -195,64 +141,6 @@ export function createAboutTrack(THREE, scene, T = ABOUT_TRACK) {
       u.uAlpha.value = alpha;
       u.uAccent.value.copy(accent);
       u.uAccent2.value.copy(accent2);
-    },
-    /** The swarm: cloud { x, y, z, spread, swirl } in world units. */
-    updateBalls(cloud, accent, dt, t) {
-      ballMat.color.setRGB(0.4, 0.41, 0.44).lerp(accent, B.tint);
-      glowBallMat.color.copy(tmp.setRGB(1.2, 1.2, 1.25).lerp(accent, 0.25));
-      swirlAngle += dt * (0.04 + cloud.swirl * 0.25);
-      const S = cloud.spread;
-      const h = Math.min(dt, 1 / 30);
-      for (let i = 0; i < count; i++) {
-        const p = ball[i];
-        const a = swirlAngle * p.sp + p.ph * 0.1;
-        const ca = Math.cos(a);
-        const sa = Math.sin(a);
-        const wob = Math.sin(t * 0.6 * p.sp + p.ph) * 0.05;
-        const x = (p.hx * ca - p.hz * sa) * S + cloud.x;
-        const z = (p.hx * sa + p.hz * ca) * S + cloud.z;
-        const y = (p.hy + wob) * S + cloud.y;
-        const mx = x + p.dx - mouseW.x;
-        const my = y + p.dy - mouseW.y;
-        const md = Math.hypot(mx, my);
-        if (md < B.mouseRadius) {
-          const k = (1 - md / B.mouseRadius) * B.mousePush * h * 6;
-          p.vx += (mx / (md + 1e-3)) * k;
-          p.vy += (my / (md + 1e-3)) * k;
-        }
-        p.vx += (-B.spring * p.dx - B.damping * p.vx) * h;
-        p.vy += (-B.spring * p.dy - B.damping * p.vy) * h;
-        p.vz += (-B.spring * p.dz - B.damping * p.vz) * h;
-        p.dx += p.vx * h;
-        p.dy += p.vy * h;
-        p.dz += p.vz * h;
-        o.position.set(x + p.dx, y + p.dy, z + p.dz);
-        o.scale.setScalar(p.r);
-        o.updateMatrix();
-        if (i < count - glowN) balls.setMatrixAt(i, o.matrix);
-        else glowBalls.setMatrixAt(i - (count - glowN), o.matrix);
-      }
-      balls.instanceMatrix.needsUpdate = true;
-      glowBalls.instanceMatrix.needsUpdate = true;
-    },
-    setMouse(v) {
-      if (v) mouseW.copy(v);
-      else mouseW.set(1e6, 0, 0);
-    },
-    /** A blast at `point` (world): balls within `radius` thrown out from it. */
-    blast(point, radius, strength, cloud) {
-      const S = cloud.spread;
-      for (const p of ball) {
-        const x = p.hx * S + cloud.x + p.dx - point.x;
-        const y = p.hy * S + cloud.y + p.dy - point.y;
-        const z = p.hz * S + cloud.z + p.dz - point.z;
-        const d = Math.hypot(x, y, z);
-        if (d > radius) continue;
-        const k = (strength * (1 - d / radius)) / (d + 0.3);
-        p.vx += x * k;
-        p.vy += y * k;
-        p.vz += z * k;
-      }
     },
   };
 }
