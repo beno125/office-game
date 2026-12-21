@@ -44,7 +44,7 @@ export const ABOUT_PROPS = {
     eyes: { r: 0.075, pupil: 0.042, apart: 0.09, up: 0.1, back: 0.07 }, // × the duck's height: their size, spacing, place by its beak
     musaOut: 1.6, // musa this far past the edge (the ducks and musa on the track's far side: facing you)
     musaTurn: 0, // rad: its own turn so it faces the track
-    wave: { reach: 6, rock: 0.32, speed: 9, hop: 0.12 }, // it waves while the car is within this far: rocking (rad), how fast (rad/s), hopping (× its height) // a thing the car hits: thrown up (units/s), aside, ahead (× the car's speed), spun (rad/s)
+    wave: { reach: 6, hz: 2.2, arm: 0.12, forearm: 0.42 }, // it waves its raised hand while the car is within this far (as the office's: its arm about the shoulder, its forearm about the elbow; rad, Hz); its body still (was rocking and hopping whole) // a thing the car hits: thrown up (units/s), aside, ahead (× the car's speed), spun (rad/s)
   },
 };
 
@@ -421,9 +421,45 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     roadProps.push({ kind: "duck", body: null, mesh: holder, inner: mesh, face, eyes, x, z, y0: holder.position.y, section: placing });
   }
   /** Musa beside the track at (x, z), facing it: it waves hello as the car goes by. */
+  /**
+   * Musa's wave, as the office's (officeSceneModule.js MUSA_ANIM): one mesh with no bones, so its raised arm turns
+   * about the shoulder and its forearm about the elbow in its vertex shader, soft weights keeping it smooth. Mesh-local
+   * units (its up is -z, x across). Its own material (the musas dropped on the text don't wave with it).
+   */
+  const MUSA_ARM = { shoulder: [-2.1, 0.3], elbow: [-3.1, -1.0], armX: [-2.0, -2.45], armZ: [0.7, 0.2], forearmX: [-2.3, -2.6], forearmZ: [-0.9, -1.4] };
+  function musaWaving(root) {
+    const u = { uMusaArm: { value: 0 }, uMusaForearm: { value: 0 } };
+    const A = MUSA_ARM;
+    const f = (v) => v.toFixed(3);
+    const glsl = `
+      uniform float uMusaArm, uMusaForearm;
+      vec2 musaRot(vec2 p, vec2 c, float a) { float s = sin(a), k = cos(a); p -= c; return c + vec2(k * p.x - s * p.y, s * p.x + k * p.y); }
+      vec3 musaDeform(vec3 p, vec3 rest, float isPoint) {
+        float wArm = smoothstep(${f(A.armX[0])}, ${f(A.armX[1])}, rest.x) * smoothstep(${f(A.armZ[0])}, ${f(A.armZ[1])}, rest.z);
+        float wFore = smoothstep(${f(A.forearmX[0])}, ${f(A.forearmX[1])}, rest.x) * smoothstep(${f(A.forearmZ[0])}, ${f(A.forearmZ[1])}, rest.z);
+        p.xz = musaRot(p.xz, vec2(${f(A.elbow[0])}, ${f(A.elbow[1])}) * isPoint, uMusaForearm * wFore);
+        p.xz = musaRot(p.xz, vec2(${f(A.shoulder[0])}, ${f(A.shoulder[1])}) * isPoint, uMusaArm * wArm);
+        return p;
+      }`;
+    root.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      const m = o.material.clone();
+      m.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, u);
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\n" + glsl)
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = musaDeform(transformed, position, 1.0);")
+          .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nobjectNormal = normalize(musaDeform(objectNormal, position, 0.0));");
+      };
+      m.customProgramCacheKey = () => "aboutMusaWave";
+      o.material = m;
+    });
+    return u;
+  }
   function musaBeside(x, z) {
     const h = P.roadSizes.musa;
     const mesh = templates.musa.proto.clone(true);
+    const arm = musaWaving(mesh);
     mesh.scale.setScalar(h);
     mesh.position.y = h / 2;
     const rocker = new THREE.Group(); // rocks about its feet
@@ -433,7 +469,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     holder.rotation.y = (x > 0 ? -Math.PI / 2 : Math.PI / 2) + R.musaTurn;
     holder.add(rocker);
     roadGroup.add(holder);
-    roadProps.push({ kind: "musa", body: null, mesh: holder, rocker, h, x, z, y0: 0, section: placing, waveT: 0 });
+    roadProps.push({ kind: "musa", body: null, mesh: holder, rocker, arm, h, x, z, y0: 0, section: placing, waveT: 0 });
   }
   const _toCar = new THREE.Vector3();
   const _inv = new THREE.Quaternion();
@@ -461,10 +497,11 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     } else if (p.kind === "musa") {
       const W = R.wave;
       const on = Math.max(0, 1 - Math.abs(dz) / W.reach);
-      p.waveT += dt * W.speed;
+      p.waveT += dt;
       const k = on * on * (3 - 2 * on);
-      p.rocker.rotation.z = Math.sin(p.waveT) * W.rock * k;
-      p.rocker.position.y = Math.abs(Math.sin(p.waveT)) * W.hop * p.h * k;
+      const w = Math.sin(p.waveT * W.hz * Math.PI * 2) * k;
+      p.arm.uMusaArm.value = w * W.arm;
+      p.arm.uMusaForearm.value = w * W.forearm;
     }
   }
   let farSide = 1; // the track's side away from the camera (its things face you from there)
