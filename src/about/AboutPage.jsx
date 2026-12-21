@@ -3,6 +3,7 @@ import { ABOUT_SECTIONS, ABOUT_STACK } from "./aboutContent.js";
 import { createAboutScene } from "./aboutScene.js";
 import { createAboutText } from "./aboutText.js";
 import { SCENE_ROUTES } from "../game/sceneRoutes.js";
+import { loadWixFonts } from "../game/ui/fonts.js";
 import "./about.css";
 
 /** A section's text comes in this close to its place (in screen heights). */
@@ -31,6 +32,7 @@ export default function AboutPage() {
 
   useEffect(() => {
     const text = createAboutText(rootRef.current);
+    loadWixFonts(); // the entry page's fonts
     const scene = createAboutScene({
       canvas: canvasRef.current,
       sections: ABOUT_SECTIONS,

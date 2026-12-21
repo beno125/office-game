@@ -14,7 +14,10 @@
   overflow: hidden;
   background: #05060a;
   color: var(--ink);
-  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* the entry page's fonts (game/ui/tokens.css, loaded by game/ui/fonts.js): Display for headlines, Text for the rest */
+  --font-display: "Wix Madefor Display", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-text: "Wix Madefor Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-text);
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -58,7 +61,8 @@
 .about-wordmark {
   color: var(--ink);
   text-decoration: none;
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-weight: 800;
   font-size: 15px;
   letter-spacing: 0.32em;
 }
@@ -225,7 +229,7 @@
 .about-kicker {
   display: inline-block;
   margin-bottom: 18px;
-  font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 600 12px/1 var(--font-text);
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--accent);
@@ -234,7 +238,8 @@
 
 .about-title {
   margin: 0 0 22px;
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-weight: 800;
   font-size: clamp(3.6rem, 11vw, 9.5rem);
   line-height: 0.86;
   letter-spacing: -0.055em;
@@ -247,6 +252,7 @@
 
 .about-panel h2 {
   margin: 0 0 18px;
+  font-family: var(--font-display);
   font-weight: 800;
   font-size: clamp(2rem, 4.6vw, 3.8rem);
   line-height: 1;
@@ -347,8 +353,9 @@
 .about-card strong {
   display: block;
   margin-bottom: 6px;
+  font-family: var(--font-display);
   font-size: 17px;
-  font-weight: 750;
+  font-weight: 700;
   color: var(--c);
 }
 
@@ -555,7 +562,8 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 500 11px/1 var(--font-text);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--ink-3);

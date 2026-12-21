@@ -336,9 +336,16 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     body.sleep();
     roadWorld.addBody(body);
     roadGroup.add(mesh);
-    roadProps.push({ body, mesh, kicked: false });
+    roadProps.push({ body, mesh, kicked: false, section: placing });
   }
 
+  let placing = -1; // the section whose things are being placed
+  function removeRoadProp(i) {
+    const p = roadProps[i];
+    roadWorld.removeBody(p.body);
+    roadGroup.remove(p.mesh);
+    roadProps.splice(i, 1);
+  }
   function placeRoad(items, width) {
     let z = carZ + R.ahead;
     for (const item of items) {
@@ -416,8 +423,15 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
           if (v > 0.85 && !armed.get(i)) {
             armed.set(i, true);
             (s.drop || []).forEach((kind, k) => queue.push({ at: clock + 0.25 + k * P.dropEvery, kind, section: i }));
-            if (s.road) placeRoad(s.road, car.width);
-          } else if (v < 0.2 && armed.get(i)) armed.set(i, false);
+            if (s.road) {
+              placing = i;
+              placeRoad(s.road, car.width);
+            }
+          } else if (v < 0.2 && armed.get(i)) {
+            armed.set(i, false);
+            // its section gone: what it left on the track goes with it
+            for (let k = roadProps.length - 1; k >= 0; k--) if (roadProps[k].section === i) removeRoadProp(k);
+          }
         });
       }
       for (let k = queue.length - 1; k >= 0; k--) {
@@ -479,11 +493,7 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
         const p = roadProps[i];
         p.mesh.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
         p.mesh.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
-        if (p.body.position.z < carZ - R.behind || p.body.position.y < -14) {
-          roadWorld.removeBody(p.body);
-          roadGroup.remove(p.mesh);
-          roadProps.splice(i, 1);
-        }
+        if (p.body.position.z < carZ - R.behind || p.body.position.y < -14) removeRoadProp(i);
       }
     },
   };

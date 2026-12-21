@@ -18,7 +18,9 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { CAR_ROCKET_LAUNCHER, CAR_ROCKET_LAUNCHER_PARTS } from "../game/carRocketLauncher.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "../meeting-room/meetingRoomRockets.js";
-import { createAboutTrack } from "./aboutTrack.js";
+import { createAboutTrack, ABOUT_TRACK } from "./aboutTrack.js";
+import { createAboutEnv } from "./aboutEnv.js";
+import { createAboutHand } from "./aboutHand.js";
 import { createAboutProps } from "./aboutProps.js";
 
 export const ABOUT_SCENE = {
@@ -38,7 +40,7 @@ export const ABOUT_SCENE = {
   envIntensity: 0.4, // the room reflections on the car
   pixelRatioMax: 2,
   cloudDepth: 3, // the balls' swarm this far behind the text's plane
-  parallax: { tilt: 0.05, ease: 3 }, // rad the track turns with the mouse
+  parallax: { tilt: 0.02, ease: 3 }, // rad the track turns with the mouse
   wheelSpin: { travel: 1.6, max: 30 }, // the wheels: rad per unit driven; cap (rad/s)
   wireEdgeAngle: 28,
   wireDarken: 0.88,
@@ -47,7 +49,7 @@ export const ABOUT_SCENE = {
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the rockets at the heading
-  rockets: { fireEvery: [1.5, 2.3], firstShot: [0.5, 0.9], aimDeg: 25, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
+  rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimDeg: 25, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
     textStrength: 1500, // … this hard (px/s at the centre)
@@ -202,6 +204,10 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   rig.add(track.ribbon, props.roadGroup);
   const carRoot = new THREE.Group();
   rig.add(carRoot);
+  const env = createAboutEnv(THREE);
+  rig.add(env.group);
+  const hand = createAboutHand({ THREE, rig, loader, base });
+  const chaseIndex = sections.findIndex((s) => s.chase);
   let car = null;
   const carCtx = { car: carRoot };
   const carDims = new THREE.Vector3(1, 1, S.carLength);
@@ -241,7 +247,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   // ---- the rockets: the car's launcher firing at the heading
   let rocketAim = null; // { x } the next shot's spot on the heading
   const aimCtx = {};
-  const rocketsOn = () => rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.85 && !drive && car && car.launcherOn;
+  const rocketsOn = () => rocketsIndex >= 0 && sectionV[rocketsIndex] > S.rockets.onAt && !drive && car && car.launcherOn;
   const newAim = () => {
     const line = props.headingLine(rocketsIndex);
     rocketAim = line ? { x: line.left + 0.3 + Math.random() * Math.max(line.right - line.left - 0.6, 0.1) } : null;
@@ -624,7 +630,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     rig.position.y += (cy - rig.position.y) * pe;
     rig.rotation.set(
       THREE.MathUtils.degToRad(cur.track.tilt) + mouse.sy * S.parallax.tilt,
-      THREE.MathUtils.degToRad(cur.track.yaw) + mouse.sx * S.parallax.tilt + Math.sin(time * 0.5) * 0.03,
+      THREE.MathUtils.degToRad(cur.track.yaw) + mouse.sx * S.parallax.tilt,
       0,
     );
     rig.scale.setScalar(scale);
@@ -640,6 +646,17 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       }
     }
     rig.updateMatrixWorld();
+    env.update({
+      sections,
+      progress: travelEased / S.travelPerSection,
+      distance,
+      track: { width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight },
+      accent: curAccent,
+      accent2: curAccent2,
+      rigMatrix: rig.matrixWorld,
+      time,
+    });
+    hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     carHalf.set(carDims.x / 2, carDims.y / 2, carDims.z / 2).multiplyScalar(0.92);
 
     if (car) {
