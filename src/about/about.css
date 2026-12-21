@@ -2,6 +2,7 @@
 
 .about-root {
   --accent: #8b5cff;
+  --flash: 0;
   --progress: 0;
   --ink: #f4f2ff;
   --ink-2: rgba(232, 228, 255, 0.72);
@@ -193,6 +194,14 @@
   justify-content: flex-end;
 }
 
+.about-section[data-align="right"] .about-panel {
+  --side: 1;
+}
+
+.about-section[data-align="center"] .about-panel {
+  --slide: 0px;
+}
+
 .about-section[data-align="center"] .about-sticky {
   justify-content: center;
   text-align: center;
@@ -201,9 +210,10 @@
 .about-panel {
   max-width: 520px;
   pointer-events: auto;
+  --slide: 90px; /* it slides in sideways (Lusion-like), from its own side */
   opacity: var(--v);
-  transform: translateY(calc((1 - var(--v)) * 46px));
-  filter: blur(calc((1 - var(--v)) * 6px));
+  transform: translate3d(calc((1 - var(--v)) * var(--slide) * var(--side, -1) * var(--dir, 1)), 0, 0);
+  filter: blur(calc((1 - var(--v)) * 4px));
   text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55);
   will-change: opacity, transform;
 }
@@ -315,65 +325,6 @@
 }
 
 /* worlds */
-
-.about-world-count {
-  margin-bottom: 10px;
-  font: 500 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--ink-3);
-}
-
-.about-world-count strong {
-  color: var(--ink);
-  font-size: 22px;
-}
-
-.about-swap {
-  animation: about-swap 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes about-swap {
-  from { opacity: 0; transform: translateY(18px); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: none; }
-}
-
-.about-world-list {
-  display: flex;
-  gap: 18px;
-  margin: 26px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.about-world-list li {
-  position: relative;
-  padding-top: 12px;
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-  transition: color 0.4s ease;
-}
-
-.about-world-list li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.15);
-}
-
-.about-world-list li.is-active {
-  color: var(--ink);
-}
-
-.about-world-list li.is-active::before {
-  background: var(--c);
-  box-shadow: 0 0 10px var(--c);
-}
-
-/* stack */
 
 .about-cards {
   display: grid;
@@ -581,5 +532,72 @@
 @media (min-width: 761px) and (min-aspect-ratio: 1/1) {
   .about-section[data-align="right"] .about-sticky {
     padding-right: clamp(90px, 10vw, 160px);
+  }
+}
+
+/* --- the text as pieces the scene throws about (aboutText.js) --- */
+.about-word {
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+}
+.about-letter {
+  display: inline-block;
+  will-change: transform;
+}
+
+/* --- the grid of crosses over the screen, the HUD, the hit's flash --- */
+.about-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.about-grid i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5px 0 0 -5px;
+  opacity: 0.4;
+  background:
+    linear-gradient(#fff, #fff) 50% 0 / 1px 100% no-repeat,
+    linear-gradient(#fff, #fff) 0 50% / 100% 1px no-repeat;
+}
+.about-hud {
+  position: absolute;
+  z-index: 4;
+  left: clamp(18px, 4vw, 48px);
+  bottom: clamp(18px, 4vh, 36px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.about-hud-count {
+  color: var(--ink);
+}
+.about-hud-ruler {
+  width: 120px;
+  height: 7px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 50% / calc(var(--progress) * 100%) 1px no-repeat,
+    repeating-linear-gradient(to right, rgba(255, 255, 255, 0.45) 0 1px, transparent 1px 10px);
+  transition: background-color 0.6s;
+}
+.about-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.35) 60%, transparent);
+  opacity: var(--flash);
+  mix-blend-mode: screen;
+}
+@media (max-width: 760px) {
+  .about-hud {
+    display: none;
   }
 }

@@ -1,11 +1,12 @@
 /**
- * The about page's 3D scene: the game's car (car-game20.glb) at the centre, the camera, the look and the set round
- * it following the page's scroll (ABOUT_SECTIONS' shots and stages, blended between sections and eased): each
- * section its own track and particles (aboutStages.js), the worlds section its worlds' props (aboutWorldProps.js:
- * the office's hand, duck and musa, the kitchen's cup pyramid the car drives through) and, in the meeting room, the
- * car firing its rockets at targets ahead with the game's own flight and blasts (meetingRoomRockets.js). Also the
- * mouse tilting the view, the wheels turning, a blueprint / exploded view, the roof's orange light bar, and driving
- * off at the end.
+ * The about page's 3D scene. The camera stays put, looking down an endless tunnel that streams toward it as you
+ * scroll (aboutTunnel.js: its build, colour and turn from each section, blended), a swarm of shaded balls drifting in
+ * front of it. The page's text stands in the 3D world on a plane `planeDist` in front of the camera
+ * (aboutProps.js): the game's car (car-game20.glb) sits on that plane beside it, posed by each section, and the
+ * rooms' characters land on the text and pile up there. In the section with `rockets` the car fires the meeting
+ * room's rockets (meetingRoomRockets.js, its own flight and blasts) at the heading: each hit throws the letters, the
+ * characters and the balls out, with a shockwave, a flash, sparks of light, a bloom kick and the camera shaken.
+ * Also: the car's orange roof light bar, its blueprint / exploded view, and driving off down the tunnel at the end.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -16,39 +17,57 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { CAR_ROCKET_LAUNCHER, CAR_ROCKET_LAUNCHER_PARTS } from "../game/carRocketLauncher.js";
 import { createMeetingRoomRockets, MR_ROCKETS } from "../meeting-room/meetingRoomRockets.js";
-import { createAboutStages } from "./aboutStages.js";
-import { createAboutWorldProps } from "./aboutWorldProps.js";
+import { createAboutTunnel } from "./aboutTunnel.js";
+import { createAboutProps } from "./aboutProps.js";
 
 export const ABOUT_SCENE = {
   carFile: "office-scene-optimized/car-game20.glb",
-  carLength: 4, // the car scaled to this long (world units)
-  fov: 34,
-  targetHeight: 0.3, // the camera aims this high up the car (× carLength)
-  ease: 2.6, // 1/s: how fast the scene follows the scroll
-  stageReach: 0.7, // a section's set is on within this much scroll of it (sections)
-  worldEase: 3, // 1/s: the worlds' sets swapping
-  follow: 0.7, // the camera follows the car this much along its runs (the kitchen's)
-  background: 0x05060a,
-  backgroundTint: 0.07, // the accent's share in the background
-  exposure: 0.9,
-  bloom: { strength: 0.55, radius: 0.5, threshold: 0.92 },
-  envIntensity: 0.4, // the room reflections on the car's materials
+  carLength: 3.6, // the car scaled to this long (world units) at scale 1
+  fov: 38,
+  planeDist: 14, // the text's plane: this far in front of the camera
+  narrowWidth: 6.4, // the car smaller on screens narrower than this (the plane's half width, world units)
+  portraitAspect: 0.8, // narrower than this (width / height): the phone layout, …
+  portraitCar: { xShare: 0.3, y: 0.3 }, // … the car up here (its x × this; y a share of the half height)
+  ease: 2.8, // 1/s: the scene following the scroll
+  reach: 0.7, // a section's tunnel build is on within this much scroll of it (sections)
+  travelPerSection: 34, // the tunnel streamed by per section scrolled (world units)
+  flowSpeed: 7, // … and on its own at flow 1 (units/s)
+  background: 0x050507,
+  fog: 0.017,
+  exposure: 0.95,
+  bloom: { strength: 0.6, radius: 0.55, threshold: 0.85 },
+  envIntensity: 0.4, // the room reflections on the car
   pixelRatioMax: 2,
-  sideShift: 2.7, // world units across the screen at side ±1
-  portraitLift: 0.75, // in portrait the car sits higher (text below it)
-  parallax: { az: 7, el: 3.5, ease: 3 }, // degrees at the screen's edges
-  idleSway: 0.06, // rad: the car turning a little to and fro
-  wheelSpin: { speed: 9, scroll: 0.0035, max: 30 }, // rad/s at speed 1, rad per px/s of scroll, cap
-  flow: 6, // the track streaming by at speed 1 (units/s)
-  wireEdgeAngle: 28, // degrees: the blueprint's edges (between faces at least this sharp)
-  wireDarken: 0.88, // how dark the car goes in blueprint
-  explodeDist: 0.75, // world units the parts move out at explode 1
-  rim: { intensity: 30, distance: 14 },
+  cloudDepth: 3, // the balls' swarm this far behind the text's plane
+  parallax: { tilt: 0.05, ease: 3 }, // rad the tunnel and swarm turn with the mouse
+  wheelSpin: { travel: 1.6, run: 16, max: 30 }, // rad per unit streamed; rad/s on its run; cap
+  wireEdgeAngle: 28,
+  wireDarken: 0.88,
+  explodeDist: 0.7,
   lightGlow: { front: 0xfff1d6, rear: 0xff2034, roof: 0xff7a14, exhaust: 0xff7a2a, intensity: 3.2, roofIntensity: 5 },
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
-  drive: { accel: 26, sec: 1.15 }, // units/s², s before it's done
-  rockets: { fireEvery: [1.6, 2.6], firstShot: [0.5, 0.9], range: [1.5, 8] }, // s, s, car lengths
-  shake: { blast: 0.18, decay: 5 }, // camera shake per blast (units), 1/s
+  drive: { accel: 60, sec: 1.0 }, // driving off down the tunnel: units/s², s before it's done
+  // the rockets at the heading
+  rockets: { fireEvery: [1.5, 2.3], firstShot: [0.5, 0.9], aimDeg: 25, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
+  hit: {
+    textRadius: 300, // px: letters and words thrown out within this …
+    textStrength: 1500, // … this hard (px/s at the centre)
+    propsRadius: 5.5, // characters thrown within this (world units) …
+    propsStrength: 10,
+    ballsRadius: 7,
+    ballsStrength: 4,
+    rings: [
+      { size: 7.5, sec: 0.55, width: 0.08 },
+      { size: 4.5, sec: 0.8, width: 0.16 },
+    ], // shockwaves: their final radius (world units), s, thickness (share)
+    flash: { size: 11, sec: 0.4 }, // the white flash at the hit
+    sparks: { count: 70, speed: [7, 24], life: [0.35, 0.85], gravity: 14, length: 0.05 }, // streaks of light
+    bloomKick: 1.6, // added to the bloom's strength, dying away …
+    bloomDecay: 3.5, // … (1/s)
+    shake: 0.32, // the camera's jolt (world units) …
+    shakeDecay: 4.5, // … (1/s)
+    screenFlash: 0.35, // the page's white flash (opacity)
+  },
 };
 
 const LIGHT_PARTS = {
@@ -65,64 +84,16 @@ const WHEELS = [
   ["wheelRl", "wheelCoverRl"],
   ["wheelRr", "wheelCoverRr"],
 ];
-/** The model's physics colliders (hidden in the game too). */
 const COLLIDER_NAME = /^canon-/;
-const SHOT_KEYS = ["az", "el", "dist", "side", "lights", "speed", "wire", "explode", "rocket", "dust", "sparks", "streaks"];
-const WORLD_SETS = ["office", "kitchen", "meeting"];
+const LOOK_KEYS = ["twist", "flow", "lights", "wire", "explode"];
+const CLOUD_KEYS = ["x", "y", "size", "swirl"];
+const CAR_KEYS = ["x", "y", "yaw", "tilt", "roll", "scale"];
 
 const smooth = (t) => t * t * (3 - 2 * t);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
+const rand = (r) => r[0] + Math.random() * (r[1] - r[0]);
 
-function makeFloorMaterial() {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { uAccent: { value: new THREE.Color() }, uFlow: { value: 0 } },
-    vertexShader: /* glsl */ `
-      varying vec2 vXZ;
-      void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vXZ = w.xz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uAccent;
-      uniform float uFlow;
-      varying vec2 vXZ;
-      float grid(vec2 p, float cell, float width) {
-        vec2 g = abs(fract(p / cell - 0.5) - 0.5) / fwidth(p / cell);
-        return 1.0 - min(min(g.x, g.y) / width, 1.0);
-      }
-      void main() {
-        float r = length(vXZ);
-        vec2 p = vXZ + vec2(0.0, uFlow);
-        float lines = grid(p, 1.0, 1.0) * 0.55 + grid(p, 5.0, 1.4) * 0.45;
-        float fade = smoothstep(13.0, 1.5, r);
-        float glow = exp(-r * r / 9.0);
-        vec3 col = uAccent * (lines * 0.38 * fade + glow * 0.22);
-        float a = clamp(lines * 0.6 * fade + glow * 0.55, 0.0, 1.0);
-        gl_FragColor = vec4(col, a);
-      }`,
-  });
-}
-
-function makeContactShadowTexture() {
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const g = c.getContext("2d");
-  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  grad.addColorStop(0, "rgba(0,0,0,0.85)");
-  grad.addColorStop(0.55, "rgba(0,0,0,0.45)");
-  grad.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Put `nodes` (siblings) under a new group at `centerWorld`, without moving them; returns the group. */
 function pivotAround(nodes, centerWorld) {
   const parent = nodes[0].parent;
   parent.updateMatrixWorld(true);
@@ -137,16 +108,14 @@ function pivotAround(nodes, centerWorld) {
   return pivot;
 }
 
-/** The game's roof light bar: the model's light (with its body) and copies each side along the car's width. */
 function buildRoofBar(model, fixScale, R) {
   const body = model.getObjectByName("lightBarBody1");
   const light = model.getObjectByName("lightBar1");
   if (!body || !light || body.parent !== light.parent) return;
   const parent = body.parent;
   const box = new THREE.Box3().setFromObject(body).expandByObject(light);
-  const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
-  const group = pivotAround([body, light], center);
+  const group = pivotAround([body, light], box.getCenter(new THREE.Vector3()));
   const spacing = (Math.max(size.x, size.z) / fixScale) * R.spacing;
   for (let side = -1; side <= 1; side += 2) {
     for (let i = 1; i <= R.perSide; i++) {
@@ -157,9 +126,24 @@ function buildRoofBar(model, fixScale, R) {
   }
 }
 
-export function createAboutScene({ canvas, sections, worlds, onReady }) {
+function glowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.2, "rgba(255,255,255,0.6)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+export function createAboutScene({ canvas, sections, text, getSectionEls, onReady }) {
   const S = ABOUT_SCENE;
+  const H = S.hit;
   const base = import.meta.env.BASE_URL;
+  const D = S.planeDist;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, S.pixelRatioMax));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -167,120 +151,276 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
   renderer.toneMappingExposure = S.exposure;
 
   const scene = new THREE.Scene();
-  const bgBase = new THREE.Color(S.background);
-  scene.background = bgBase.clone();
+  const bg = new THREE.Color(S.background);
+  scene.background = bg.clone();
+  scene.fog = new THREE.FogExp2(S.background, S.fog);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
   scene.environment = envTex;
 
-  const camera = new THREE.PerspectiveCamera(S.fov, 1, 0.1, 300);
+  const camera = new THREE.PerspectiveCamera(S.fov, 1, 0.1, 400);
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), S.bloom.strength, S.bloom.radius, S.bloom.threshold);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
-  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x0a0710, 0.35));
-  const key = new THREE.DirectionalLight(0xffffff, 1.1);
-  key.position.set(3, 7, 5);
+  scene.add(new THREE.HemisphereLight(0xc8d0ff, 0x08080c, 0.55));
+  const key = new THREE.DirectionalLight(0xffffff, 1.3);
+  key.position.set(4, 7, 6);
   scene.add(key);
-  const rimL = new THREE.PointLight(0xffffff, S.rim.intensity, S.rim.distance, 2);
-  const rimR = rimL.clone();
-  rimL.position.set(-4.5, 2.6, -3.5);
-  rimR.position.set(4.5, 2.2, -3);
-  scene.add(rimL, rimR);
+  const accentL = new THREE.PointLight(0xffffff, 45, 34, 1.6);
+  const accentR = accentL.clone();
+  accentL.position.set(-7, 2, -9);
+  accentR.position.set(7, -1, -10);
+  scene.add(accentL, accentR);
 
-  const floorMat = makeFloorMaterial();
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
-  const shadowTex = makeContactShadowTexture();
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(S.carLength * 0.75, S.carLength * 1.15),
-    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.01;
-  scene.add(shadow);
+  // the view of the text's plane (from the camera at rest)
+  const view = {
+    D,
+    halfW: 1,
+    halfH: 1,
+    W: 1,
+    H: 1,
+    toPlane: (px, py) => ({ x: (px / view.W) * 2 * view.halfW - view.halfW, y: view.halfH - (py / view.H) * 2 * view.halfH }),
+    toScreen: (v) => {
+      const k = D / Math.max(-v.z, 0.1);
+      return { x: ((v.x * k) / view.halfW + 1) * 0.5 * view.W, y: (1 - (v.y * k) / view.halfH) * 0.5 * view.H };
+    },
+  };
 
   const loader = new GLTFLoader();
-  const stages = createAboutStages(THREE, scene);
-  const worldProps = createAboutWorldProps({ THREE, scene, loader, renderer, base });
+  const tunnel = createAboutTunnel(THREE, scene);
+  const props = createAboutProps({ THREE, scene, loader, base, text });
+  props.setView(view);
 
-  // the car: carRoot (driven) > fix (the model turned to face +Z, scaled, centred) > the model
+  // ---- the car
   const carRoot = new THREE.Group();
+  carRoot.position.set(0, 0, -D);
   scene.add(carRoot);
-  let car = null; // { wheels, lightMats, solidMats, wireMat, parts, launcher }
-  const carCtx = { car: carRoot }; // the rockets module's handle on our car
+  let car = null;
+  const carCtx = { car: carRoot };
+  const carDims = new THREE.Vector3(1, 1, S.carLength);
 
-  // the scroll's blended shot, eased; the worlds section's shot follows the world on screen
-  const shots = sections.map((s) => ({ ...s.shot }));
-  const worldsIndex = sections.findIndex((s) => s.stage === "worlds");
-  let world = 0;
-  const worldBlend = WORLD_SETS.map((_, i) => (i === 0 ? 1 : 0));
-  const target = {};
-  const cur = {};
-  for (const k of SHOT_KEYS) target[k] = cur[k] = shots[0][k];
-  const targetAccent = new THREE.Color(shots[0].accent);
+  // ---- the blend
+  const rocketsIndex = sections.findIndex((s) => s.rockets);
+  const target = { look: {}, cloud: {}, car: {} };
+  const cur = { look: {}, cloud: {}, car: {} };
+  for (const k of LOOK_KEYS) target.look[k] = cur.look[k] = sections[0].look[k];
+  for (const k of CLOUD_KEYS) target.cloud[k] = cur.cloud[k] = sections[0].cloud[k];
+  for (const k of CAR_KEYS) target.car[k] = cur.car[k] = sections[0].car[k];
+  const accents = sections.map((s) => new THREE.Color(s.look.accent));
+  const targetAccent = accents[0].clone();
   const curAccent = targetAccent.clone();
-  const shotAccents = shots.map((s) => new THREE.Color(s.accent));
   let accentOverride = null;
   let progress = 0;
   let scrollVel = 0;
-  const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
+  let travelEased = 0;
+  let drift = 0;
+  let twist = 0;
   let wheelAngle = 0;
-  let flow = 0;
-  let shake = 0;
-  let drive = null; // { t, v, z, done, cb }
+  let lastTravel = 0;
+  const mouse = { x: 0, y: 0, sx: 0, sy: 0, px: -1, py: -1, has: false, lastPush: 0, lastX: 0, lastY: 0, lastT: 0 };
+  let drive = null;
   let disposed = false;
   let raf = 0;
   const clock = new THREE.Clock();
+  let shake = 0;
+  let bloomKick = 0;
+  let screenFlash = 0;
+  const cloudWorld = { x: 0, y: 0, z: -D - S.cloudDepth, spread: 4, swirl: 0.3 };
 
-  function applyWorld(i) {
-    world = i;
-    if (worldsIndex < 0) return;
-    Object.assign(shots[worldsIndex], worlds[i].shot);
-    shots[worldsIndex].accent = worlds[i].accent;
-    shotAccents[worldsIndex].set(worlds[i].accent);
-  }
-  applyWorld(0);
-
-  // the meeting room's rockets, fired by our car (as a rival's gunner would) at the targets ahead
-  const R = S.rockets;
-  const meetingOn = () => worldsIndex >= 0 && Math.abs(progress - worldsIndex) < 0.25 && world === 2 && cur.rocket > 0.8;
-  const targetCtxs = [{}, {}, {}];
+  // ---- the rockets: the car's launcher firing at the heading
+  let rocketAim = null; // { x } the next shot's spot on the heading
+  const aimCtx = {};
+  const rocketsOn = () => rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.85 && !drive && car && car.launcherOn;
+  const newAim = () => {
+    const line = props.headingLine(rocketsIndex);
+    rocketAim = line ? { x: line.left + 0.3 + Math.random() * Math.max(line.right - line.left - 0.6, 0.1) } : null;
+  };
   const rockets = createMeetingRoomRockets({
     THREE,
     scene,
     canvas,
     getCamera: () => camera,
-    settings: { ...MR_ROCKETS, aiFireEvery: R.fireEvery, aiFirstShot: R.firstShot, aiRange: R.range },
-    isActive: () => false, // no aiming with the mouse here
-    getCarLength: () => S.carLength,
-    getTable: () => ({ mesh: floor, y: 0, cx: carRoot.position.x, cz: carRoot.position.z + 10, hx: 30, hz: 30 }),
-    getObstacles: () => [],
-    hitCars: () => null,
-    getRivals: () => worldProps.targets().map((p, i) => ({ ctx: targetCtxs[i], x: p.x, z: p.z })),
-    canFire: () => meetingOn(),
-    onBlast: () => {
-      shake = Math.min(shake + S.shake.blast, S.shake.blast * 2);
+    settings: {
+      ...MR_ROCKETS,
+      aiFireEvery: S.rockets.fireEvery,
+      aiFirstShot: S.rockets.firstShot,
+      aiRange: [0.2, 30],
+      aiSpread: 0.15,
+      aiAimDeg: S.rockets.aimDeg,
+      blastColors: S.rockets.colors,
+      // no stones thrown out by the hits
+      chipCount: [0, 0],
+      chipCamCount: [0],
+      chipCineCam: [0, 0],
+      chipCineMul: 0,
+      // nor scorch marks (the table's edge-on here)
+      scorchOpacity: 0,
+      crackOpacity: 0,
+      blastFlashLight: 140,
+      blastFlashSec: 1.1,
+      loopChance: 0.35,
     },
+    isActive: () => false,
+    getCarLength: () => S.carLength * cur.car.scale * carScaleMul(),
+    getTable: () => ({ mesh: null, y: carRoot.position.y, cx: 0, cz: -D, hx: 60, hz: 60 }),
+    getObstacles: () => props.obstacles(),
+    hitCars: () => null,
+    getRivals: () => {
+      if (!rocketsOn()) return [];
+      if (!rocketAim) newAim();
+      return rocketAim ? [{ ctx: aimCtx, x: rocketAim.x, z: -D }] : [];
+    },
+    canFire: () => rocketsOn(),
+    onBlast: (point) => hitFx(point),
   });
 
+  // ---- the hit's own effects
+  const glowTex = glowTexture();
+  const fxGroup = new THREE.Group();
+  scene.add(fxGroup);
+  const ringPool = [];
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 96), m);
+    ring.visible = false;
+    fxGroup.add(ring);
+    ringPool.push({ mesh: ring, t: -1, spec: H.rings[0] });
+  }
+  const flashMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+  const flash = new THREE.Sprite(flashMat);
+  flash.visible = false;
+  fxGroup.add(flash);
+  let flashT = -1;
+  const SP = H.sparks;
+  const sparkMax = SP.count * 4;
+  const sparkPos = new Float32Array(sparkMax * 6);
+  const sparkCol = new Float32Array(sparkMax * 6);
+  const sparks = Array.from({ length: sparkMax }, () => ({ t: -1 }));
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute("color", new THREE.BufferAttribute(sparkCol, 3));
+  const sparkLines = new THREE.LineSegments(sparkGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
+  sparkLines.frustumCulled = false;
+  fxGroup.add(sparkLines);
+
+  function hitFx(point) {
+    const p = point.clone();
+    for (const spec of H.rings) {
+      const r = ringPool.find((x) => x.t < 0) || ringPool[0];
+      r.t = 0;
+      r.spec = spec;
+      r.mesh.position.copy(p);
+      r.mesh.visible = true;
+      r.mesh.geometry.dispose();
+      r.mesh.geometry = new THREE.RingGeometry(1 - spec.width, 1, 96);
+    }
+    flash.position.copy(p);
+    flash.visible = true;
+    flashT = 0;
+    let n = 0;
+    for (const s of sparks) {
+      if (n >= SP.count) break;
+      if (s.t >= 0) continue;
+      const a = Math.random() * Math.PI * 2;
+      const v = rand(SP.speed);
+      s.t = 0;
+      s.life = rand(SP.life);
+      s.x = p.x;
+      s.y = p.y;
+      s.z = p.z;
+      s.vx = Math.cos(a) * v;
+      s.vy = Math.sin(a) * v + 3;
+      s.vz = (Math.random() - 0.5) * v * 0.3;
+      n++;
+    }
+    bloomKick = H.bloomKick;
+    shake = H.shake;
+    screenFlash = H.screenFlash;
+    const sc = view.toScreen(p);
+    text.impulse(sc.x, sc.y, H.textRadius, H.textStrength);
+    props.blast(p, H.propsRadius, H.propsStrength);
+    tunnel.blast(p, H.ballsRadius, H.ballsStrength, cloudWorld);
+    newAim();
+  }
+
+  function updateFx(dt) {
+    for (const r of ringPool) {
+      if (r.t < 0) continue;
+      r.t += dt;
+      const k = r.t / r.spec.sec;
+      if (k >= 1) {
+        r.t = -1;
+        r.mesh.visible = false;
+        continue;
+      }
+      const e = 1 - Math.pow(1 - k, 3);
+      r.mesh.scale.setScalar(0.2 + e * r.spec.size);
+      r.mesh.material.opacity = (1 - k) * 1.4;
+      r.mesh.material.color.copy(curAccent).lerp(new THREE.Color(0xffffff), 0.5);
+    }
+    if (flashT >= 0) {
+      flashT += dt;
+      const k = flashT / H.flash.sec;
+      if (k >= 1) {
+        flashT = -1;
+        flash.visible = false;
+      } else {
+        flash.scale.setScalar(H.flash.size * (0.4 + Math.min(k * 6, 1) * 0.6));
+        flashMat.opacity = Math.pow(1 - k, 2) * 1.6;
+      }
+    }
+    const white = new THREE.Color(1.6, 1.6, 1.6);
+    const tint = new THREE.Color();
+    for (let i = 0; i < sparkMax; i++) {
+      const s = sparks[i];
+      if (s.t < 0) {
+        sparkPos.fill(0, i * 6, i * 6 + 6);
+        continue;
+      }
+      s.t += dt;
+      if (s.t >= s.life) {
+        s.t = -1;
+        sparkPos.fill(0, i * 6, i * 6 + 6);
+        continue;
+      }
+      s.vy -= SP.gravity * dt;
+      s.vx *= Math.exp(-2.2 * dt);
+      s.vy *= Math.exp(-1.2 * dt);
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      const L = SP.length;
+      sparkPos.set([s.x, s.y, s.z, s.x - s.vx * L, s.y - s.vy * L, s.z - s.vz * L], i * 6);
+      const f = 1 - s.t / s.life;
+      tint.copy(white).lerp(curAccent, 1 - f).multiplyScalar(f * 1.5);
+      sparkCol.set([tint.r, tint.g, tint.b, tint.r * 0.2, tint.g * 0.2, tint.b * 0.2], i * 6);
+    }
+    sparkGeo.attributes.position.needsUpdate = true;
+    sparkGeo.attributes.color.needsUpdate = true;
+  }
+
+  // ---- the car model
   loader.load(`${base}${S.carFile}`, (gltf) => {
     if (disposed) return;
     const model = gltf.scene;
     const fix = new THREE.Group();
     fix.add(model);
+    // measured in the car's own frame: carRoot at rest while it's built
+    const rest = { p: carRoot.position.clone(), q: carRoot.quaternion.clone(), s: carRoot.scale.clone() };
+    carRoot.position.set(0, 0, 0);
+    carRoot.quaternion.identity();
+    carRoot.scale.setScalar(1);
+    carRoot.updateMatrixWorld(true);
     carRoot.add(fix);
-
     const colliders = [];
     model.traverse((o) => {
       if (COLLIDER_NAME.test(o.name)) colliders.push(o);
     });
     colliders.forEach((o) => o.parent?.remove(o));
 
-    // measure without the launcher: face +Z, scale, stand on the floor at the centre
     const launcherNames = new Set(CAR_ROCKET_LAUNCHER_PARTS);
     const launcherNodes = [];
     model.traverse((o) => {
@@ -292,8 +432,7 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
     const front = model.getObjectByName("frontLights");
     const rear = model.getObjectByName("rearLights");
     if (front && rear) {
-      const d = new THREE.Box3().setFromObject(front).getCenter(new THREE.Vector3())
-        .sub(new THREE.Box3().setFromObject(rear).getCenter(new THREE.Vector3()));
+      const d = new THREE.Box3().setFromObject(front).getCenter(new THREE.Vector3()).sub(new THREE.Box3().setFromObject(rear).getCenter(new THREE.Vector3()));
       fix.rotation.y = -Math.atan2(d.x, d.z);
     }
     fix.updateMatrixWorld(true);
@@ -304,13 +443,13 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
     box = new THREE.Box3().setFromObject(fix);
     const c = box.getCenter(new THREE.Vector3());
     fix.position.set(-c.x, -box.min.y, -c.z);
+    box.getSize(carDims);
     launcherNodes.forEach((o, i) => o.scale.copy(launcherScales[i]));
     fix.updateMatrixWorld(true);
 
     buildRoofBar(model, fix.scale.x, S.roofBar);
     fix.updateMatrixWorld(true);
 
-    // the wheels (with their covers) each under a pivot at its centre, turning about the car's sideways axis
     const wheels = [];
     for (const names of WHEELS) {
       const nodes = names.map((n) => model.getObjectByName(n)).filter(Boolean);
@@ -321,7 +460,6 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
       wheels.push({ pivot, axis });
     }
 
-    // materials: the lights (own copies, glowing), the rest (darkened in blueprint); the blueprint's edges
     const wireMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
     const lightMats = [];
     const solidMats = new Map();
@@ -339,7 +477,10 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
           lightMats.push({ mat: lm, kind: lightKind });
           return lm;
         }
-        if (!solidMats.has(m)) solidMats.set(m, { color: m.color ? m.color.clone() : null, env: S.envIntensity });
+        if (!solidMats.has(m)) {
+          m.envMapIntensity = S.envIntensity;
+          solidMats.set(m, { color: m.color ? m.color.clone() : null, env: S.envIntensity });
+        }
         return m;
       });
       o.material = Array.isArray(o.material) ? own : own[0];
@@ -348,13 +489,11 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
       o.add(edges);
     });
 
-    // the launcher: the meeting room's own (its materials, turret and rockets)
     let launcher = null;
     if (rockets.attachLauncher(model, carCtx, false)) {
       launcher = [...CAR_ROCKET_LAUNCHER.staticParts.map((n) => model.getObjectByName(n)), model.getObjectByName("rocketLauncherTurret")].filter(Boolean);
     } else launcherNodes.forEach((n) => (n.visible = false));
 
-    // the exploded view: each part out from the car's centre (wheels sideways, the rest out and up)
     let partsParent = model;
     while (partsParent.children.length === 1 && partsParent.children[0].children.length) partsParent = partsParent.children[0];
     fix.updateMatrixWorld(true);
@@ -372,9 +511,16 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
         return { node: p, base: p.position.clone(), offset: b.sub(a) };
       });
 
-    car = { wheels, lightMats, solidMats, wireMat, parts, launcher };
+    carRoot.position.copy(rest.p);
+    carRoot.quaternion.copy(rest.q);
+    carRoot.scale.copy(rest.s);
+    car = { wheels, lightMats, solidMats, wireMat, parts, launcher, launcherOn: false };
     onReady?.();
   });
+
+  function carScaleMul() {
+    return Math.min(1, Math.max(0.45, view.halfW / S.narrowWidth));
+  }
 
   function resize() {
     const width = canvas.clientWidth || window.innerWidth;
@@ -384,132 +530,160 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
     bloom.resolution.set(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    view.W = width;
+    view.H = height;
+    view.halfH = D * Math.tan(THREE.MathUtils.degToRad(S.fov / 2));
+    view.halfW = view.halfH * camera.aspect;
   }
 
-  /** The blended shot at scroll position `p` (section index + the way to the next). */
-  function blendShot(p) {
-    const i = Math.max(0, Math.min(shots.length - 1, Math.floor(p)));
-    const j = Math.min(shots.length - 1, i + 1);
+  function blend(p) {
+    const i = Math.max(0, Math.min(sections.length - 1, Math.floor(p)));
+    const j = Math.min(sections.length - 1, i + 1);
     const t = smooth(clamp01(p - i));
-    for (const k of SHOT_KEYS) target[k] = shots[i][k] + (shots[j][k] - shots[i][k]) * t;
-    targetAccent.copy(shotAccents[i]).lerp(shotAccents[j], t);
+    const a = sections[i];
+    const b = sections[j];
+    for (const k of LOOK_KEYS) target.look[k] = a.look[k] + (b.look[k] - a.look[k]) * t;
+    for (const k of CLOUD_KEYS) target.cloud[k] = a.cloud[k] + (b.cloud[k] - a.cloud[k]) * t;
+    for (const k of CAR_KEYS) target.car[k] = a.car[k] + (b.car[k] - a.car[k]) * t;
+    targetAccent.copy(accents[i]).lerp(accents[j], t);
   }
 
-  /** Each stage's weight: 1 at its section, down to 0 `stageReach` away. */
-  const stageWeights = {};
-  function weighStages(p) {
-    for (const k of Object.keys(stageWeights)) stageWeights[k] = 0;
+  const buildWeights = {};
+  function weighBuilds(p) {
+    for (const k of Object.keys(buildWeights)) buildWeights[k] = 0;
     sections.forEach((s, i) => {
-      const w = smooth(clamp01(1 - Math.abs(p - i) / S.stageReach));
-      stageWeights[s.stage] = Math.max(stageWeights[s.stage] || 0, w);
+      const w = smooth(clamp01(1 - Math.abs(p - i) / S.reach));
+      buildWeights[s.tunnel] = Math.max(buildWeights[s.tunnel] || 0, w);
     });
   }
 
-  const camPos = new THREE.Vector3();
-  const camTarget = new THREE.Vector3();
-  const right = new THREE.Vector3();
+  const sectionV = sections.map(() => 0);
+  const sectionIndexOf = (el) => (getSectionEls() || []).indexOf(el);
   const tmpColor = new THREE.Color();
-  const worldWeights = {};
+  const carCenter = new THREE.Vector3();
+  const carHalf = new THREE.Vector3();
+  const _up = new THREE.Vector3();
+  const _m = new THREE.Vector3();
 
   function frame() {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
+    const els = getSectionEls() || [];
+    for (let i = 0; i < sections.length; i++) sectionV[i] = parseFloat(els[i]?.style.getPropertyValue("--v") || "0");
 
-    blendShot(progress);
-    weighStages(progress);
+    blend(progress);
+    weighBuilds(progress);
     const e = damp(S.ease, dt);
-    for (const k of SHOT_KEYS) cur[k] += (target[k] - cur[k]) * e;
+    for (const g of ["look", "cloud", "car"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
     curAccent.lerp(accentOverride || targetAccent, e);
     scrollVel *= Math.exp(-4 * dt);
-    shake *= Math.exp(-S.shake.decay * dt);
 
-    rimL.color.copy(curAccent);
-    rimR.color.copy(curAccent);
-    floorMat.uniforms.uAccent.value.copy(curAccent);
-    scene.background.copy(bgBase).lerp(curAccent, S.backgroundTint);
-
-    const driving = drive ? drive.v : 0;
-    const speed = cur.speed * S.flow + driving * 0.5;
-    flow += speed * dt;
-    floorMat.uniforms.uFlow.value = flow;
-
-    // the sets
-    stages.update(stageWeights, { dust: cur.dust, sparks: cur.sparks, streaks: cur.streaks, speed: cur.speed }, curAccent, dt, time, flow);
-    const ws = stageWeights.worlds || 0;
-    WORLD_SETS.forEach((name, i) => {
-      worldBlend[i] += ((i === world ? 1 : 0) - worldBlend[i]) * damp(S.worldEase, dt);
-      worldWeights[name] = ws * smooth(worldBlend[i]);
-    });
-    worldProps.update(worldWeights, dt, time, curAccent);
-    rockets.update(dt);
-
+    // the tunnel and the swarm
+    travelEased += (progress * S.travelPerSection - travelEased) * damp(2, dt);
+    drift += cur.look.flow * S.flowSpeed * dt + (drive ? drive.v * dt : 0);
+    const travel = travelEased + drift;
+    twist += cur.look.twist * dt;
     mouse.sx += (mouse.x - mouse.sx) * damp(S.parallax.ease, dt);
     mouse.sy += (mouse.y - mouse.sy) * damp(S.parallax.ease, dt);
+    tunnel.tunnel.rotation.set(-mouse.sy * S.parallax.tilt, -mouse.sx * S.parallax.tilt, 0);
+    const kCloud = (D + S.cloudDepth) / D;
+    cloudWorld.x = cur.cloud.x * view.halfW * kCloud;
+    cloudWorld.y = cur.cloud.y * view.halfH * kCloud;
+    cloudWorld.spread = cur.cloud.size * view.halfH * kCloud;
+    cloudWorld.swirl = cur.cloud.swirl;
+    tunnel.update(buildWeights, travel, twist, cloudWorld, curAccent, dt, time);
+    accentL.color.copy(curAccent);
+    accentR.color.copy(curAccent);
+    scene.background.copy(bg).lerp(curAccent, 0.035);
+    scene.fog.color.copy(scene.background);
 
-    if (car) {
-      const run = worldProps.carDriving() ? 14 : 0;
-      const spinRate = Math.min(cur.speed * S.wheelSpin.speed + Math.abs(scrollVel) * S.wheelSpin.scroll + driving * 3 + run, S.wheelSpin.max);
-      wheelAngle += spinRate * dt;
-      for (const w of car.wheels) w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
-      const lights = Math.max(cur.lights, drive ? 1 : 0);
-      for (const l of car.lightMats) {
-        l.mat.emissiveIntensity = (l.kind === "roof" ? S.lightGlow.roofIntensity : S.lightGlow.intensity) * lights;
-      }
-      const dark = cur.wire * S.wireDarken;
-      for (const [m, b] of car.solidMats) {
-        if (b.color) m.color.copy(b.color).lerp(tmpColor.set(0x05070c), dark);
-        m.envMapIntensity = b.env * (1 - dark * 0.8);
-      }
-      car.wireMat.opacity = cur.wire * 0.9;
-      car.wireMat.color.copy(curAccent).lerp(tmpColor.set(0xffffff), 0.25);
-      const ex = smooth(clamp01(cur.explode));
-      for (const p of car.parts) p.node.position.copy(p.base).addScaledVector(p.offset, ex);
-      if (car.launcher) {
-        const on = cur.rocket > 0.5 || meetingOn();
-        for (const n of car.launcher) n.visible = on;
+    // the car's pose: the section's, or its run at the pyramid, or level with the heading it fires at
+    const mul = carScaleMul();
+    const scale = cur.car.scale * mul;
+    let cx = cur.car.x * view.halfW;
+    let cy = cur.car.y * view.halfH;
+    let yaw = cur.car.yaw;
+    const portrait = camera.aspect < S.portraitAspect;
+    if (portrait) {
+      // the text fills the lower half here: the car above it, nearer the middle
+      cx *= S.portraitCar.xShare;
+      cy = S.portraitCar.y * view.halfH;
+    }
+    const run = props.carRun();
+    if (run) {
+      cx = run.x;
+      cy = run.y;
+      yaw = -90;
+    } else if (!portrait && rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.4) {
+      const line = props.headingLine(rocketsIndex);
+      if (line) {
+        const k = smooth(clamp01((sectionV[rocketsIndex] - 0.4) / 0.4));
+        cy += (line.bottom - 0.1 - cy) * k;
+        const minX = line.right + carDims.z * scale * 0.8;
+        if (cx < minX) cx += (minX - cx) * k;
       }
     }
-
-    const sway = worldProps.carDriving() ? 0 : Math.sin(time * 0.35) * S.idleSway;
-    carRoot.rotation.y = sway;
+    const pe = damp(run ? 9 : 5, dt);
+    carRoot.position.x += (cx - carRoot.position.x) * pe;
+    carRoot.position.y += (cy - carRoot.position.y) * pe;
+    if (!drive) carRoot.position.z += (-D - carRoot.position.z) * pe;
+    const sway = run ? 0 : Math.sin(time * 0.5) * 0.05;
+    carRoot.rotation.set(THREE.MathUtils.degToRad(cur.car.tilt), THREE.MathUtils.degToRad(yaw) + sway, THREE.MathUtils.degToRad(cur.car.roll));
+    if (run) carRoot.rotation.y = THREE.MathUtils.degToRad(-90);
+    carRoot.scale.setScalar(scale);
     if (drive) {
       drive.t += dt;
       drive.v += S.drive.accel * dt;
-      drive.z += drive.v * dt;
+      carRoot.position.z -= drive.v * dt;
       if (drive.t >= S.drive.sec && !drive.done) {
         drive.done = true;
         drive.cb?.();
       }
     }
-    carRoot.position.z = worldProps.carZ() + (drive ? drive.z : 0);
-    shadow.position.set(carRoot.position.x, 0.01, carRoot.position.z);
-    shadow.rotation.z = carRoot.rotation.y;
+    carRoot.updateMatrixWorld();
+    // its box in the physics
+    _up.set(0, (carDims.y * scale) / 2, 0).applyQuaternion(carRoot.quaternion);
+    carCenter.copy(carRoot.position).add(_up);
+    carHalf.set((carDims.x * scale) / 2, (carDims.y * scale) / 2, (carDims.z * scale) / 2).multiplyScalar(0.92);
+    props.setCar(carCenter, carRoot.quaternion, carHalf, dt);
 
-    // the camera: round the car, pushed back in portrait, the car moved to its side of the screen
-    const portrait = camera.aspect < 1;
-    const distScale = portrait ? 1 + (1 - camera.aspect) * 1.25 : 1;
-    const az = THREE.MathUtils.degToRad(cur.az + mouse.sx * S.parallax.az);
-    const el = THREE.MathUtils.degToRad(Math.max(1, cur.el - mouse.sy * S.parallax.el));
-    const dist = cur.dist * S.carLength * distScale;
-    const followZ = worldProps.carZ() * S.follow;
-    camTarget.set(0, S.carLength * S.targetHeight, followZ);
-    camPos.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(dist).add(camTarget);
-    right.set(Math.cos(az), 0, -Math.sin(az));
-    const side = portrait ? 0 : cur.side;
-    camTarget.addScaledVector(right, -side * S.sideShift);
-    camPos.addScaledVector(right, -side * S.sideShift);
-    if (portrait) {
-      camTarget.y -= S.portraitLift;
-      camPos.y -= S.portraitLift;
+    if (car) {
+      const dTravel = travel - lastTravel;
+      wheelAngle += Math.min(Math.abs(dTravel) * S.wheelSpin.travel + (run?.driving ? S.wheelSpin.run * dt : 0) + (drive ? drive.v * dt : 0), S.wheelSpin.max * dt);
+      for (const w of car.wheels) w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
+      const lights = Math.max(cur.look.lights, drive ? 1 : 0);
+      for (const l of car.lightMats) l.mat.emissiveIntensity = (l.kind === "roof" ? S.lightGlow.roofIntensity : S.lightGlow.intensity) * lights;
+      const dark = cur.look.wire * S.wireDarken;
+      for (const [m, b] of car.solidMats) {
+        if (b.color) m.color.copy(b.color).lerp(tmpColor.set(0x05070c), dark);
+        m.envMapIntensity = b.env * (1 - dark * 0.8);
+      }
+      car.wireMat.opacity = cur.look.wire * 0.9;
+      car.wireMat.color.copy(curAccent).lerp(tmpColor.set(0xffffff), 0.25);
+      const ex = smooth(clamp01(cur.look.explode));
+      for (const p of car.parts) p.node.position.copy(p.base).addScaledVector(p.offset, ex);
+      car.launcherOn = rocketsIndex >= 0 && sectionV[rocketsIndex] > 0.5;
+      if (car.launcher) for (const n of car.launcher) n.visible = car.launcherOn;
     }
-    if (shake > 1e-3) {
-      camPos.x += (Math.random() - 0.5) * shake;
-      camPos.y += (Math.random() - 0.5) * shake;
+    lastTravel = travel;
+
+    props.update(dt, time, { sections, sectionV, sectionIndexOf, progress, travel });
+    rockets.update(dt);
+    updateFx(dt);
+    text.tick(dt);
+
+    // the hit's kick: bloom, shake, the page's flash
+    bloomKick *= Math.exp(-H.bloomDecay * dt);
+    bloom.strength = S.bloom.strength + bloomKick;
+    shake *= Math.exp(-H.shakeDecay * dt);
+    camera.position.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0);
+    camera.rotation.set(0, 0, (Math.random() - 0.5) * shake * 0.06);
+    if (screenFlash > 0.004 || screenFlash < 0) {
+      screenFlash = Math.max(screenFlash * Math.exp(-7 * dt), 0);
+      canvas.parentElement?.style.setProperty("--flash", screenFlash.toFixed(3));
     }
-    camera.position.copy(camPos);
-    camera.lookAt(camTarget);
 
     composer.render();
   }
@@ -517,34 +691,48 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
   function onPointerMove(ev) {
     mouse.x = (ev.clientX / window.innerWidth) * 2 - 1;
     mouse.y = (ev.clientY / window.innerHeight) * 2 - 1;
+    const p = view.toPlane(ev.clientX, ev.clientY);
+    props.setMouse(_m.set(p.x, p.y, -D));
+    const k = (D + S.cloudDepth) / D;
+    tunnel.setMouse(_m.set(p.x * k, p.y * k, -D - S.cloudDepth));
+    // a quick sweep over the text shakes its letters
+    const now = performance.now();
+    const dtm = Math.max(now - mouse.lastT, 1);
+    const speed = (Math.hypot(ev.clientX - mouse.lastX, ev.clientY - mouse.lastY) / dtm) * 1000;
+    mouse.lastX = ev.clientX;
+    mouse.lastY = ev.clientY;
+    mouse.lastT = now;
+    if (speed > 700 && now - mouse.lastPush > 60) {
+      mouse.lastPush = now;
+      text.impulse(ev.clientX, ev.clientY, 46, Math.min(speed, 4000) * 0.12);
+    }
+  }
+  function onPointerLeave() {
+    props.setMouse(null);
+    tunnel.setMouse(null);
   }
   window.addEventListener("pointermove", onPointerMove);
+  document.addEventListener("pointerleave", onPointerLeave);
   window.addEventListener("resize", resize);
   resize();
   frame();
 
   return {
-    /** Scroll position as a section index plus the way to the next; `vel` in px/s. */
     setScroll(p, vel = 0) {
       progress = p;
       scrollVel = vel;
     },
-    /** The worlds section's world on screen (ABOUT_WORLDS index). */
-    setWorld(i) {
-      applyWorld(i);
-    },
-    /** A colour held over the scroll's (a hovered stack card), or null. */
     setAccentOverride(hex) {
       accentOverride = hex == null ? null : new THREE.Color(hex);
     },
-    /** The car drives off ahead; `cb` once it's gone. */
     driveAway(cb) {
-      if (!drive) drive = { t: 0, v: 0, z: 0, done: false, cb };
+      if (!drive) drive = { t: 0, v: 0, done: false, cb };
     },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("resize", resize);
       rockets.dispose();
       scene.traverse((o) => {
@@ -552,7 +740,7 @@ export function createAboutScene({ canvas, sections, worlds, onReady }) {
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         mats.forEach((m) => m.dispose?.());
       });
-      shadowTex.dispose();
+      glowTex.dispose();
       envTex.dispose();
       pmrem.dispose();
       composer.dispose?.();

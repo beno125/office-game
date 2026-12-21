@@ -1,98 +1,91 @@
 /**
- * The about page's content, one entry per scroll section, in order. Each section has a `stage` (the set built
- * round the car while it's on screen: aboutScene.js's stages) and a `shot` (where the camera and the look go;
- * blended between sections as you scroll):
- *   az / el   camera azimuth / elevation around the car (degrees; az 0 = in front of it, 180 = behind)
- *   dist      camera distance, in car lengths
- *   side      where the car sits across the screen (-1 left .. 1 right), so it clears the text
- *   accent    the scene's light colour (rim lights, floor grid, particles)
- *   lights    head / tail / roof lights on (0..1)
- *   speed     the track streaming by and the wheels turning (0..1)
- *   wire      blueprint: the car dark with its edges drawn in the accent (0..1)
- *   explode   the car's parts pulled apart (0..1)
- *   rocket    the meeting room's rocket launcher on the roof (0..1)
- *   dust / sparks / streaks   the particles: drifting motes, rising sparks, speed streaks (0..1 each)
- * `pin` sections are taller (in screen heights) with their text held in place while you scroll through them.
+ * The about page's content, one entry per scroll section, in order. Each section sets the scene behind its text
+ * (blended between sections as you scroll):
+ *   tunnel    the endless tunnel the camera flies through: "spiral" (turning polygon rings of glowing beams),
+ *             "arches" (a corridor of arches) or "shaft" (walls of blocks, some lit)
+ *   look      accent (the scene's light colour), twist (the tunnel turning, rad/s), flow (it streaming toward you,
+ *             0..1), lights / wire / explode (the car's head, tail and roof lights; blueprint: dark with its edges
+ *             drawn; its parts pulled apart, 0..1 each)
+ *   cloud     the ball particles' swarm: { x, y } its centre (share of the screen's half width / height),
+ *             `size` its spread (share of the screen's half height), `swirl` its turning (0..1)
+ *   car       the car: { x, y } on screen (share of the half width / height), yaw (deg, 0 = facing you, -90 = facing
+ *             left), tilt (deg, its roof toward you), roll (deg), scale
+ *   drop      characters from the game's rooms dropped onto this section's text as it comes on screen (in the rooms'
+ *             order: the office's duck and musa, the kitchen's cups); `pyramid` the kitchen's cup pyramid stacked on
+ *             its heading for the car to drive through; `rockets` the car fires the meeting room's rockets at it
  */
-const SHOT = { lights: 1, speed: 0, wire: 0, explode: 0, rocket: 0, dust: 0, sparks: 0, streaks: 0 };
+const LOOK = { twist: 0.08, flow: 0.25, lights: 1, wire: 0, explode: 0 };
 
 export const ABOUT_SECTIONS = [
   {
     id: "intro",
     nav: "Intro",
     align: "left",
-    stage: "turntable",
-    shot: { ...SHOT, az: 35, el: 12, dist: 3.28, side: 0.72, accent: 0x8b5cff, sparks: 1 },
+    tunnel: "spiral",
+    look: { ...LOOK, accent: 0x8b5cff, twist: 0.12 },
+    cloud: { x: 0.42, y: 0.12, size: 0.95, swirl: 0.6 },
+    car: { x: 0.45, y: -0.42, yaw: 32, tilt: 14, roll: 0, scale: 1 },
+    drop: ["duck"],
   },
   {
     id: "idea",
     nav: "The idea",
     align: "right",
-    stage: "road",
-    shot: { ...SHOT, az: 90, el: 5, dist: 3.66, side: -0.72, accent: 0x8b5cff, speed: 1, streaks: 1 },
+    tunnel: "arches",
+    look: { ...LOOK, accent: 0x6d7bff, flow: 0.6 },
+    cloud: { x: -0.5, y: 0.25, size: 0.6, swirl: 0.35 },
+    car: { x: -0.5, y: -0.38, yaw: 90, tilt: 9, roll: 0, scale: 1 },
+    drop: ["musa", "duck", "duck"],
   },
   {
     id: "worlds",
-    nav: "Worlds",
+    nav: "Rooms",
     align: "left",
-    pin: 3,
-    stage: "worlds",
-    // its camera and colour come from the world on screen (ABOUT_WORLDS)
-    shot: { ...SHOT, az: 35, el: 14, dist: 3.5, side: 0.72, accent: 0x8b5cff, dust: 0.7 },
+    tunnel: "shaft",
+    look: { ...LOOK, accent: 0xff8a3d, twist: 0.03, flow: 0.15 },
+    cloud: { x: 0.55, y: -0.1, size: 0.7, swirl: 0.25 },
+    // it drives along the top of the heading into the cups (its run: aboutProps.js)
+    car: { x: 0.6, y: -0.3, yaw: -90, tilt: 10, roll: 0, scale: 0.62 },
+    pyramid: true,
   },
   {
     id: "blender",
     nav: "Blender",
     align: "right",
-    stage: "blueprint",
-    shot: { ...SHOT, az: 215, el: 26, dist: 3.8, side: -0.72, accent: 0x3dd5ff, lights: 0, wire: 1, explode: 1, dust: 0.35 },
+    tunnel: "spiral",
+    look: { ...LOOK, accent: 0x3dd5ff, twist: -0.05, flow: 0.12, lights: 0, wire: 1, explode: 1 },
+    cloud: { x: -0.45, y: 0.0, size: 0.85, swirl: 0.15 },
+    car: { x: -0.45, y: -0.15, yaw: 215, tilt: 24, roll: 0, scale: 1 },
   },
   {
     id: "three",
     nav: "three.js",
     align: "left",
-    stage: "tunnel",
-    shot: { ...SHOT, az: 300, el: 9, dist: 2.83, side: 0.72, accent: 0xff4fd8, speed: 0.85, streaks: 0.8 },
+    tunnel: "shaft",
+    look: { ...LOOK, accent: 0xff4fd8, twist: 0.05, flow: 0.4 },
+    cloud: { x: 0.5, y: 0.2, size: 0.75, swirl: 0.5 },
+    // facing the text, its wheels level with the heading: it fires at it
+    car: { x: 0.62, y: -0.15, yaw: -70, tilt: 0, roll: 0, scale: 0.8 },
+    rockets: true,
   },
   {
     id: "stack",
     nav: "Stack",
     align: "center",
-    stage: "orbit",
-    shot: { ...SHOT, az: 225, el: 68, dist: 3.45, side: 0, accent: 0x5cffb0, dust: 0.5 },
+    tunnel: "arches",
+    look: { ...LOOK, accent: 0x5cffb0, twist: 0.02, flow: 0.2 },
+    cloud: { x: 0, y: 0, size: 1.15, swirl: 0.3 },
+    car: { x: 0, y: -0.8, yaw: 0, tilt: 18, roll: 0, scale: 0.55 },
+    drop: ["cup", "duck", "cup", "cup", "duck", "cup"],
   },
   {
     id: "play",
     nav: "Play",
     align: "center",
-    stage: "road",
-    shot: { ...SHOT, az: 360, el: 7, dist: 2.7, side: 0, accent: 0x8b5cff, sparks: 0.5 },
-  },
-];
-
-/**
- * The worlds section: one at a time as you scroll through it. Each brings its colour, its camera (`shot`, over the
- * section's) and its set: the office's hand walking round the car with the duck and musa, the kitchen's cup pyramid
- * the car drives through, the meeting room's rockets fired at targets ahead.
- */
-export const ABOUT_WORLDS = [
-  {
-    name: "The Office",
-    accent: 0x8b5cff,
-    shot: { az: 35, el: 16, dist: 3.9, rocket: 0, dust: 0.7, sparks: 0 },
-    text: "A desk at night. Jump the notebook ramp into slow motion, light up the keyboard, and keep clear of the creeping green hand.",
-  },
-  {
-    name: "The Kitchen",
-    accent: 0xff8a3d,
-    shot: { az: 158, el: 15, dist: 3.5, rocket: 0, dust: 0.4, sparks: 0 },
-    text: "A countertop race. Wait for the green light, then tear past bottles and cups across the counter.",
-  },
-  {
-    name: "The Meeting Room",
-    accent: 0x3da5ff,
-    shot: { az: 200, el: 30, dist: 3.9, rocket: 1, dust: 0, sparks: 0.8 },
-    text: "The lights go out, the screen goes dark mode, and every car gets a rocket launcher. Ready, set, go.",
+    tunnel: "spiral",
+    look: { ...LOOK, accent: 0x8b5cff, twist: 0.1, flow: 0.5 },
+    cloud: { x: 0, y: 0.15, size: 0.9, swirl: 0.7 },
+    car: { x: 0, y: 0.1, yaw: 180, tilt: 10, roll: 0, scale: 0.9 },
   },
 ];
 

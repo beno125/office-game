@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { ABOUT_SECTIONS, ABOUT_WORLDS, ABOUT_STACK } from "./aboutContent.js";
+import { ABOUT_SECTIONS, ABOUT_STACK } from "./aboutContent.js";
 import { createAboutScene } from "./aboutScene.js";
+import { createAboutText } from "./aboutText.js";
 import { SCENE_ROUTES } from "../game/sceneRoutes.js";
 import "./about.css";
 
-/** A section's text fades in this close to its place (in screen heights). */
+/** A section's text comes in this close to its place (in screen heights). */
 const ABOUT_REVEAL_RANGE = 0.55;
 /** The car's drive-off before the game opens (the page fades out with it), ms. */
 const ABOUT_LEAVE_FADE_MS = 900;
 
+/** The crosses over the screen: a 5 × 4 grid (% of the screen). */
+const ABOUT_GRID = [10, 30, 50, 70, 90].flatMap((x) => [12.5, 37.5, 62.5, 87.5].map((y) => [x, y]));
+
 const hex = (n) => `#${n.toString(16).padStart(6, "0")}`;
-const WORLDS_INDEX = ABOUT_SECTIONS.findIndex((s) => s.id === "worlds");
 
 function pagePath(path) {
   const base = String(import.meta.env.BASE_URL || "/").replace(/\/$/, "");
@@ -18,24 +21,30 @@ function pagePath(path) {
 }
 
 export default function AboutPage() {
+  const rootRef = useRef(null);
   const canvasRef = useRef(null);
   const scrollRef = useRef(null);
   const sectionRefs = useRef([]);
   const sceneRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState(0);
-  const [world, setWorld] = useState(0);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    const scene = createAboutScene({ canvas: canvasRef.current, sections: ABOUT_SECTIONS, worlds: ABOUT_WORLDS, onReady: () => setReady(true) });
+    const text = createAboutText(rootRef.current);
+    const scene = createAboutScene({
+      canvas: canvasRef.current,
+      sections: ABOUT_SECTIONS,
+      text,
+      getSectionEls: () => sectionRefs.current,
+      onReady: () => setReady(true),
+    });
     sceneRef.current = scene;
     const scroller = scrollRef.current;
     let holds = [];
     let lastTop = scroller.scrollTop;
     let lastT = performance.now();
     let lastActive = -1;
-    let lastWorld = -1;
 
     const measure = () => {
       const vh = scroller.clientHeight;
@@ -71,22 +80,14 @@ export default function AboutPage() {
         const d = center < h.start ? h.start - center : center > h.end ? center - h.end : 0;
         const v = 1 - Math.min(d / (vh * ABOUT_REVEAL_RANGE), 1);
         sectionRefs.current[i].style.setProperty("--v", v.toFixed(3));
+        // which way it slides: in from below-ish, out the other way
+        sectionRefs.current[i].style.setProperty("--dir", center < h.start ? "1" : "-1");
       });
 
       const a = Math.round(p);
       if (a !== lastActive) {
         lastActive = a;
         setActive(a);
-      }
-      const wh = holds[WORLDS_INDEX];
-      if (wh) {
-        const f = (center - wh.start) / Math.max(wh.end - wh.start, 1);
-        const w = Math.max(0, Math.min(ABOUT_WORLDS.length - 1, Math.floor(f * ABOUT_WORLDS.length)));
-        if (w !== lastWorld) {
-          lastWorld = w;
-          setWorld(w);
-          scene.setWorld(w);
-        }
       }
       const total = scroller.scrollHeight - vh;
       scroller.parentElement.style.setProperty("--progress", total > 0 ? (top / total).toFixed(4) : "0");
@@ -107,9 +108,7 @@ export default function AboutPage() {
     };
   }, []);
 
-  const accent = hex(
-    ABOUT_SECTIONS[active]?.id === "worlds" ? ABOUT_WORLDS[world].accent : ABOUT_SECTIONS[active]?.shot.accent ?? 0x8b5cff,
-  );
+  const accent = hex(ABOUT_SECTIONS[active]?.look.accent ?? 0x8b5cff);
 
   const scrollToSection = (i) => {
     const el = sectionRefs.current[i];
@@ -148,11 +147,18 @@ export default function AboutPage() {
 
   return (
     <div
+      ref={rootRef}
       className={`about-root${ready ? " is-ready" : ""}${leaving ? " is-leaving" : ""}`}
       style={{ "--accent": accent }}
     >
       <canvas ref={canvasRef} className="about-canvas" />
       <div className="about-vignette" />
+      <div className="about-grid" aria-hidden>
+        {ABOUT_GRID.map(([x, y]) => (
+          <i key={`${x}-${y}`} style={{ left: `${x}%`, top: `${y}%` }} />
+        ))}
+      </div>
+      <div className="about-flash" aria-hidden />
 
       <header className="about-topbar">
         <a className="about-wordmark" href={pagePath(SCENE_ROUTES.game)}>
@@ -162,6 +168,14 @@ export default function AboutPage() {
           Play the game <span aria-hidden>→</span>
         </button>
       </header>
+
+      <div className="about-hud" aria-hidden>
+        <span className="about-hud-count">
+          {String(active + 1).padStart(2, "0")} / {String(ABOUT_SECTIONS.length).padStart(2, "0")}
+        </span>
+        <span className="about-hud-ruler" />
+        <span className="about-hud-label">{ABOUT_SECTIONS[active]?.nav}</span>
+      </div>
 
       <nav className="about-dots" aria-label="Sections">
         {ABOUT_SECTIONS.map((s, i) => (
@@ -185,12 +199,12 @@ export default function AboutPage() {
           "intro",
           <>
             <span className="about-kicker">About the project</span>
-            <h1 className="about-title">
+            <h1 className="about-title" data-letters data-phys>
               Office
               <br />
               Game
             </h1>
-            <p className="about-lead">
+            <p className="about-lead" data-words data-phys>
               A tiny monster truck loose in three real rooms. Built for the browser, from the first polygon to the last
               sound.
             </p>
@@ -205,36 +219,24 @@ export default function AboutPage() {
           "idea",
           <>
             <span className="about-kicker">01 — The idea</span>
-            <h2>What if your desk was a race track?</h2>
-            <p>
+            <h2 data-letters data-phys>What if your desk was a race track?</h2>
+            <p data-words data-phys>
               Office Game is a 3D driving game that runs in a browser tab. You drive a small monster truck through
               everyday spaces seen at toy scale: notebooks become ramps, a keyboard becomes a road and a coffee cup is
               an obstacle.
             </p>
-            <p>Every room has its own cinematic intro, its own music and its own surprises.</p>
           </>,
         )}
 
         {panel(
           "worlds",
           <>
-            <span className="about-kicker">02 — Three worlds</span>
-            <div className="about-world-count">
-              <strong>{String(world + 1).padStart(2, "0")}</strong> / {String(ABOUT_WORLDS.length).padStart(2, "0")}
-            </div>
-            <h2 key={world} className="about-swap">
-              {ABOUT_WORLDS[world].name}
-            </h2>
-            <p key={`t${world}`} className="about-swap">
-              {ABOUT_WORLDS[world].text}
+            <span className="about-kicker">02 — The rooms</span>
+            <h2 data-letters data-phys>Three rooms, one tiny truck</h2>
+            <p data-words data-phys>
+              An office desk at night, a kitchen countertop and a meeting room gone dark. Each one is played at toy
+              scale, with its own cinematic intro, its own music and its own surprises.
             </p>
-            <ol className="about-world-list">
-              {ABOUT_WORLDS.map((w, i) => (
-                <li key={w.name} className={i === world ? "is-active" : ""} style={{ "--c": hex(w.accent) }}>
-                  {w.name}
-                </li>
-              ))}
-            </ol>
           </>,
         )}
 
@@ -242,12 +244,12 @@ export default function AboutPage() {
           "blender",
           <>
             <span className="about-kicker">03 — Modeled in Blender</span>
-            <h2>Built polygon by polygon</h2>
-            <p>
+            <h2 data-letters data-phys>Built polygon by polygon</h2>
+            <p data-words data-phys>
               The car and the rooms were modeled, textured and baked in Blender, then exported as compressed glTF so
               whole rooms stream into the browser in seconds. This is the game's own car, taken apart.
             </p>
-            <ul className="about-chips">
+            <ul className="about-chips" data-phys>
               <li>Modeling</li>
               <li>UV & textures</li>
               <li>Baked lighting</li>
@@ -260,13 +262,13 @@ export default function AboutPage() {
           "three",
           <>
             <span className="about-kicker">04 — Rendered with three.js</span>
-            <h2>Real time, every frame</h2>
-            <p>
+            <h2 data-letters data-phys>Real time, every frame</h2>
+            <p data-words data-phys>
               Everything is drawn live with three.js on WebGL: physically based materials and reflections, bloom on
               every light, custom shaders for flames, sparks and portals, and cannon-es physics under the car, the
               ramps and the falling props.
             </p>
-            <ul className="about-chips">
+            <ul className="about-chips" data-phys>
               <li>WebGL</li>
               <li>PBR</li>
               <li>Bloom</li>
@@ -279,13 +281,14 @@ export default function AboutPage() {
         {panel(
           "stack",
           <>
-            <span className="about-kicker">06 — The stack</span>
-            <h2>Tools of the trade</h2>
+            <span className="about-kicker">05 — The stack</span>
+            <h2 data-letters data-phys>Tools of the trade</h2>
             <div className="about-cards">
               {ABOUT_STACK.map((t) => (
                 <div
                   key={t.name}
                   className="about-card"
+                  data-phys
                   style={{ "--c": hex(t.accent) }}
                   onPointerEnter={() => sceneRef.current?.setAccentOverride(t.accent)}
                   onPointerLeave={() => sceneRef.current?.setAccentOverride(null)}
@@ -302,8 +305,10 @@ export default function AboutPage() {
           "play",
           <>
             <span className="about-kicker">Your turn</span>
-            <h2 className="about-title about-title-sm">Ready to drive?</h2>
-            <button type="button" className="about-play" onClick={() => play()}>
+            <h2 className="about-title about-title-sm" data-letters data-phys>
+              Ready to drive?
+            </h2>
+            <button type="button" className="about-play" data-phys onClick={() => play()}>
               Start the engine
             </button>
             <div className="about-worlds-links">
