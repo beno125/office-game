@@ -13,6 +13,7 @@
  *             car rides over, its body on its springs), look [lanes, grid, liquid] (0..1 each)
  *   env       the surroundings of the track (aboutEnv.js): "gates", "pillars", "city", "orbs", "floor" (one or more)
  *   chase     the office's green hand chases the car down the track, its flame lit (aboutHand.js)
+ *   hold      s the page waits in it (scrolling on down past it) until it has been shown this long (AboutPage.jsx)
  *   road      what waits by / on the track ahead as the section comes on screen (the rooms' order): "ducks" (three
  *             in a row beside it, their eyes following the car), "musa" (beside it, waving hello as the car goes by),
  *             "pyramid" (the kitchen's cup pyramid on it, for the car to drive through)
@@ -36,6 +37,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "idea",
+    hold: 13, // s: musa and the ducks going by, then Mister Spot dropping in and firing (the page waits for it, scrolling on)
     enter: "slide",
     nav: "The idea",
     align: "right",
@@ -44,11 +46,13 @@ export const ABOUT_SECTIONS = [
     track: { ...TRACK, yaw: 30, bend: 0.4, look: [0.7, 0.8, 0] }, // down the track: musa and the ducks (turned to you) left behind, getting smaller into the distance (yaw was 62: side on, they ran off the frame's side)
     env: [],
     road: ["ducks", "musa"],
-    // then, as they're left behind out of the scene, Mister Spot drops in behind the car, chasing it, firing its lasers at it (aboutSpot.js)
-    spot: { ahead: -7, side: 0.3 },
+    // then, as they're left behind out of the scene, Mister Spot drops in beside the track ahead (as musa), firing its
+    // lasers at the car as it goes by (aboutSpot.js)
+    spot: { ahead: 14, out: 2.6 },
   },
   {
     id: "worlds",
+    hold: 6, // s: the swing round onto the cups, the crash in slow motion
     enter: "rise",
     nav: "Rooms",
     align: "left",
@@ -61,6 +65,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "blender",
+    hold: 2.5, // s: its wireframe coming up
     enter: "words",
     nav: "Blender",
     align: "right",
@@ -71,6 +76,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "three",
+    hold: 6, // s: the rockets out of the launcher, through the heading, into the track
     enter: "slide",
     nav: "three.js",
     align: "left",
@@ -83,6 +89,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "stack",
+    hold: 3, // s: the cards, the car over the bumps
     enter: "scale",
     nav: "Stack",
     align: "center",

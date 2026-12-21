@@ -7,7 +7,8 @@ import { trackBump } from "./aboutTrack.js";
 
 export const ABOUT_SPOT = {
   file: "kitchen-scene-optimized/Mister-spot2.glb",
-  height: 3, // its height (the car is 3.6 long)
+  height: 5, // its height (the car is 3.6 long; was 3)
+  gone: 60, // standing beside the track: gone once this far behind the car (the track ends at 75)
   ahead: 6, // this far ahead of the car, facing it …
   side: 0.35, // … off the track's middle (× half its width)
   drop: { from: 10, time: 0.5, bounce: 0.35, settle: 0.6 }, // it lands from this high over this long (s), bouncing this high, settling over this long
@@ -116,6 +117,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
   let stT = 0; // s into the state
   let stLen = 0;
   let landT = -1; // s since it landed
+  let at = 0; // where along the track it stands (beside it)
   let fireT = 0; // s of lasers so far (the sweep's clock)
   let laser = 0; // 0..1 the lasers' strength
   let dodgeX = 0;
@@ -136,15 +138,18 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       return lean;
     },
     /** Each frame: `weight` its section's (0..1); the track: how far driven, its bumps, its width; the car's x. */
-    update(dt, time, weight, { distance, bumps, width, carX, place }) {
+    update(dt, time, weight, { distance, bumps, width, carX, place, farSide = 1, bend = 0, hill = 0, straight = 13 }) {
       on += (weight - on) * (1 - Math.exp(-6 * dt));
       const active = loaded && weight > 0.5;
       if (!active && state !== "off" && on < 0.3) {
         go("off", 0);
         landT = -1;
       }
-      if (active && state === "off") go("drop", H.drop.time);
-      const visible = loaded && state !== "off";
+      if (active && state === "off") {
+        go("drop", H.drop.time);
+        at = distance + (place?.ahead ?? H.ahead); // where along the track it stands (beside it)
+      }
+      const visible = loaded && state !== "off" && state !== "gone";
       group.visible = visible;
       const halfW = width / 2;
       if (!visible) {
@@ -175,12 +180,19 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       if (state === "fire") fireT += dt;
       if (eyeMat) eyeMat.emissiveIntensity = H.eyeGlow * charge * (0.85 + 0.15 * Math.sin(time * 40));
 
-      // on the track ahead of the car, on its bumps; dropping in, then bouncing to rest; rocking back as it fires
-      // (the section's own place for it, if it has one: behind the car, chasing it, say)
-      const z = place?.ahead ?? H.ahead;
-      const x = (place?.side ?? H.side) * halfW;
-      group.rotation.y = z < 0 ? 0 : Math.PI; // facing the car (its face its +Z)
-      let y = trackBump(distance + z, bumps);
+      // its place: beside the track as musa (`place.out` past its edge, on its far side), standing where it landed as
+      // the car goes by (then left behind), or else on it, keeping its distance from the car; dropping in, then
+      // bouncing to rest; turned to the car; rocking back as it fires
+      const beside = place?.out !== undefined;
+      const z = beside ? at - distance : place?.ahead ?? H.ahead;
+      if (beside && z < -H.gone) {
+        go("gone", 0);
+        return;
+      }
+      const far = Math.max(Math.abs(z) - straight, 0);
+      const x = beside ? farSide * (halfW + place.out) + bend * far * far * 0.006 * Math.sign(z) : (place?.side ?? H.side) * halfW;
+      group.rotation.y = Math.atan2(-x, -z); // its face (its +Z) toward the car
+      let y = beside ? hill * far * far * 0.003 : trackBump(distance + z, bumps);
       if (state === "drop") y += H.drop.from * (1 - stT / stLen) ** 2;
       else if (landT >= 0 && landT < H.drop.settle) {
         landT += dt;

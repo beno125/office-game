@@ -13,6 +13,10 @@ const ABOUT_PIN = 2.2;
 // how fast the page may move on (what's shown chasing the scroll): screens / s at most, eased in (1/s); more than
 // `far` sections behind, `catchUp` screens / s more for each section beyond
 const ABOUT_PACE = { speed: 1.5, ease: 6, far: 1.5, catchUp: 2.5 };
+/** Scrolling on down past a section, the page waits in it until it has been shown this long (its `hold`, s), so
+ * its action plays through (musa and the ducks, Mister Spot, the cups, the rockets); `near` (share of the screen):
+ * shown within this of its middle counts as being in it. */
+const ABOUT_DWELL = { near: 0.6 };
 /** The car's drive-off before the game opens (the page fades out with it), ms. */
 const ABOUT_LEAVE_FADE_MS = 900;
 
@@ -65,13 +69,31 @@ export default function AboutPage() {
     let shown = null; // the screen's middle as shown (px down the page)
     let raf = 0;
     let lastFrame = 0;
+    const arrived = ABOUT_SECTIONS.map(() => -1); // when each was reached (ms), -1: not since it was left
+    /** Where the page may go to now: no further down than a section it is still to give its time to. */
+    const allowed = (target, now) => {
+      const vh = scroller.clientHeight;
+      for (let i = 0; i < holds.length; i++) {
+        const h = holds[i];
+        if (!h) continue;
+        const mid = (h.start + h.end) / 2;
+        const inIt = shown >= h.start - vh * ABOUT_DWELL.near && shown <= h.end + vh * ABOUT_DWELL.near;
+        if (inIt) {
+          if (arrived[i] < 0) arrived[i] = now;
+        } else if (Math.abs(shown - mid) > (h.end - h.start) / 2 + vh * 1.5) arrived[i] = -1; // well away: watched again next time
+        const hold = (ABOUT_SECTIONS[i].hold || 0) * 1000;
+        if (inIt && hold && target > mid && now - arrived[i] < hold) return { to: Math.min(target, mid), waiting: true };
+      }
+      return { to: target, waiting: false };
+    };
     const tick = (now) => {
       raf = 0;
       const vh = scroller.clientHeight;
-      const target = scroller.scrollTop + vh / 2;
       const dt = Math.min(Math.max((now - (lastFrame || now)) / 1000, 0), 0.1);
       lastFrame = now;
-      if (shown == null) shown = target;
+      if (shown == null) shown = scroller.scrollTop + vh / 2;
+      const gate = allowed(scroller.scrollTop + vh / 2, now);
+      const target = gate.to;
       const gap = target - shown;
       const section = vh * ABOUT_PIN;
       // its top speed: ABOUT_PACE screens / s, faster when far behind (a jump by the dots, Home / End)
@@ -80,7 +102,7 @@ export default function AboutPage() {
       shown += Math.sign(step) * Math.min(Math.abs(step), max * dt);
       if (Math.abs(target - shown) < 0.5) shown = target;
       update(shown);
-      if (shown !== target) raf = requestAnimationFrame(tick);
+      if (shown !== target || gate.waiting) raf = requestAnimationFrame(tick);
       else lastFrame = 0;
     };
     const onScroll = () => {
