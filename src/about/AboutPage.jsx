@@ -10,6 +10,9 @@ import "./about.css";
 const ABOUT_REVEAL_RANGE = 0.55;
 /** A section's height in screen heights (its text held still and sharp for all but the first and last half screen). */
 const ABOUT_PIN = 2.2;
+// how fast the page may move on (what's shown chasing the scroll): screens / s at most, eased in (1/s); more than
+// `far` sections behind, `catchUp` screens / s more for each section beyond
+const ABOUT_PACE = { speed: 1.5, ease: 6, far: 1.5, catchUp: 2.5 };
 /** The car's drive-off before the game opens (the page fades out with it), ms. */
 const ABOUT_LEAVE_FADE_MS = 900;
 
@@ -57,10 +60,36 @@ export default function AboutPage() {
       });
     };
 
-    const update = () => {
+    // The page moves on at a pace of its own: what's shown (text and scene alike) follows the scroll, but no faster
+    // than ABOUT_PACE, so a fast scroll still plays each section through instead of all of it at once.
+    let shown = null; // the screen's middle as shown (px down the page)
+    let raf = 0;
+    let lastFrame = 0;
+    const tick = (now) => {
+      raf = 0;
       const vh = scroller.clientHeight;
-      const top = scroller.scrollTop;
-      const center = top + vh / 2;
+      const target = scroller.scrollTop + vh / 2;
+      const dt = Math.min(Math.max((now - (lastFrame || now)) / 1000, 0), 0.1);
+      lastFrame = now;
+      if (shown == null) shown = target;
+      const gap = target - shown;
+      const section = vh * ABOUT_PIN;
+      // its top speed: ABOUT_PACE screens / s, faster when far behind (a jump by the dots, Home / End)
+      const max = vh * (ABOUT_PACE.speed + Math.max(0, Math.abs(gap) / section - ABOUT_PACE.far) * ABOUT_PACE.catchUp);
+      const step = gap * (1 - Math.exp(-ABOUT_PACE.ease * dt));
+      shown += Math.sign(step) * Math.min(Math.abs(step), max * dt);
+      if (Math.abs(target - shown) < 0.5) shown = target;
+      update(shown);
+      if (shown !== target) raf = requestAnimationFrame(tick);
+      else lastFrame = 0;
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+
+    const update = (center = scroller.scrollTop + scroller.clientHeight / 2) => {
+      const vh = scroller.clientHeight;
+      const top = center - vh / 2;
       const now = performance.now();
       const vel = ((top - lastTop) / Math.max(now - lastT, 1)) * 1000;
       lastTop = top;
@@ -93,19 +122,23 @@ export default function AboutPage() {
         setActive(a);
       }
       const total = scroller.scrollHeight - vh;
+      // (the progress bar: as shown)
       scroller.parentElement.style.setProperty("--progress", total > 0 ? (top / total).toFixed(4) : "0");
     };
 
     const onResize = () => {
       measure();
+      shown = scroller.scrollTop + scroller.clientHeight / 2;
       update();
     };
     measure();
     update();
-    scroller.addEventListener("scroll", update, { passive: true });
+    shown = scroller.scrollTop + scroller.clientHeight / 2; // (from where it opens: its first scroll paced too)
+    scroller.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
     return () => {
-      scroller.removeEventListener("scroll", update);
+      cancelAnimationFrame(raf);
+      scroller.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       scene.dispose();
     };
