@@ -144,7 +144,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       return lean;
     },
     /** Each frame: `weight` its section's (0..1); the track: how far driven, its bumps, its width; the car's x. */
-    update(dt, time, weight, { distance, bumps, width, carX }) {
+    update(dt, time, weight, { distance, bumps, width, carX, place }) {
       on += (weight - on) * (1 - Math.exp(-6 * dt));
       const active = loaded && weight > 0.5;
       if (!active && state !== "off" && on < 0.3) {
@@ -184,8 +184,10 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       if (eyeMat) eyeMat.emissiveIntensity = H.eyeGlow * charge * (0.85 + 0.15 * Math.sin(time * 40));
 
       // on the track ahead of the car, on its bumps; dropping in, then bouncing to rest; rocking back as it fires
-      const z = H.ahead;
-      const x = H.side * halfW;
+      // (the section's own place for it, if it has one: behind the car, chasing it, say)
+      const z = place?.ahead ?? H.ahead;
+      const x = (place?.side ?? H.side) * halfW;
+      group.rotation.y = z < 0 ? Math.PI : 0; // facing the car
       let y = trackBump(distance + z, bumps);
       if (state === "drop") y += H.drop.from * (1 - stT / stLen) ** 2;
       else if (landT >= 0 && landT < H.drop.settle) {
