@@ -6,6 +6,7 @@ export const SCENE_ROUTES = {
   officeCopy: "/office-copy", // same as /office (the new office); kept so old links work
   kitchen: "/kitchen",
   meetingRoom: "/meeting-room",
+  about: "/about", // the project's about page (not a level)
 };
 
 /** Playable worlds in order. N goes forward, B goes back (wraps). */
