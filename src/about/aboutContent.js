@@ -105,7 +105,7 @@ export const ABOUT_SECTIONS = [
     nav: "Play",
     align: "center",
     // the hand's greens (its flame 0x59ff5f, its lightning): the track and its surroundings in them
-    look: { ...LOOK, accent: 0x3dff6e, accent2: 0x14d9a4 },
+    look: { ...LOOK, accent: 0x59ff5f, accent2: 0x14d94d }, // the hand's own greens (its walk's light 0x59ff5f, its flame's deep green): the background matched to it (were 0x3dff6e / 0x14d9a4, a teal)
     car: { x: 0, y: -0.12, scale: 0.85 },
     track: { ...TRACK, yaw: -128, tilt: 8, speed: 10, bend: 0, hill: 1.2, look: [1, 0, 1] }, // low, from behind the hand and aside: it big in front, lunging at the car, not hiding it (was yaw -64, tilt 16: from the side)
     env: [],
