@@ -54,6 +54,8 @@ export const ABOUT_BALLS = {
   near: [4, 10], // world units from the camera: hidden closer than the first, whole from the second
   nearFly: [1.5, 4.5], // one thrown at you (a blast): gone this close, whole from this far (it doesn't white the screen out)
   spring: 3,
+  // after a blast they stay scattered a while: the spring back and the damping × these, easing back over `time` s
+  loose: { time: 3, spring: 0.08, damping: 0.35 },
   damping: 1.8,
   mouseRadius: 1.8,
   mousePush: 6,
@@ -126,6 +128,9 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   let keepX = 0;
   let keepY = 0;
   const mouseW = new THREE.Vector3(1e6, 0, 0);
+  let looseT = 0; // s of the scatter after a blast left
+  let springNow = B.spring;
+  let dampNow = B.damping;
   const o = new THREE.Object3D();
   const tmp = new THREE.Color();
   const white = new THREE.Color(1, 1, 1);
@@ -224,6 +229,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       box.z0 = -view.D - B.box.back;
       box.z1 = -view.D + B.box.front;
       left -= dt;
+      // scattered by a blast: loose a while, then pulled back in
+      looseT = Math.max(0, looseT - dt);
+      const lk = smooth(clamp01(looseT / B.loose.time));
+      springNow = B.spring * (1 - (1 - B.loose.spring) * lk);
+      dampNow = B.damping * (1 - (1 - B.loose.damping) * lk);
       // kept off (a section with no room for them, keep.off): they go, and stay away while it's on
       if (keep && keep.off) {
         if (phase === "free" || phase === "spiral") {
@@ -419,9 +429,9 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
           p.vx += (mx / (md + 1e-3)) * k;
           p.vy += (my / (md + 1e-3)) * k;
         }
-        p.vx += (-B.spring * p.dx - B.damping * p.vx) * h;
-        p.vy += (-B.spring * p.dy - B.damping * p.vy) * h;
-        p.vz += (-B.spring * p.dz - B.damping * p.vz) * h;
+        p.vx += (-springNow * p.dx - dampNow * p.vx) * h;
+        p.vy += (-springNow * p.dy - dampNow * p.vy) * h;
+        p.vz += (-springNow * p.dz - dampNow * p.vz) * h;
         p.dx += p.vx * h;
         p.dy += p.vy * h;
         p.dz += p.vz * h;
@@ -447,6 +457,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
      * the screen (the camera's at the origin), flying past you; if they're gone, it brings them in.
      */
     blast(point, radius, strength, toward = 0) {
+      looseT = B.loose.time;
       if (phase === "away") {
         phase = "free";
         left = rnd(B.free);

@@ -63,6 +63,7 @@ export const ABOUT_SCENE = {
   // the hand's tries at the car (aboutHand.js grabs): the car swerving out of its way (units across, its frame;
   // turning into it, rad), how fast (1/s); the shot jolting with each: rolling (deg), pushing in (×), shaking
   chase: { dodge: 1.3, lean: 0.25, ease: 9, roll: 6, zoom: 0.08, shake: 0.35 },
+  done: { spotBursts: 1, rockets: 3 }, // a section's action played out (the page waits for it): Mister Spot's bursts of lasers, rockets blown up
   spotAfter: 32, // Mister Spot comes in once musa and the ducks are this far from the car (left behind)
   spotFx: { landShake: 0.5, landBloom: 0.9, fireShake: 0.18, fireBloom: 0.5 }, // Mister Spot's landing / first shot: the camera's shake, the bloom's kick
   frame: { x: 0.05, y: 0.06, pad: 1.12 }, // the car kept this far in from the screen's edges (shares of its half-width / -height), its box padded this much (its roof bar, the springs' swing)
@@ -79,8 +80,8 @@ export const ABOUT_SCENE = {
     textStrength: 1500, // … this hard (px/s at the centre)
     propsRadius: 5.5, // characters thrown within this (world units) …
     propsStrength: 10,
-    ballsRadius: 14, // balls thrown within this (was 7) …
-    ballsStrength: 9, // … this hard out from it (was 4) …
+    ballsRadius: 18, // balls thrown within this (was 7 → 14) …
+    ballsStrength: 12, // … this hard out from it (was 4 → 9) …
     ballsToward: 11, // … and at the screen, flying past you (units/s at its centre; was none)
     rings: [], // shockwaves: { size: final radius (world units), sec, width (share) } (none: was two pink rings, 7.5 / 4.5)
     flash: { size: 5, sec: 0.4 }, // the white flash at the hit (was 11: from the low camera it whited the screen out)
@@ -296,6 +297,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
 
   // ---- the blend
   const rocketsIndex = sections.findIndex((s) => s.rockets);
+  const pyramidIndex = sections.findIndex((s) => (s.road || []).includes("pyramid"));
+  let rocketHits = 0; // rockets blown up on the track since its section came on
   const tracks = sections.map(trackOf);
   const target = { look: {}, car: {}, track: {} };
   const cur = { look: {}, car: {}, track: {} };
@@ -472,6 +475,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   fxGroup.add(sparkLines);
 
   function hitFx(point) {
+    rocketHits++;
     const p = point.clone();
     for (const spec of H.rings) {
       const r = ringPool.find((x) => x.t < 0) || ringPool[0];
@@ -878,6 +882,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       time,
     });
     balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
+    if (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) < 0.2) rocketHits = 0; // (counted afresh each time it comes on)
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams
     // (in its section once musa and the ducks have gone by and left the scene)
@@ -1039,6 +1044,17 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     setScroll(p, vel = 0) {
       progress = p;
       scrollVel = vel;
+    },
+    /**
+     * Whether section `i`'s action is still to play out (the page waits in it, scrolling on): Mister Spot's lasers
+     * (`S.done.spotBursts` bursts), the crash into the cups and its shot, `S.done.rockets` rockets blown up; the hand
+     * chase's tries.
+     */
+    busy(i) {
+      if (i === spotIndex) return spot.fired < S.done.spotBursts;
+      if (i === pyramidIndex) return !props.crashedIn(i) || !!crash;
+      if (i === rocketsIndex) return rocketHits < S.done.rockets;
+      return false;
     },
     setAccentOverride(hex) {
       accentOverride = hex == null ? null : new THREE.Color(hex);

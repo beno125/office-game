@@ -16,7 +16,7 @@ const ABOUT_PACE = { speed: 1.5, ease: 6, far: 1.5, catchUp: 2.5 };
 /** Scrolling on down past a section, the page waits in it until it has been shown this long (its `hold`, s), so
  * its action plays through (musa and the ducks, Mister Spot, the cups, the rockets); `near` (share of the screen):
  * shown within this of its middle counts as being in it. */
-const ABOUT_DWELL = { near: 0.6 };
+const ABOUT_DWELL = { near: 0.6, max: 22 }; // (max: s at most it waits for a section's action to play out, aboutScene busy())
 /** The car's drive-off before the game opens (the page fades out with it), ms. */
 const ABOUT_LEAVE_FADE_MS = 900;
 
@@ -70,6 +70,7 @@ export default function AboutPage() {
     let raf = 0;
     let lastFrame = 0;
     const arrived = ABOUT_SECTIONS.map(() => -1); // when each was reached (ms), -1: not since it was left
+    const released = ABOUT_SECTIONS.map(() => false); // its wait over (it doesn't hold the page again till it's left)
     /** Where the page may go to now: no further down than a section it is still to give its time to. */
     const allowed = (target, now) => {
       const vh = scroller.clientHeight;
@@ -80,9 +81,18 @@ export default function AboutPage() {
         const inIt = shown >= h.start - vh * ABOUT_DWELL.near && shown <= h.end + vh * ABOUT_DWELL.near;
         if (inIt) {
           if (arrived[i] < 0) arrived[i] = now;
-        } else if (Math.abs(shown - mid) > (h.end - h.start) / 2 + vh * 1.5) arrived[i] = -1; // well away: watched again next time
+        } else if (Math.abs(shown - mid) > (h.end - h.start) / 2 + vh * 1.5) {
+          arrived[i] = -1; // well away: watched again next time
+          released[i] = false;
+        }
         const hold = (ABOUT_SECTIONS[i].hold || 0) * 1000;
-        if (inIt && hold && target > mid && now - arrived[i] < hold) return { to: Math.min(target, mid), waiting: true };
+        // its time, and its action played out (Mister Spot's lasers, the crash, the rockets: the scene says), within max
+        const since = now - arrived[i];
+        const busy = since < ABOUT_DWELL.max * 1000 && scene.busy(i);
+        if (inIt && !released[i] && (hold || busy) && target > mid) {
+          if (since < hold || busy) return { to: Math.min(target, mid), waiting: true };
+          released[i] = true; // (a new pyramid or burst of it coming on as the page moves on doesn't pull it back)
+        }
       }
       return { to: target, waiting: false };
     };

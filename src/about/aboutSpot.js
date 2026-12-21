@@ -16,7 +16,7 @@ export const ABOUT_SPOT = {
   sweep: { across: 0.9, along: [-3, 3], speed: 0.55, cross: 1.7 }, // where the beams strike: across the track (× half its width), along it (from the car), how fast they sweep (turns/s), the two beams this far apart (rad)
   // the beams (the about page's own, softer than the kitchen's): a hot core, a glow and a wide halo round it, each
   // fading out to its edges (`soft`: the higher, the softer); radii, brightness; its eye's flare, the dot where it strikes
-  beam: { core: 0.025, glow: 0.08, halo: 0.2, coreSoft: 0.8, glowSoft: 1.8, haloSoft: 3.2, coreAmp: 1.6, glowAmp: 0.9, haloAmp: 0.35, flare: 1.8, dot: 1.4 },
+  beam: { core: 0.025, glow: 0.08, halo: 0.2, coreSoft: 0.8, glowSoft: 1.8, haloSoft: 3.2, coreAmp: 1.6, glowAmp: 0.9, haloAmp: 0.35, flare: 1.4, dot: 1.2, flareAmp: 0.75, dotAmp: 0.85, falloff: 9 }, // (flare 1.8, dot 1.4 on the page's glow, whose bright middle's edge showed as a disc stuck on: now its own, falling off smoothly, exp(-falloff r²))
   sparks: 28, // per beam
   sparkLife: 0.4, // s
   sparkSpeed: [2.5, 7], // units/s
@@ -122,16 +122,36 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
       toneMapped: false,
       side: THREE.DoubleSide,
     });
+  /** The flares' and dots' glow: falling off smoothly from its middle (no edge to it). */
+  const softTex = (() => {
+    const n = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = n;
+    const g = c.getContext("2d");
+    const img = g.createImageData(n, n);
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const dx = (x + 0.5) / n - 0.5;
+        const dy = (y + 0.5) / n - 0.5;
+        const r2 = (dx * dx + dy * dy) * 4; // 0 middle → 1 edge
+        const a = Math.max(0, Math.exp(-H.beam.falloff * r2) - Math.exp(-H.beam.falloff)) / (1 - Math.exp(-H.beam.falloff));
+        const i = (y * n + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = Math.round(a * 255);
+      }
+    g.putImageData(img, 0, 0);
+    return new THREE.CanvasTexture(c);
+  })();
   const beams = [0, 1].map(() => {
     const core = new THREE.Mesh(beamGeo, softBeam(0xffc0b0, H.beam.coreSoft));
     const glow = new THREE.Mesh(beamGeo, softBeam(0xff2010, H.beam.glowSoft));
     const halo = new THREE.Mesh(beamGeo, softBeam(0xff0a04, H.beam.haloSoft));
-    const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff2a14, ...add }));
-    const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd0c0, ...add }));
+    const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xff2a14, ...add }));
+    const dot = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xffd0c0, ...add }));
     const pos = new Float32Array(H.sparks * 3);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const sparks = new THREE.Points(geo, new THREE.PointsMaterial({ map: glowTex, color: 0xffa070, size: 0.35, ...add }));
+    const sparks = new THREE.Points(geo, new THREE.PointsMaterial({ map: softTex, color: 0xffa070, size: 0.35, ...add }));
     sparks.frustumCulled = false;
     const vel = new Float32Array(H.sparks * 3);
     const age = new Float32Array(H.sparks).map((_, s) => (s / H.sparks) * H.sparkLife);
@@ -156,6 +176,7 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
   let laser = 0; // 0..1 the lasers' strength
   let dodgeX = 0;
   let lean = 0;
+  let fired = 0; // bursts of lasers since it came in
   const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
   const go = (s, len) => {
     state = s;
@@ -171,12 +192,17 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
     get lean() {
       return lean;
     },
+    /** Its bursts of lasers since it came in. */
+    get fired() {
+      return fired;
+    },
     /** Each frame: `weight` its section's (0..1); the track: how far driven, its bumps, its width; the car's x. */
     update(dt, time, weight, { distance, bumps, width, carX, place, farSide = 1, bend = 0, hill = 0, straight = 13 }) {
       on += (weight - on) * (1 - Math.exp(-6 * dt));
       const active = loaded && weight > 0.5;
       if (!active && state !== "off" && on < 0.3) {
         go("off", 0);
+        fired = 0;
         landT = -1;
       }
       if (active && state === "off") {
@@ -205,7 +231,10 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
         else if (state === "charge") {
           onFire?.();
           go("fire", H.cycle.fire);
-        } else if (state === "fire") go("cool", H.cycle.cool);
+        } else if (state === "fire") {
+          fired++;
+          go("cool", H.cycle.cool);
+        }
         else if (state === "cool") go("wait", rnd(H.cycle.wait));
       }
       const charge = state === "charge" ? stT / stLen : state === "fire" ? 1 : state === "cool" ? 1 - stT / stLen : 0;
@@ -264,10 +293,10 @@ export function createAboutSpot({ THREE, rig, loader, base, glowTex, onLand, onF
           }
           b.flare.position.copy(b.eye);
           b.flare.scale.setScalar(H.beam.flare * (0.8 + 0.4 * laser));
-          b.flare.material.opacity = laser * flick;
+          b.flare.material.opacity = H.beam.flareAmp * laser * flick;
           b.dot.position.copy(b.hit);
           b.dot.scale.setScalar(H.beam.dot * (0.7 + 0.5 * Math.random()));
-          b.dot.material.opacity = laser;
+          b.dot.material.opacity = H.beam.dotAmp * laser;
           if (Math.abs(tz) < 3 && (nearest === null || Math.abs(tx - carX) < Math.abs(nearest - carX))) nearest = tx;
         }
         // its sparks, thrown up from where it strikes (they live out their time once it's off)

@@ -22,7 +22,8 @@ export const ABOUT_HAND = {
   // it lunges in `lunge` s to `reach` behind it, pouncing up `pounce`, as the car swerves aside, and falls back in
   // `back` s; the next time it comes on (to `final` behind it), the car bolts (aboutScene.js S.escape)
   // (was a slow lunge in and out between 3.9 and 7 behind it, every 2.4 s, the car bolting the first time)
-  grabs: { count: 3, hold: 6.2, sway: 0.8, wait: [0.7, 1.3], lunge: 0.38, reach: 1.5, pounce: 0.9, back: 0.75, final: 3.4, finalIn: 0.5 },
+  // never nearer it than `gap` (centre to centre: their half lengths, 3.8 / 2 + 3.6 / 2, and a little): not into it
+  grabs: { count: 1, hold: 6.2, sway: 0.8, wait: [0.7, 1.3], lunge: 0.38, reach: 4, pounce: 0.9, back: 0.75, final: 4.2, finalIn: 0.5, gap: 3.95 }, // (count was 3, reach 1.5 and final 3.4: into the car)
   // outrun by the car (it bolts as the hand reaches it): it falls back this far over `fall` s, out of the frame, and
   // doesn't come back (the car going on to its last stop); again only once the section has gone and come back
   outrun: { lag: 30, fall: 0.9 },
@@ -230,7 +231,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       const enter = Math.min(t / H.enter, 1);
       const e = 1 - Math.pow(1 - enter, 3);
       if (dropT < 0) stepGrabs(dt, time);
-      const behind = grab.behind;
+      const behind = Math.max(grab.behind, G.gap);
       // outrun: falling back out of the frame, then catching up again
       let lag = 0;
       if (dropT >= 0) {

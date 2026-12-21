@@ -558,6 +558,8 @@ export function createAboutProps({ THREE, scene, loader, base, text }) {
     besideNear(range) {
       return roadProps.some((p) => !p.body && Math.abs(p.z - carZ) < range);
     },
+    /** Whether the car has hit section `i`'s pyramid. */
+    crashedIn: (i) => crashed.has(i),
     /** Whether section `i`'s musa and ducks are out on the track and all left at least `range` behind the car. */
     besidePassed(i, range) {
       if (besideDone.has(i)) return true; // (kept: they're taken off the track farther back)
