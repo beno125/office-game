@@ -45,6 +45,9 @@ export const ABOUT_BALLS = {
   // `margin` past its edges) they're pushed away from it and out toward its nearer edge (round it, not through it);
   // within `car` of the car's middle, out from it
   avoid: { band: 0.9, margin: 0.5, push: 70, edge: 45, car: 2.4, carPush: 80 },
+  keepAt: 0.72, // kept to the visuals' side: their middle this share of the way out (× the box), …
+  keepRange: 0.3, // … wandering this share of their usual range round it, …
+  keepEase: 1.5, // … moving over this quickly as the sections change (1/s)
   near: [4, 10], // world units from the camera: hidden closer than the first, whole from the second
   spring: 3,
   damping: 1.8,
@@ -102,6 +105,8 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   let coil = 0; // 0..1 gathered into the spiral
   let spiralT = 0; // s into the spiral
   const box = { x: 1, y: 1, z0: -20, z1: -10 };
+  let keepX = 0;
+  let keepY = 0;
   const mouseW = new THREE.Vector3(1e6, 0, 0);
   const o = new THREE.Object3D();
   const tmp = new THREE.Color();
@@ -122,6 +127,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
     leaders.forEach((L, k) => {
       let x = Math.sin(t * L.f[0] + L.ph[0]) * box.x * 0.75 + Math.sin(t * L.f[1] * 2.3 + L.ph[2]) * box.x * 0.15;
       let y = Math.sin(t * L.f[1] + L.ph[1]) * box.y * 0.6;
+      // the visuals' side only (the text's zone kept clear)
+      const kx = Math.abs(keepX);
+      x = x * (1 - kx * (1 - B.keepRange)) + keepX * box.x * B.keepAt;
+      const ky = Math.abs(keepY);
+      y = y * (1 - ky * (1 - B.keepRange)) + keepY * box.y * B.keepAt;
       let z = zm + Math.sin(t * L.f[2] + L.ph[2]) * zh * 0.7;
       if (cK > 0.001 && rigMatrix) {
         // swimming the spiral round the track, on along it, each school behind the one before
@@ -179,7 +189,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
 
   return {
     /** `view`: { halfW, halfH, D } (the text's plane); `rigMatrix`: the track frame's world matrix. */
-    update({ dt, t, accent, view, rigMatrix, trackWidth, avoid = null }) {
+    update({ dt, t, accent, view, rigMatrix, trackWidth, avoid = null, keep = null }) {
+      // out of the text's zone: their free flight kept over to the visuals' side (keep: { x: -1 / 0 / 1, y })
+      const ek = 1 - Math.exp(-Math.min(dt, 0.1) * B.keepEase);
+      keepX += ((keep ? keep.x : 0) - keepX) * ek;
+      keepY += ((keep ? keep.y : 0) - keepY) * ek;
       box.x = view.halfW * B.box.x;
       box.y = view.halfH * B.box.y;
       box.z0 = -view.D - B.box.back;

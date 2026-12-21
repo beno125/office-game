@@ -213,6 +213,15 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   rig.add(env.group);
   const hand = createAboutHand({ THREE, rig, loader, base });
   const chaseIndex = sections.findIndex((s) => s.chase);
+  /** Where the balls keep to: the side away from the section's text (phones: above it). */
+  const ballsKeep = () => {
+    const sec = sections[Math.min(sections.length - 1, Math.max(0, Math.round(progress)))];
+    if (!sec) return null;
+    if (camera.aspect < S.portraitAspect) return { x: 0, y: 1 };
+    if (sec.align === "left") return { x: 1, y: 0 };
+    if (sec.align === "right") return { x: -1, y: 0 };
+    return { x: 0, y: sec.chase ? 0.6 : 0 };
+  };
   let crash = null; // { t } the pyramid shot
   props.onCrash(() => {
     if (!crash) crash = { t: 0 };
@@ -745,7 +754,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       rigMatrix: rig.matrixWorld,
       time,
     });
-    balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 } });
+    balls.update({ dt, t: time, accent: curAccent, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep() });
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     carHalf.set(carDims.x / 2, carDims.y / 2, carDims.z / 2).multiplyScalar(0.92);
 

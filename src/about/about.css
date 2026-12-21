@@ -198,6 +198,28 @@
   justify-content: flex-end;
 }
 
+/* the text's own zone: a dark field behind it (the effects fade out under it), the visuals on the other side */
+.about-sticky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: clamp(0, calc(var(--v) * 1.6), 1);
+  background: linear-gradient(to right, rgba(4, 4, 10, 0.94) 0%, rgba(4, 4, 10, 0.88) 36%, rgba(4, 4, 10, 0.5) 50%, transparent 63%);
+}
+.about-section[data-align="right"] .about-sticky::before {
+  background: linear-gradient(to left, rgba(4, 4, 10, 0.94) 0%, rgba(4, 4, 10, 0.88) 36%, rgba(4, 4, 10, 0.5) 50%, transparent 63%);
+}
+.about-section[data-align="center"] .about-sticky::before {
+  background: radial-gradient(ellipse 62% 58% at 50% 46%, rgba(4, 4, 10, 0.92) 0%, rgba(4, 4, 10, 0.8) 55%, transparent 100%);
+}
+.about-section.about-s-play .about-sticky::before {
+  background: linear-gradient(to top, rgba(4, 4, 10, 0.94) 0%, rgba(4, 4, 10, 0.85) 28%, rgba(4, 4, 10, 0.45) 42%, transparent 54%);
+}
+.about-panel {
+  position: relative;
+}
+
 .about-section[data-align="right"] .about-panel {
   --side: 1;
 }
@@ -565,6 +587,12 @@
   .about-panel {
     width: 100%;
     max-width: 560px;
+  }
+
+  .about-sticky::before,
+  .about-section[data-align="right"] .about-sticky::before,
+  .about-section[data-align="center"] .about-sticky::before {
+    background: linear-gradient(to top, rgba(4, 4, 10, 0.95) 0%, rgba(4, 4, 10, 0.86) 40%, rgba(4, 4, 10, 0.4) 56%, transparent 66%);
   }
 
   .about-vignette {
