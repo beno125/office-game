@@ -57,7 +57,7 @@ export const ABOUT_SCENE = {
   drive: { accel: 60, sec: 1.0 }, // driving off down the track: units/s², s before it's done
   // the rockets at the heading
   // their ways: out of the launcher, through the heading (its letters dodge), down into the track
-  rocketPaths: { through: [0.5, 0.66], roadZ: [2.5, 6], roadX: 0.6 }, // through the heading this far along its way, into the track this far ahead / behind the car (its frame's units), within this share of its width
+  rocketPaths: { through: [0.5, 0.66], roadZ: [6, 11], roadX: 0.6 }, // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6, either way) (its frame's units), within this share of its width
   rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
@@ -310,9 +310,12 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       if (!line) return;
       _ph.set(line.left + Math.random() * (line.right - line.left), line.y + (Math.random() - 0.5) * line.hy, -D);
       rig.updateMatrixWorld();
-      const z = rnd(RP.roadZ) * (Math.random() < 0.5 ? -1 : 1);
+      // the track's upper part on screen: whichever way along it runs up the screen, well away from the car
+      const z = rnd(RP.roadZ);
       const x = (Math.random() - 0.5) * cur.track.width * RP.roadX;
-      p3.copy(rig.localToWorld(_pr.set(x, 0, z)));
+      const ahead = rig.localToWorld(_pr.set(x, 0, z)).clone();
+      const behind = rig.localToWorld(_pr.set(x, 0, -z)).clone();
+      p3.copy(ahead.clone().project(camera).y >= behind.clone().project(camera).y ? ahead : behind);
       // the way (p0 → p1 its launch leg, kept) passing exactly through the heading at u: p2 from B(u) = heading
       const u = rnd(RP.through);
       const a0 = (1 - u) ** 3;
