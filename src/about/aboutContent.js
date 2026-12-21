@@ -52,7 +52,7 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "worlds",
-    hold: 6, // s: the swing round onto the cups, the crash in slow motion
+    hold: 8, // s: the swing round onto the cups, the crash in slow motion (was 6: the crash shot held longer now)
     enter: "rise",
     nav: "Rooms",
     align: "left",

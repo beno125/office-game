@@ -56,7 +56,7 @@ export const ABOUT_SCENE = {
   lightGlow: { front: 0xfff1d6, rear: 0xff2034, roof: 0xff7a14, exhaust: 0xff7a2a, intensity: 2.3, roofIntensity: 3.4 }, // (were 3.2 / 5: blown out to flat white; now their colour shows through the glow)
   roofBar: { perSide: 2, spacing: 1.6 }, // the game's roof light bar: the model's one + this many each side, × its size apart
   // the car into the cup pyramid: a slow-motion shot, the track swung round so the car comes at you, closer
-  crash: { slow: 0.28, in: 0.18, hold: 1.1, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 },
+  crash: { slow: 0.28, in: 0.18, hold: 2.8, out: 0.9, yaw: -4, tilt: 9, zoom: 1.25 }, // (hold was 1.1: in the slow motion the cups were turned away from before they got to the screen)
   // just before the hit: the camera swung round from the section's own angle onto the crash's, as the car's nose
   // comes from `from` to `to` units of the pyramid (its yaw overshooting by `over` deg, rolling `roll` deg on the way)
   swing: { from: 6.5, to: 1, over: 14, roll: 7 },
