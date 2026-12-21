@@ -20,7 +20,7 @@ export const ABOUT_PROPS = {
   propEnv: 0.35, // the room reflections on them
   duckColors: { body: 0xf7d308, beak: 0xe0600f },
   sizes: { duck: 0.85, musa: 1.45, cup: 0.4 }, // dropped on the text: their height
-  roadSizes: { duck: 0.95, musa: 1.5, cup: 0.36 }, // on the track: their height (the car's frame: it's 3.6 long)
+  roadSizes: { duck: 1.5, musa: 2.4, cup: 0.36 }, // (duck was 0.95, musa 1.5) // on the track: their height (the car's frame: it's 3.6 long)
   physics: { gravity: 22, step: 1 / 90, friction: 0.4, restitution: 0.2, mass: { duck: 0.6, musa: 1.6, cup: 0.12 } },
   textDepth: 1.4, // a text box's depth
   dropEvery: 0.32, // s between a section's drops on its text
@@ -36,12 +36,12 @@ export const ABOUT_PROPS = {
     gap: 0.01,
     behind: 20, // gone this far behind the car
     kick: { up: [5, 11], side: [3, 8], forward: 1.4, spin: 12, atYou: 0.45, atYouSpeed: [9, 15] }, // a cup the car hits: thrown up, aside, ahead (× the car's speed), spun; this share of them at the camera (units/s)
-    ducksOut: 0.9, // the ducks this far past the track's edge, …
-    ducksApart: 1.1, // … this far apart along it
+    ducksOut: 1.2, // the ducks this far past the track's edge, …
+    ducksApart: 1.6, // … this far apart along it
     duckLook: 1.2, // rad they turn toward the car at most (from facing the track), …
     duckEase: 5, // … this quickly (1/s)
     eyes: { r: 0.075, pupil: 0.042, apart: 0.09, up: 0.1, back: 0.07 }, // × the duck's height: their size, spacing, place by its beak
-    musaOut: 1.2, // musa this far past the edge (the ducks and musa on the track's far side: facing you)
+    musaOut: 1.6, // musa this far past the edge (the ducks and musa on the track's far side: facing you)
     musaTurn: 0, // rad: its own turn so it faces the track
     wave: { reach: 6, rock: 0.32, speed: 9, hop: 0.12 }, // it waves while the car is within this far: rocking (rad), how fast (rad/s), hopping (× its height) // a thing the car hits: thrown up (units/s), aside, ahead (× the car's speed), spun (rad/s)
   },

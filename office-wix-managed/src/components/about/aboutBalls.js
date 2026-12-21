@@ -9,7 +9,7 @@
  * (aboutTrack.js: the car at its origin facing +Z, the surface y = 0), turned into the world each frame.
  */
 export const ABOUT_BALLS = {
-  count: 1300, // (half on small screens)
+  count: 4200, // (half on small screens)
   glowing: 14,
   size: [0.01, 0.07],
   away: [5, 9], // s gone between two appearances
@@ -30,11 +30,15 @@ export const ABOUT_BALLS = {
     flow: { amp: 1.1, freq: 0.75, speed: 0.55 }, // … and swept by a flowing field (units, 1/units, 1/s): streams and sheets, its shape always changing
     align: 1.8, // 1/s: it swims the leader's way
     separation: 0.16, // units: fish keep this far apart …
-    push: 9, // … this hard (units/s²)
+    push: 9, // … this hard (units/s²), …
+    sepShare: 4, // … worked out for one in this many of them each frame, in turn (the others keep their last push)
     speed: [0.8, 4.2], // its speed (units/s), kept within
     jitter: 1.2, // units/s²: each fish's own wiggle
   },
-  ring: { radius: 0.62, lift: 1.1, turn: 1.7, forward: -4.2, from: 8, trail: 2.8, cohesion: 3.4, speed: 9, grow: 1.5 }, // the schools' spiral: its radius × the track's width, its centre over the track, rad/s round it, units/s on along it (- : past the car into the distance, from this far ahead of it), each school this far behind the one before; the fish pulled harder to their places, faster (units/s at most), bigger ×
+  ring: { radius: 0.62, lift: 1.1, turn: 2.2, forward: -4.2, from: 8, trail: 2.8, cohesion: 3.4, speed: 9, grow: 1.5, stream: 3.2, loose: [0.55, 1.55], scatter: 0.6, keep: 0.3 }, // the schools' spiral: its radius × the track's width, its centre over the track, rad/s round it, units/s on along it (- : past the car into the distance, from this far ahead of it), each school this far behind the one before; the fish pulled harder to their places, faster (units/s at most), bigger ×
+  // the spiral (above): each fish its own way behind the head of the stream, up to `stream` s (a long, loose ribbon
+  // coiling round the track, not one ball), its distance from the track × `loose` (at random), its turn off by up to
+  // `scatter` rad, its place in the cloud kept × `keep`
   near: [4, 10], // world units from the camera: hidden closer than the first, whole from the second
   spring: 3,
   damping: 1.8,
@@ -50,7 +54,7 @@ const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
 export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   const count = window.innerWidth < 760 ? Math.round(B.count / 2) : B.count;
   const glowN = Math.min(B.glowing, count);
-  const geo = new THREE.IcosahedronGeometry(1, 2);
+  const geo = new THREE.IcosahedronGeometry(1, 1); // (many of them, small: a lighter sphere)
   const mat = new THREE.MeshStandardMaterial({ color: 0x9a9ea8, roughness: 0.5, metalness: 0.1, envMapIntensity: 0.35 });
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   const balls = new THREE.InstancedMesh(geo, mat, count - glowN);
@@ -75,6 +79,10 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       school: i % B.school.count,
       ...place(), // its place in the school: ox, oy, oz
       ux: 0, uy: 0, uz: 0, // its swimming velocity
+      sx: 0, sy: 0, sz: 0, // its last push from its neighbours
+      lag: Math.pow(Math.random(), 0.8) * B.ring.stream, // its way in the spiral: this far (s) behind its head, …
+      rj: B.ring.loose[0] + Math.random() * (B.ring.loose[1] - B.ring.loose[0]), // … this much farther / nearer the track, …
+      aj: (Math.random() * 2 - 1) * B.ring.scatter, // … turned off by this
       ph: Math.random() * Math.PI * 2,
       wx: 0, wy: 0, wz: 0, // where it is (world), for the blasts
       dx: 0, dy: 0, dz: 0, vx: 0, vy: 0, vz: 0, // pushed off it (mouse, blasts), springing back
@@ -130,6 +138,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   }
   // the fish near each other (a grid of cells the size of their spacing)
   const grid = new Map();
+  let frameN = 0;
   const cell = (x) => Math.floor(x / SC.separation);
   function scatter(t) {
     placeLeaders(t, 0);
@@ -199,6 +208,9 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const swS = Math.sin(t * SC.swirl);
       const FL = SC.flow;
       const tf = t * FL.speed;
+      frameN++;
+      const me = rigMatrix ? rigMatrix.elements : null;
+      const spR = trackWidth * R.radius;
       for (let i = 0; i < count; i++) {
         const p = ball[i];
         // swimming in its school: to its place by the leader, the leader's way, apart from its neighbours
@@ -211,9 +223,36 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         const fy = Math.sin(soz * FL.freq + tf * 0.8) + Math.sin(sox * FL.freq * 1.2 + tf * 1.1) * 0.6;
         const fz = Math.sin(sox * FL.freq + tf * 0.9) + Math.sin(p.oy * FL.freq * 1.4 - tf * 0.6) * 0.6;
         const fa = FL.amp * tight;
-        let ax = (Ld.x + sox + fx * fa - p.x) * cohesion + (Ld.vx - p.ux) * SC.align;
-        let ay = (Ld.y + p.oy * tight + fy * fa * 0.7 - p.y) * cohesion + (Ld.vy - p.uy) * SC.align;
-        let az = (Ld.z + soz + fz * fa - p.z) * cohesion + (Ld.vz - p.uz) * SC.align;
+        let tx = Ld.x + sox + fx * fa;
+        let ty = Ld.y + p.oy * tight + fy * fa * 0.7;
+        let tz = Ld.z + soz + fz * fa;
+        if (cK > 0.001 && rigMatrix) {
+          // its own way round the track: behind the stream's head, loosely
+          const sT = spiralT - p.lag;
+          const a = sT * R.turn + p.aj;
+          const rr = spR * p.rj;
+          const lx = Math.cos(a) * rr + (sox + fx * fa) * R.keep;
+          const ly = R.lift + Math.sin(a) * rr + (p.oy + fy * fa) * R.keep;
+          const lz = R.from + sT * R.forward + (soz + fz * fa) * R.keep;
+          const hx = me[0] * lx + me[4] * ly + me[8] * lz + me[12];
+          const hy = me[1] * lx + me[5] * ly + me[9] * lz + me[13];
+          const hz = me[2] * lx + me[6] * ly + me[10] * lz + me[14];
+          tx += (hx - tx) * cK;
+          ty += (hy - ty) * cK;
+          tz += (hz - tz) * cK;
+        }
+        const al = SC.align * (1 - cK);
+        let ax = (tx - p.x) * cohesion + (Ld.vx - p.ux) * al;
+        let ay = (ty - p.y) * cohesion + (Ld.vy - p.uy) * al;
+        let az = (tz - p.z) * cohesion + (Ld.vz - p.uz) * al;
+        if ((i + frameN) % SC.sepShare !== 0) {
+          ax += p.sx;
+          ay += p.sy;
+          az += p.sz;
+        } else {
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
         const cx = cell(p.x);
         const cy = cell(p.y);
         const cz = cell(p.z);
@@ -231,11 +270,18 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
                 if (d2 > SC.separation * SC.separation || d2 < 1e-8) continue;
                 const d = Math.sqrt(d2);
                 const k = ((SC.separation - d) / SC.separation) * SC.push / d;
-                ax += ex * k;
-                ay += ey * k;
-                az += ez * k;
+                sx += ex * k;
+                sy += ey * k;
+                sz += ez * k;
               }
             }
+        p.sx = sx;
+        p.sy = sy;
+        p.sz = sz;
+        ax += sx;
+        ay += sy;
+        az += sz;
+        }
         ax += Math.sin(t * 2.1 + p.ph * 5) * SC.jitter;
         ay += Math.cos(t * 1.7 + p.ph * 3) * SC.jitter * 0.6;
         az += Math.sin(t * 1.3 + p.ph * 7) * SC.jitter;
