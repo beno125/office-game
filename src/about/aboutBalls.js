@@ -25,7 +25,7 @@ export const ABOUT_BALLS = {
     count: 1, // schools (one cloud)
     leaderSpeed: [0.18, 0.32], // their leaders' wandering (rad/s along their paths)
     cohesion: 1.6, // 1/s²: a fish pulled to its place by the leader …
-    spread: 3.2, // … within this far of it (its place in the school, units): a dense core, thinning out, …
+    spread: 2.6, // … within this far of it (its place in the school, units): a dense core, thinning out, …
     core: 1.8, // … this dense (a higher power: more of them near the centre)
     halo: 0.14, // … this share of them strays out to twice as far
     swirl: 0.18, // rad/s: their places in the cloud turning round its centre, …
@@ -37,7 +37,7 @@ export const ABOUT_BALLS = {
     speed: [0.8, 4.2], // its speed (units/s), kept within
     jitter: 1.2, // units/s²: each fish's own wiggle
   },
-  ring: { radius: 0.62, lift: 1.1, turn: 2.2, forward: -4.2, from: 8, trail: 2.8, cohesion: 3.4, speed: 9, grow: 1.5, stream: 3.2, loose: [0.55, 1.55], scatter: 0.6, keep: 0.3 }, // the schools' spiral: its radius × the track's width, its centre over the track, rad/s round it, units/s on along it (- : past the car into the distance, from this far ahead of it), each school this far behind the one before; the fish pulled harder to their places, faster (units/s at most), bigger ×
+  ring: { radius: 0.62, lift: 1.1, turn: 2.2, forward: -4.2, from: 2, trail: 2.8, cohesion: 3.4, speed: 9, grow: 1.5, stream: 3.2, loose: [0.55, 1.55], scatter: 0.6, keep: 0.3 }, // the schools' spiral: its radius × the track's width, its centre over the track, rad/s round it, units/s on along it (- : past the car into the distance, from about the car), each school this far behind the one before; the fish pulled harder to their places, faster (units/s at most), bigger ×
   // the spiral (above): each fish its own way behind the head of the stream, up to `stream` s (a long, loose ribbon
   // coiling round the track, not one ball), its distance from the track × `loose` (at random), its turn off by up to
   // `scatter` rad, its place in the cloud kept × `keep`

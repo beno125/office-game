@@ -220,7 +220,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     if (camera.aspect < S.portraitAspect) return { x: 0, y: 1 };
     if (sec.align === "left") return { x: 1, y: 0 };
     if (sec.align === "right") return { x: -1, y: 0 };
-    return { x: 0, y: sec.chase ? 0.6 : 0 };
+    return { x: 0, y: sec.chase ? 0.6 : -1 }; // (centred text: the last one's above it, else below it, by the track)
   };
   let crash = null; // { t } the pyramid shot
   props.onCrash(() => {
