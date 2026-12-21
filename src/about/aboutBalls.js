@@ -224,6 +224,13 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       box.z0 = -view.D - B.box.back;
       box.z1 = -view.D + B.box.front;
       left -= dt;
+      // kept off (a section with no room for them, keep.off): they go, and stay away while it's on
+      if (keep && keep.off) {
+        if (phase === "free" || phase === "spiral") {
+          phase = "going";
+          left = B.grow;
+        } else if (phase === "away") left = Math.max(left, 1);
+      }
       if (left <= 0) next();
       if (phase === "going" && left <= 0.01) next();
       shown += ((phase === "away" || phase === "going" ? 0 : 1) - shown) * (1 - Math.exp((-3.5 * dt) / B.grow));

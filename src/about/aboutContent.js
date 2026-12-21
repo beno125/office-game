@@ -94,7 +94,8 @@ export const ABOUT_SECTIONS = [
     nav: "Stack",
     align: "center",
     look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
-    car: { x: 0, y: -0.86, scale: 0.6 },
+    balls: false, // the flying balls stay away (they hid the cards and the car)
+    car: { x: 0, y: -0.6, scale: 0.6 }, // under the cards (they're up top; was y -0.86, under them)
     track: { ...TRACK, yaw: -72, tilt: 8, speed: 8, bend: 0, hill: 0, bumps: 1, look: [0.6, 0.4, 0.4] },
     env: [],
   },

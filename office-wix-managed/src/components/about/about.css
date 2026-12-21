@@ -628,6 +628,11 @@
     align-items: flex-start;
     padding-top: 13vh;
   }
+  /* the stack: its cards up top, the car on the bumps clear below them (was centred, the car hidden under them) */
+  .about-s-stack .about-sticky {
+    align-items: flex-start;
+    padding-top: 6vh;
+  }
 }
 
 /* --- the text as pieces the scene throws about (aboutText.js) --- */
