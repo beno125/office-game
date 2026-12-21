@@ -73,6 +73,7 @@ export const ABOUT_SCENE = {
   escape: { reach: 4.6, accel: 46, go: 0.55, back: 0.32, rest: 1.2, squat: 0.016, lift: 0.004 }, // squat / lift: rad, units per unit/s² (its body rearing back on its springs)
   // the rockets at the heading
   // their ways: out of the launcher, through the heading (its letters dodge), down into the track
+  rocketFocus: { at: [0.22, -0.05], pick: 3, lead: 0.15 }, // where the hits come down: the candidates nearest this point on screen (NDC: by the car, in the middle), one of the nearest `pick` at random (were the upper half of the frame's); the balls drawn there from its launch till it hits (+ `lead` s)
   rocketPaths: { through: [0.3, 0.75], roadZ: [16, 26], roadX: 0.6, tries: 12, nearer: 0.5, inFrame: 0.8, swing: 2.6, across: 1.25, high: 1.8 }, // (through was 0.5–0.66) (swing: its launch leg turned off by up to this, car lengths, each its own way; across / high: where it crosses the heading, its width and height × these: all much more random) // (tries: points tried, the later half this much nearer; kept within this share of the frame from its middle) // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6 → 6–11, either way: from the low camera its blast filled the screen) (its frame's units), within this share of its width
   rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
@@ -80,9 +81,9 @@ export const ABOUT_SCENE = {
     textStrength: 1500, // … this hard (px/s at the centre)
     propsRadius: 5.5, // characters thrown within this (world units) …
     propsStrength: 10,
-    ballsRadius: 24, // balls thrown within this (was 7 → 14 → 18) … (the rockets' blasts only)
-    ballsStrength: 20, // … this hard out from it (was 4 → 9 → 12) …
-    ballsToward: 17, // (was 11) … and at the screen, flying past you (units/s at its centre; was none)
+    ballsRadius: 20, // balls thrown within this (was 7 → 14 → 18 → 24) … (the rockets' blasts only)
+    ballsStrength: 14, // … this hard out from it (was 4 → 9 → 12 → 20) …
+    ballsToward: 10, // (was 11 → 17: they hid the hit) … and at the screen, flying past you (units/s at its centre; was none)
     ballsLoose: 2.2, // (was 1.7) // s they stay scattered (the page's balls loose 3): gathered again for the next one
     ballsOnScreen: true, // blown out from where it is on screen, at their depth (not deep in the scene, out of their reach)
     rings: [], // shockwaves: { size: final radius (world units), sec, width (share) } (none: was two pink rings, 7.5 / 4.5)
@@ -235,11 +236,13 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   const chaseIndex = sections.findIndex((s) => s.chase);
   const spotIndex = sections.findIndex((s) => s.spot);
   /** Where the balls keep to: the side away from the section's text (phones: above it). */
+  let ballsFocus = null; // where the balls rush to (a rocket's landing, at their depth), till it hits
+  let ballsFocusT = -1; // s since the hit (-1: none)
   const ballsKeep = () => {
     const sec = sections[Math.min(sections.length - 1, Math.max(0, Math.round(progress)))];
     if (!sec) return null;
     if (sec.balls === false) return { x: 0, y: 0, off: true };
-    if (sec.rockets && camera.aspect >= S.portraitAspect) return { x: 1, y: -0.35 }; // (round where the rockets come down) // (no room for them: the stack's cards fill the frame, the car below)
+    if (sec.rockets && camera.aspect >= S.portraitAspect) return { x: 1, y: -0.35, at: ballsFocus }; // (round where the rockets come down) // (no room for them: the stack's cards fill the frame, the car below)
     if (camera.aspect < S.portraitAspect) return { x: 0, y: 1 };
     if (sec.align === "left") return { x: 1, y: 0 };
     if (sec.align === "right") return { x: -1, y: 0 };
@@ -397,13 +400,17 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
           const w = rig.localToWorld(_pr.set(x + bx * sd, hy, z * sd)).clone();
           const n = w.clone().project(camera);
           if (n.z > 1 || Math.abs(n.x) > RP.inFrame || Math.abs(n.y) > RP.inFrame) continue;
-          fit.push({ w, y: n.y });
+          fit.push({ w, x: n.x, y: n.y });
         }
       }
-      // one of the upper half of those, at random
-      fit.sort((a, b) => b.y - a.y);
-      const pick = fit.length ? fit[Math.floor(Math.random() * Math.ceil(fit.length / 2))].w : null;
+      // one of those nearest the hits' focus, at random
+      const RF = S.rocketFocus;
+      fit.sort((a, b) => Math.hypot(a.x - RF.at[0], a.y - RF.at[1]) - Math.hypot(b.x - RF.at[0], b.y - RF.at[1]));
+      const pick = fit.length ? fit[Math.floor(Math.random() * Math.min(RF.pick, fit.length))].w : null;
       p3.copy(pick || rig.localToWorld(_pr.set(0, 0, RP.roadZ[0] * RP.nearer)));
+      // the balls rush there (at their depth, on its line from the camera) as it flies
+      ballsFocus = p3.clone().multiplyScalar(D / Math.max(-p3.z, 1e-3));
+      ballsFocusT = -1;
       // its launch leg turned off its line, each its own way
       const L = S.carLength * cur.car.scale * carScaleMul() * RP.swing;
       p1.x += (Math.random() * 2 - 1) * L;
@@ -479,6 +486,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
 
   function hitFx(point) {
     rocketHits++;
+    if (ballsFocus) ballsFocusT = 0; // (let go just after it: the blast throws them out)
     const p = point.clone();
     for (const spec of H.rings) {
       const r = ringPool.find((x) => x.t < 0) || ringPool[0];
@@ -886,6 +894,10 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       rigMatrix: rig.matrixWorld,
       time,
     });
+    if (ballsFocusT >= 0 && (ballsFocusT += dt) > S.rocketFocus.lead) {
+      ballsFocus = null;
+      ballsFocusT = -1;
+    }
     balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep(), stay: rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) > 0.6 });
     if (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) < 0.2) rocketHits = 0; // (counted afresh each time it comes on)
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera, curAccent, curAccent2);

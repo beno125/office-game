@@ -23,7 +23,7 @@ export const ABOUT_BALLS = {
   spiralChance: 0.7, // … after their free flight, this often (else they go) (was 0.6)
   grow: 1.2, // s to appear / disappear
   gather: 1.6, // s to gather into the spiral / scatter out of it
-  box: { x: 1.25, y: 1.2, front: 4, back: 7 }, // their free flight: × the screen's half width / height at the text's plane, units in front / behind it
+  box: { x: 1.25, y: 1.2, front: 6, back: 7 }, // (front was 4: nearer the screen now; 8 was too near) // their free flight: × the screen's half width / height at the text's plane, units in front / behind it
   school: {
     count: 1, // schools (one cloud)
     leaderSpeed: [0.18, 0.32], // their leaders' wandering (rad/s along their paths)
@@ -51,7 +51,10 @@ export const ABOUT_BALLS = {
   keepAt: 0.72, // kept to the visuals' side: their middle this share of the way out (× the box), …
   keepRange: 0.3, // … wandering this share of their usual range round it, …
   keepEase: 1.5, // … moving over this quickly as the sections change (1/s)
-  near: [3, 7], // world units from the camera: hidden closer than the first, whole from the second (was 4–10)
+  // drawn to a point (keep.at: a rocket's landing, at their depth): coming in over `in` s, its place followed this
+  // quickly (1/s), within `spread` (units) of it, pulled `pull` × harder and `speed` × faster; let go over `out` s
+  focus: { in: 0.35, out: 1.2, ease: 6, spread: 1.8, pull: 3.5, speed: 2.2 }, // (spread: round it, the hit itself left to be seen)
+  near: [2.5, 5.5], // world units from the camera: hidden closer than the first, whole from the second (was 4–10 → 3–7 → 2–4.5: always on the lens)
   nearFly: [1.5, 4.5], // one thrown at you (a blast): gone this close, whole from this far (it doesn't white the screen out)
   spring: 3,
   // after a blast they stay scattered a while: the spring back and the damping × these, easing back over `time` s
@@ -126,6 +129,8 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   let spiralT = 0; // s into the spiral
   const box = { x: 1, y: 1, z0: -20, z1: -10 };
   let keepX = 0;
+  let focusK = 0; // 0..1 drawn to keep.at
+  const focusP = new THREE.Vector3();
   let keepY = 0;
   const mouseW = new THREE.Vector3(1e6, 0, 0);
   let looseT = 0; // s of the scatter after a blast left
@@ -163,6 +168,12 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const ky = Math.abs(keepY);
       y = y * (1 - ky * (1 - B.keepRange)) + keepY * box.y * B.keepAt;
       let z = zm + Math.sin(t * L.f[2] + L.ph[2]) * zh * 0.7;
+      if (focusK > 0.001) {
+        const F = B.focus;
+        x += (focusP.x + Math.sin(t * 1.7 + k) * F.spread - x) * focusK;
+        y += (focusP.y + Math.cos(t * 1.3 + k) * F.spread - y) * focusK;
+        z += (focusP.z - z) * focusK;
+      }
       if (cK > 0.001 && rigMatrix) {
         // swimming the spiral round the track, on along it, each school behind the one before
         const along = R.from + spiralT * R.forward - k * R.trail;
@@ -224,6 +235,12 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const ek = 1 - Math.exp(-Math.min(dt, 0.1) * B.keepEase);
       keepX += ((keep ? keep.x : 0) - keepX) * ek;
       keepY += ((keep ? keep.y : 0) - keepY) * ek;
+      {
+        const F = B.focus;
+        const at = keep && keep.at;
+        if (at) focusP.lerp(at, focusK < 0.01 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * F.ease));
+        focusK = at ? Math.min(1, focusK + dt / F.in) : Math.max(0, focusK - dt / F.out);
+      }
       box.x = view.halfW * B.box.x;
       box.y = view.halfH * B.box.y;
       box.z0 = -view.D - B.box.back;
@@ -282,8 +299,8 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const cK = smooth(coil);
       if (phase === "spiral") spiralT += h;
       placeLeaders(t, h, cK, rigMatrix, trackWidth * R.radius);
-      const cohesion = SC.cohesion + (R.cohesion - SC.cohesion) * cK;
-      const maxSpeed = SC.speed[1] + (R.speed - SC.speed[1]) * cK;
+      const cohesion = (SC.cohesion + (R.cohesion - SC.cohesion) * cK) * (1 + (B.focus.pull - 1) * focusK);
+      const maxSpeed = (SC.speed[1] + (R.speed - SC.speed[1]) * cK) * (1 + (B.focus.speed - 1) * focusK);
       grid.clear();
       for (const p of ball) {
         const key = `${cell(p.x)},${cell(p.y)},${cell(p.z)}`;

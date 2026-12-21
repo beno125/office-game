@@ -11,13 +11,13 @@ export const ABOUT_EXHAUST = {
   count: 140, // flame points each (was 60)
   length: 0.6, // the jet's length, × the car's length (shorter in its flicker's pauses)
   low: 0.55, // its brightness in the flicker's pauses (it doesn't go out between its flares)
-  radius: 0.025, // its width at the nozzle, × the car's length, …
-  flare: 2.6, // … widening this many times toward its tip
+  radius: 0.018, // its width at the nozzle, × the car's length, … (was 0.025)
+  flare: 1.6, // … widening this many times toward its tip (was 2.6)
   size: [0.05, 0.016], // a point's size at the nozzle → the tip, × the car's length (was 0.1 everywhere)
-  speed: 2.4, // its points' run along it (lengths/s)
-  wobble: 0.35, // the tip's lick from side to side (× its width)
+  speed: 3.6, // its points' run along it (lengths/s; was 2.4)
+  wobble: 0.15, // the tip's lick from side to side (× its width; was 0.35)
   back: 0.35, // behind the exhaust (the game's)
-  tilt: 0.6, // rad up from straight back (straight back, seen from behind, it's a dot)
+  tilt: 0.12, // rad up from straight back: a straight jet (was 0.6: rising)
 };
 
 const VERT = `
