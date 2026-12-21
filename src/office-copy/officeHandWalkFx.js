@@ -979,5 +979,18 @@ export function createOfficeHandWalkFx({ THREE, scene, lightLayers = [], setting
     flashGeo.dispose();
     flashMat.dispose();
   }
-  return { update, dispose, settings: S };
+  // (the about page) its colours from `a` (the smoke, embers, light) and `b` (the bolts' glow): the green's place
+  const tmpT = new THREE.Color();
+  const white = new THREE.Color(1, 1, 1);
+  function tint(a, b = a) {
+    smokeMat.uniforms.uColor.value.copy(a).multiplyScalar(SM.brightness);
+    rushMat.uniforms.uColor.value.copy(a).multiplyScalar(S.rush.brightness);
+    emberMat.uniforms.uColor.value.copy(a).lerp(white, 0.25).multiplyScalar(S.embers.brightness);
+    boltMat.uniforms.uCore.value.copy(tmpT.copy(b).lerp(white, 0.5)).multiplyScalar(B.core);
+    boltMat.uniforms.uGlow.value.copy(b).multiplyScalar(B.glow);
+    flashMat.uniforms.uColor.value.copy(tmpT.copy(b).lerp(white, 0.4)).multiplyScalar(B.glow * 1.6);
+    flashLight.color.copy(b);
+    trailLight.color.copy(a);
+  }
+  return { update, dispose, tint, settings: S };
 }

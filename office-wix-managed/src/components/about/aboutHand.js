@@ -14,7 +14,10 @@ export const ABOUT_HAND = {
   turn: 0, // rad about its height: its fingers along the track (+Z)
   env: 0.5, // the room reflections on it (more wash its colour out)
   specular: 0.5, // its shine (the model's is 2: the whole hand pale)
-  glow: { color: 0x0f8a2c, intensity: 0.35 }, // a green glow of its own, so it reads in the dark (its colour kept)
+  glow: { color: 0x0f8a2c, intensity: 0.35 }, // a glow of its own, so it reads in the dark (its colour kept)
+  // its glow, flame and the walk's smoke and bolts in the section's colours (were the office walk's green): its glow
+  // the first accent × `glow`, the flame from the second (its tips) into the first, whitened at its base by `white`
+  palette: { glow: 0.45, white: 0.45 },
   walkSpeed: 1.5, // its walk clip's speed
   enter: 1.6, // s: coming in from far behind
   from: 26, // it starts this far behind the car …
@@ -56,6 +59,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
   let mixer = null;
   let loaded = false;
 
+  const handMats = [];
   loader.load(`${base}${H.file}`, (gltf) => {
     const hand = gltf.scene.getObjectByName("handWalk");
     if (!hand) return;
@@ -67,6 +71,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
         if (o.material.emissive) {
           o.material.emissive.set(H.glow.color);
           o.material.emissiveIntensity = H.glow.intensity;
+          handMats.push(o.material);
         }
       }
     });
@@ -104,7 +109,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uFade: { value: 0 }, uIgnite: { value: 0 }, uSize: { value: F.size }, uRadius: { value: F.radius }, uHeight: { value: F.height } },
+    uniforms: { uTime: { value: 0 }, uFade: { value: 0 }, uIgnite: { value: 0 }, uCol0: { value: new THREE.Color(0.75, 1, 0.55) }, uCol1: { value: new THREE.Color(0.08, 0.85, 0.3) }, uSize: { value: F.size }, uRadius: { value: F.radius }, uHeight: { value: F.height } },
     vertexShader: /* glsl */ `
       attribute vec4 seed;
       uniform float uTime, uFade, uIgnite, uSize, uRadius, uHeight;
@@ -122,15 +127,17 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uFade;
+      uniform vec3 uCol0, uCol1;
       varying float vT;
       void main() {
         vec2 c = gl_PointCoord - 0.5;
         float d = length(c) * 2.0;
         float a = smoothstep(1.0, 0.0, d) * (1.0 - vT) * uFade;
-        vec3 col = mix(vec3(0.75, 1.0, 0.55), vec3(0.08, 0.85, 0.3), vT);
+        vec3 col = mix(uCol0, uCol1, vT);
         gl_FragColor = vec4(col * a * 0.9, a);
       }`,
   });
+  const white = new THREE.Color(1, 1, 1);
   const flame = new THREE.Points(flameGeo, flameMat);
   flame.frustumCulled = false;
   flame.position.y = H.length * 0.25;
@@ -208,7 +215,7 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
 
   return {
     /** Each frame: `weight` the chase section's (0..1), `camera`. */
-    update(dt, time, weight, camera) {
+    update(dt, time, weight, camera, accent = null, accent2 = accent) {
       on += (weight - on) * (1 - Math.exp(-4 * dt));
       const active = loaded && on > 0.02;
       group.visible = active;
@@ -227,6 +234,14 @@ export function createAboutHand({ THREE, rig, loader, base, H = ABOUT_HAND }) {
         resetGrabs();
       }
       wasOn = true;
+      if (accent) {
+        const P = H.palette;
+        for (const m of handMats) m.emissive.copy(accent).multiplyScalar(P.glow);
+        flameMat.uniforms.uCol0.value.copy(accent2).lerp(white, P.white);
+        flameMat.uniforms.uCol1.value.copy(accent);
+        flameLight.color.copy(accent);
+        fx.tint(accent, accent2);
+      }
       t += dt;
       const enter = Math.min(t / H.enter, 1);
       const e = 1 - Math.pow(1 - enter, 3);
