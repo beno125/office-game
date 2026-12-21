@@ -74,8 +74,9 @@ export const ABOUT_SCENE = {
   // the rockets at the heading
   // their ways: out of the launcher, through the heading (its letters dodge), down into the track
   rocketFocus: { at: [0.22, -0.05], pick: 3, lead: 0.15 }, // where the hits come down: the candidates nearest this point on screen (NDC: by the car, in the middle), one of the nearest `pick` at random (were the upper half of the frame's); the balls drawn there from its launch till it hits (+ `lead` s)
-  rocketPaths: { through: [0.3, 0.75], roadZ: [16, 26], roadX: 0.6, tries: 12, nearer: 0.5, inFrame: 0.8, swing: 2.6, across: 1.25, high: 1.8 }, // (through was 0.5–0.66) (swing: its launch leg turned off by up to this, car lengths, each its own way; across / high: where it crosses the heading, its width and height × these: all much more random) // (tries: points tried, the later half this much nearer; kept within this share of the frame from its middle) // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6 → 6–11, either way: from the low camera its blast filled the screen) (its frame's units), within this share of its width
-  rockets: { fireEvery: [1, 1.5], firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
+  rocketPaths: { maxLen: 13, lenTries: 10, through: [0.3, 0.75], roadZ: [16, 26], roadX: 0.6, tries: 12, nearer: 0.5, inFrame: 0.8, swing: 2.6, across: 1.25, high: 1.8 }, // (through was 0.5–0.66) (swing: its launch leg turned off by up to this, car lengths, each its own way; across / high: where it crosses the heading, its width and height × these: all much more random) // (tries: points tried, the later half this much nearer; kept within this share of the frame from its middle) // through the heading this far along its way, into the track's upper part on screen this far from the car (was 2.5–6 → 6–11, either way: from the low camera its blast filled the screen) (its frame's units), within this share of its width
+  rockets: { fireEvery: [0.7, 2], // (was 1–1.5: more random)
+     firstShot: [0.2, 0.4], onAt: 0.6, aimShare: 0.35, dodge: { px: 120, strength: 170 }, aimDeg: 12, colors: [0xff4fd8, 0xb54dff, 0x7a4dff, 0xff7ae0, 0x9a4dff] },
   hit: {
     textRadius: 300, // px: letters and words thrown out within this …
     textStrength: 1500, // … this hard (px/s at the centre)
@@ -406,23 +407,54 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       // one of those nearest the hits' focus, at random
       const RF = S.rocketFocus;
       fit.sort((a, b) => Math.hypot(a.x - RF.at[0], a.y - RF.at[1]) - Math.hypot(b.x - RF.at[0], b.y - RF.at[1]));
-      const pick = fit.length ? fit[Math.floor(Math.random() * Math.min(RF.pick, fit.length))].w : null;
-      p3.copy(pick || rig.localToWorld(_pr.set(0, 0, RP.roadZ[0] * RP.nearer)));
+      const fallback = rig.localToWorld(_pr.set(0, 0, RP.roadZ[0] * RP.nearer)).clone();
+      const pickOne = () => (fit.length ? fit[Math.floor(Math.random() * Math.min(RF.pick, fit.length))].w : fallback);
+      // random ways, but none a long way round (a far-flung middle point: seconds in the air): up to `tries` drawn,
+      // the first within `maxLen` car lengths kept, else the shortest
+      const carLen = S.carLength * cur.car.scale * carScaleMul();
+      const L = carLen * RP.swing;
+      const p1Base = p1.clone();
+      const best = { len: Infinity, p1: new THREE.Vector3(), p2: new THREE.Vector3(), p3: new THREE.Vector3() };
+      const _b = new THREE.Vector3();
+      const _bp = new THREE.Vector3();
+      for (let tryN = 0; tryN < RP.lenTries; tryN++) {
+        p3.copy(pickOne());
+        // its launch leg turned off its line, each its own way
+        p1.copy(p1Base);
+        p1.x += (Math.random() * 2 - 1) * L;
+        p1.y += Math.random() * L * 0.8;
+        p1.z += (Math.random() * 2 - 1) * L;
+        // the way (p0 → p1 its launch leg, kept) passing exactly through the heading at u: p2 from B(u) = heading
+        const u = rnd(RP.through);
+        const a0 = (1 - u) ** 3;
+        const a1 = 3 * (1 - u) ** 2 * u;
+        const a2 = 3 * (1 - u) * u * u;
+        const a3 = u ** 3;
+        p2.copy(_ph).addScaledVector(p0, -a0).addScaledVector(p1, -a1).addScaledVector(p3, -a3).multiplyScalar(1 / a2);
+        // its length (sampled)
+        let len = 0;
+        _bp.copy(p0);
+        for (let k = 1; k <= 16; k++) {
+          const t = k / 16;
+          const m = 1 - t;
+          _b.copy(p0).multiplyScalar(m * m * m).addScaledVector(p1, 3 * m * m * t).addScaledVector(p2, 3 * m * t * t).addScaledVector(p3, t * t * t);
+          len += _b.distanceTo(_bp);
+          _bp.copy(_b);
+        }
+        if (len < best.len) {
+          best.len = len;
+          best.p1.copy(p1);
+          best.p2.copy(p2);
+          best.p3.copy(p3);
+        }
+        if (len <= RP.maxLen * carLen) break;
+      }
+      p1.copy(best.p1);
+      p2.copy(best.p2);
+      p3.copy(best.p3);
       // the balls rush there (at their depth, on its line from the camera) as it flies
       ballsFocus = p3.clone().multiplyScalar(D / Math.max(-p3.z, 1e-3));
       ballsFocusT = -1;
-      // its launch leg turned off its line, each its own way
-      const L = S.carLength * cur.car.scale * carScaleMul() * RP.swing;
-      p1.x += (Math.random() * 2 - 1) * L;
-      p1.y += Math.random() * L * 0.8;
-      p1.z += (Math.random() * 2 - 1) * L;
-      // the way (p0 → p1 its launch leg, kept) passing exactly through the heading at u: p2 from B(u) = heading
-      const u = rnd(RP.through);
-      const a0 = (1 - u) ** 3;
-      const a1 = 3 * (1 - u) ** 2 * u;
-      const a2 = 3 * (1 - u) * u * u;
-      const a3 = u ** 3;
-      p2.copy(_ph).addScaledVector(p0, -a0).addScaledVector(p1, -a1).addScaledVector(p3, -a3).multiplyScalar(1 / a2);
     },
     isActive: () => false,
     getCarLength: () => S.carLength * cur.car.scale * carScaleMul(),
