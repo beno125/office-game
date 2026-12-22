@@ -2,7 +2,7 @@
 
 .home {
   --bone: #e6e1d8;
-  --logo-w: 12.57vw; /* homeScene.js near.width × 44/42 (its frame in its drawing): the air intake takes its place, as wide */
+  --logo-w: 8.9vw; /* homeScene.js near.width × 44/42 (its frame in its drawing): the air intake takes its place, as wide */
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -67,7 +67,7 @@
   overflow: visible;
   fill: none;
   stroke: currentColor;
-  stroke-width: 0.42;
+  stroke-width: 0.52;
   filter: drop-shadow(0 0 8px rgba(190, 205, 255, 0.28));
   transition: scale 0.7s cubic-bezier(0.6, 0, 0.3, 1);
 }
@@ -178,7 +178,7 @@
 
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   .home {
-    --logo-w: 27.24vw; /* near.tall × 44/42 */
+    --logo-w: 19.9vw; /* near.tall × 44/42 */
   }
 }
 

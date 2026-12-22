@@ -34,7 +34,7 @@ export const HOME_SCENE = {
     end: 8.8, // the way into the game
   },
   skip: 6, // skipped: the clock this many × faster
-  near: { width: 0.12, tall: 0.26 }, // the air intake's width on screen (share; phones), the logo's too (home.css)
+  near: { width: 0.085, tall: 0.19 }, // the air intake's width on screen (share; phones), the logo's too (home.css)
   far: { width: 0.5, tall: 0.88, height: 0.56, y: 0.05, eye: 0.5 }, // the car's width on screen at the end, at most this high; its middle this far up (share); the camera's height
   // the name behind the car: a word either side of it (phones: two lines over it)
   title: {
