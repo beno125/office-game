@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ABOUT_SECTIONS, ABOUT_STACK } from "./aboutContent.js";
+import { ABOUT_SECTIONS } from "./aboutContent.js";
 import { createAboutScene } from "./aboutScene.js";
 import { createAboutText } from "./aboutText.js";
 import { SCENE_ROUTES } from "../game/sceneRoutes.js";
@@ -347,21 +347,10 @@ export default function AboutPage() {
           <>
             <span className="about-kicker">05 — The stack</span>
             <h2 data-letters data-phys>Tools of the trade</h2>
-            <div className="about-cards">
-              {ABOUT_STACK.map((t) => (
-                <div
-                  key={t.name}
-                  className="about-card"
-                  data-phys
-                  style={{ "--c": hex(t.accent) }}
-                  onPointerEnter={() => sceneRef.current?.setAccentOverride(t.accent)}
-                  onPointerLeave={() => sceneRef.current?.setAccentOverride(null)}
-                >
-                  <strong>{t.name}</strong>
-                  <span>{t.role}</span>
-                </div>
-              ))}
-            </div>
+            <p data-words data-phys>
+              The game is built with three.js, React and Claude. The modeling was done in Blender, and the site runs on
+              Wix Headless.
+            </p>
           </>,
         )}
 

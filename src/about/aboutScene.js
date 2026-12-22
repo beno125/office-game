@@ -250,7 +250,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sec = sections[Math.min(sections.length - 1, Math.max(0, Math.round(progress)))];
     if (!sec) return null;
     if (sec.balls === false) return { x: 0, y: 0, off: true };
-    if (sec.rockets && camera.aspect >= S.portraitAspect) return { x: 1, y: -0.35, at: ballsFocus }; // (round where the rockets come down) // (no room for them: the stack's cards fill the frame, the car below)
+    if (sec.rockets && camera.aspect >= S.portraitAspect) return { x: 1, y: -0.35, at: ballsFocus }; // (round where the rockets come down)
     if (camera.aspect < S.portraitAspect) return { x: 0, y: 1 };
     if (sec.align === "left") return { x: 1, y: 0 };
     if (sec.align === "right") return { x: -1, y: 0 };
@@ -326,7 +326,6 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   const targetAccent2 = accents2[0].clone();
   const curAccent2 = targetAccent2.clone();
   const trackLook = new THREE.Vector3();
-  let accentOverride = null;
   let progress = 0;
   let scrollVel = 0;
   let travelEased = 0;
@@ -861,8 +860,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sdt = dt * (1 - (1 - S.crash.slow) * crashK);
     const e = damp(S.ease, dt);
     for (const g of ["look", "car", "track"]) for (const k in target[g]) cur[g][k] += (target[g][k] - cur[g][k]) * e;
-    curAccent.lerp(accentOverride || targetAccent, e);
-    curAccent2.lerp(accentOverride || targetAccent2, e);
+    curAccent.lerp(targetAccent, e);
+    curAccent2.lerp(targetAccent2, e);
     scrollVel *= Math.exp(-4 * dt);
 
     // driving: its speed, and on with the scroll (either way)
@@ -1117,9 +1116,6 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       if (i === pyramidIndex) return !props.crashedIn(i) || !!crash;
       if (i === rocketsIndex) return rocketHits < S.done.rockets;
       return false;
-    },
-    setAccentOverride(hex) {
-      accentOverride = hex == null ? null : new THREE.Color(hex);
     },
     driveAway(cb) {
       if (!drive) drive = { t: 0, v: 0, done: false, cb };

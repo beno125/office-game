@@ -409,47 +409,6 @@
   backdrop-filter: blur(6px);
 }
 
-/* worlds */
-
-.about-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 28px;
-  text-align: left;
-}
-
-.about-card {
-  padding: 18px 18px 16px;
-  border: 1px solid var(--hair);
-  border-radius: 16px;
-  background: var(--glass);
-  backdrop-filter: blur(12px);
-  cursor: default;
-  transition: transform 0.3s ease, border-color 0.3s ease, background 0.3s ease;
-}
-
-.about-card strong {
-  display: block;
-  margin-bottom: 6px;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--c);
-}
-
-.about-card span {
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-
-.about-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--c);
-  background: color-mix(in srgb, var(--c) 14%, rgba(14, 14, 26, 0.6));
-}
-
 /* play */
 
 .about-play {
@@ -577,20 +536,6 @@
     display: none;
   }
 
-  .about-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .about-card {
-    padding: 12px;
-  }
-
-  .about-card span {
-    display: none;
-  }
-
-
   .about-worlds-links {
     justify-content: flex-start;
   }
@@ -628,10 +573,14 @@
     align-items: flex-start;
     padding-top: 13vh;
   }
-  /* the stack: its cards up top, the car on the bumps clear below them (was centred, the car hidden under them) */
+  /* the stack: its text up top, the car on the bumps clear below it */
   .about-s-stack .about-sticky {
     align-items: flex-start;
-    padding-top: 6vh;
+    padding-top: 14vh;
+  }
+  .about-s-stack p {
+    max-width: 560px;
+    margin-inline: auto;
   }
   /* the rockets: the text up top, the car in the middle below it (was centred) */
   .about-s-three .about-sticky {

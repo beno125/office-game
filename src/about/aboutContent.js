@@ -89,13 +89,13 @@ export const ABOUT_SECTIONS = [
   },
   {
     id: "stack",
-    hold: 3, // s: the cards, the car over the bumps
+    hold: 3, // s: the text, the car over the bumps
     enter: "scale",
     nav: "Stack",
     align: "center",
     look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
-    balls: false, // the flying balls stay away (they hid the cards and the car)
-    car: { x: 0, y: -0.6, scale: 0.6 }, // under the cards (they're up top; was y -0.86, under them)
+    balls: false, // the flying balls stay away (they hid the text and the car)
+    car: { x: 0, y: -0.6, scale: 0.6 }, // under the text (it's up top)
     track: { ...TRACK, yaw: -72, tilt: 8, speed: 8, bend: 0, hill: 0, bumps: 1, look: [0.6, 0.4, 0.4] },
     env: [],
   },
@@ -111,17 +111,4 @@ export const ABOUT_SECTIONS = [
     env: [],
     chase: true,
   },
-];
-
-/** The stack section's cards (hovering one tints the scene in its colour). */
-export const ABOUT_STACK = [
-  { name: "three.js", role: "Real-time 3D in WebGL: PBR materials, bloom, custom shaders", accent: 0xff4fd8 },
-  { name: "Blender", role: "Modeling, texturing and baking the car and the rooms", accent: 0x3dd5ff },
-  { name: "React", role: "The game shell, menus, intros and transitions", accent: 0x61dafb },
-  { name: "cannon-es", role: "Physics: the car, ramps, bottles and falling props", accent: 0xffd23d },
-  { name: "Web Audio API", role: "A live engine with gears, tyre squeal, music on the beat", accent: 0xff5a3d },
-  { name: "WebXR", role: "Drive it in VR on a headset", accent: 0x9b8cff },
-  { name: "Vite", role: "Dev server and builds", accent: 0xb07cff },
-  { name: "Astro + Wix", role: "Pages, routing and hosting on Wix Headless", accent: 0x5cffb0 },
-  { name: "Claude Code", role: "AI pair programming, from first commit to this page", accent: 0xd97757 },
 ];
