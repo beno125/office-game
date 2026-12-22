@@ -61,7 +61,7 @@ export const HOME_SCENE = {
   // (ahead of the car, up; units), its angle (deg); `tall`: on phones
   shots: {
     ease: 2.6, // 1/s, after the scroll
-    tiny: { turn: -2.62, far: 19, up: 8.2, look: [3.5, 1.6], fov: 34, tall: { far: 24, up: 10, look: [4, 3.4], fov: 50 } },
+    tiny: { turn: -2.62, far: 22, up: 6.5, look: [6, 4.6], fov: 40, tall: { far: 26, up: 8, look: [6, 5.4], fov: 54 } },
     wheel: { turn: -Math.PI, far: 14, up: 6.8, look: [4.6, 0.7], fov: 42, tall: { far: 14, up: 8, look: [5, 0.6], fov: 64 } },
     chase: 2.2, // 1/s: round after the car as it turns
   },
@@ -312,7 +312,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     l.target.position.set(l.userData.side * S.beams.aim[0], S.beams.aim[1], S.beams.aim[2]);
     car.add(l, l.target);
   });
-  const stage = createHomeStage({ scene, car, glowTex: glowTexture(2.6), envTex });
+  const stage = createHomeStage({ scene, car, camera, glowTex: glowTexture(2.6), base });
   let shake = 0;
   const driving = createHomeDrive({ scene, envTex, camera, canvas, onHit: (k) => (shake = Math.max(shake, k * 0.09)) });
   const D = driving.car;
@@ -911,7 +911,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     for (const q of metal) q.m.envMapIntensity = q.env * (q.first ? first : edges);
     for (const l of heads) l.intensity = S.beams.intensity * behind * lamp;
     for (const m of tails) m.emissiveIntensity = behind * Math.min(lamp, 1) * (D.braking ? 4 : 1.3);
-    shake = Math.max(shake, stage.update({ dt, k: smooth(clamp01((at - 0.35) / 0.5)) * (1 - smooth(clamp01((at - 1.15) / 0.35))), beam: behind * Math.min(lamp, 1), warm: warming }));
+    shake = Math.max(shake, stage.update({ dt, k: smooth(clamp01((at - 0.35) / 0.5)) * (1 - smooth(clamp01((at - 1.15) / 0.35))), beam: behind * Math.min(lamp, 1), warm: warming, tall: size.tall }));
     const name = 1 - smooth(clamp01(at / 0.4)); // the name behind it, gone as the camera goes round
     for (const l of lampMats) l.m.emissiveIntensity = l.k * lamp;
     const reach = clamp01((clockT - A.lamps) / T.spread);
@@ -994,6 +994,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     dispose() {
       disposed = true;
       driving.dispose();
+      stage.dispose();
       cancelAnimationFrame(raf);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("resize", resize);
