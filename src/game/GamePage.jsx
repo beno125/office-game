@@ -6,7 +6,7 @@ import OfficeSceneCopy from "../OfficeSceneCopy.jsx";
 import KitchenScene from "./KitchenScene.jsx";
 
 /**
- * The start screen: "home" the trial one (home/HomePage.jsx, the about page with the way into the game), "classic" the
+ * The start screen: "home" (home/HomePage.jsx: the car in the dark), "classic" the
  * one before it (IntroPage.jsx). Loaded only where it's shown (not with the levels).
  */
 const START_PAGE = "home";
