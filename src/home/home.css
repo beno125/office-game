@@ -1,0 +1,24 @@
+/* The entry page's own additions to the about page's styles (../about/about.css). */
+
+.home-wordmark {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* the way into the game, on the first screen (coming in and out with its text) */
+.home-start {
+  margin-top: 26px;
+  opacity: var(--v);
+  translate: 0 calc((1 - var(--v)) * 24px);
+}
+
+.home-start .about-worlds-links {
+  justify-content: flex-start;
+  margin-top: 18px;
+}
+
+.about-s-intro .about-hint {
+  margin-top: 26px;
+}
