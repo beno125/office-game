@@ -58,6 +58,38 @@ export const ABOUT_BALLS = {
   // drawn to a point (keep.at: a rocket's landing, at their depth): coming in over `in` s, its place followed this
   // quickly (1/s), within `spread` (units) of it, pulled `pull` × harder and `speed` × faster; let go over `out` s
   focus: { in: 0.35, out: 1.2, ease: 6, spread: 1.8, pull: 3.5, speed: 2.2 }, // (spread: round it, the hit itself left to be seen)
+  // the wind of the car's aerodynamics test (update's `wind`): streaming down the track in lines, from ahead of the
+  // car over its body and away behind it (the track frame's units; heights × the car's)
+  wind: {
+    rows: 9, // lines one over the other, …
+    cols: 1, // … and side by side, …
+    top: 2, // … up to this high …
+    lift: 1.7, // … lifted over the car by its outline, less the higher they are (falling off over this × its height), …
+    side: 0.3, // … this share of the car's half width either way
+    // this share of them goes by the car's sides instead (half each), up to `high` (× its height), `out` units off it at
+    // most, its width pushing them aside less the farther they are (over `ease` units)
+    sides: { share: 0.4, high: 1, out: 1.1, ease: 1.6 },
+    clear: 0.13, // units over its body
+    edge: 1.6, // they come from this far out (× the screen's half width) ahead of the car, and go as far behind it, …
+    // … drawn together at both ends of the screen: from `at` of the way out, down to `to` of their spread, round this
+    // height (× the car's)
+    pinch: { at: 0.29, to: 0.42, y: 0.95 }, // (to was 0.1: too narrow)
+    fade: 1.8, // … growing in / out over this (units)
+    speed: 9, // units/s
+    size: 0.042, // their size there (units; ± a third by their own)
+    stretch: 1.15, // × longer along the wind
+    vary: 0.3, // each its own speed: ± this share
+    stray: 0.26, // units off their line at most, each its own (most of them near it) …
+    wander: 0.06, // … wandering up and down this much on the way
+    sway: 0.13, // the lines themselves swaying (units)
+    wake: { from: -0.4, grow: 5, amp: 0.3, freq: 1.3, speed: 5 }, // behind the car (from this share of its length) the lines low down turn turbulent: over this many units, this far, …
+    pushed: 0.08, // the mouse's and the blasts' push on them × this there (it broke the lines up)
+    // on the way into the wind and out of it, those crossing before the car on screen shrink away: within this far of
+    // its middle (× its length), whole again from `out`
+    cross: { in: 0.5, out: 0.72 },
+    spread: 0.45, // some start into it (and out of it) later than others: up to this share of the change
+    light: 0.55, // the faster (squeezed over the car), the whiter
+  },
   near: [2.5, 5.5], // world units from the camera: hidden closer than the first, whole from the second (was 4–10 → 3–7 → 2–4.5: always on the lens)
   nearFly: [1.5, 4.5], // one thrown at you (a blast): gone this close, whole from this far (it doesn't white the screen out)
   spring: 3,
@@ -115,6 +147,17 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       rj: B.ring.loose[0] + Math.random() * (B.ring.loose[1] - B.ring.loose[0]), // … this much farther / nearer the track, …
       aj: (Math.random() * 2 - 1) * B.ring.scatter, // … turned off by this
       ph: Math.random() * Math.PI * 2,
+      wRow: (Math.floor(Math.random() * B.wind.rows) + 0.3) / B.wind.rows, // its line in the wind: how high (0..1), …
+      wCol: B.wind.cols > 1 ? (Math.floor(Math.random() * B.wind.cols) / (B.wind.cols - 1)) * 2 - 1 : 0, // … how far aside (-1..1), …
+      wSide: Math.random() < B.wind.sides.share ? (Math.random() < 0.5 ? -1 : 1) : 0, // … over the car (0) or by its side, …
+      wOut: Math.pow(Math.random(), 1.4), // … how far off its side, …
+      wV: 1 + (Math.random() * 2 - 1) * B.wind.vary, // … how fast, …
+      wY: Math.pow(Math.random(), 3.2) * (Math.random() < 0.5 ? -1 : 1) * B.wind.stray, // … how far off it, up / down …
+      wX: (Math.random() * 2 - 1) * B.wind.stray, // … and aside, …
+      wU: Math.random(), // … where along it, …
+      wLate: Math.random(), // … how late into it
+      wK: 0, // how much it's the wind now
+      wL: 0, // how squeezed it is there (0..1: its light)
       ...(() => {
         const s = B.colors.shares;
         const q = Math.random() * (s[0] + s[1] + s[2]);
@@ -145,6 +188,7 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   let dampNow = B.damping;
   const o = new THREE.Object3D();
   const tmp = new THREE.Color();
+  const tmp2 = new THREE.Color();
   const white = new THREE.Color(1, 1, 1);
   const palette = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   // (their colours there from the first frame, so their shaders are built with them)
@@ -153,6 +197,9 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
     else glowBalls.setColorAt(i - (count - glowN), white);
   }
   let wasHidden = true;
+  let windD = 0; // how far the wind has blown
+  const rigQ = new THREE.Quaternion();
+  const noQ = new THREE.Quaternion();
 
   // the schools' leaders: each wandering its own smooth way over the screen
   const SC = B.school;
@@ -209,6 +256,8 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   // the fish near each other (a grid of cells the size of their spacing)
   const grid = new Map();
   const _inv = new THREE.Matrix4();
+  const _rot = new THREE.Matrix4();
+  const _car = new THREE.Vector3();
   const _ax = new THREE.Vector3();
   const _ay = new THREE.Vector3();
   const _az = new THREE.Vector3();
@@ -242,8 +291,8 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   }
 
   return {
-    /** `view`: { halfW, halfH, D } (the text's plane); `rigMatrix`: the track frame's world matrix. */
-    update({ dt, t, accent, accent2 = accent, view, rigMatrix, trackWidth, avoid = null, keep = null, stay = false }) {
+    /** `wind`: { k (0..1: the balls the wind), outline (z → the car's height there), car (its size), y (how high it stands) }. `view`: { halfW, halfH, D } (the text's plane); `rigMatrix`: the track frame's world matrix. */
+    update({ dt, t, accent, accent2 = accent, view, rigMatrix, trackWidth, avoid = null, keep = null, stay = false, wind = null }) {
       // out of the text's zone: their free flight kept over to the visuals' side (keep: { x: -1 / 0 / 1, y })
       const ek = 1 - Math.exp(-Math.min(dt, 0.1) * B.keepEase);
       keepX += ((keep ? keep.x : 0) - keepX) * ek;
@@ -305,6 +354,11 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       for (let i = 0; i < count; i++) {
         const b = ball[i];
         tmp.copy(palette[b.hue]).multiplyScalar(b.shade);
+        if (b.wK > 0) {
+          // in the wind: its line's colour (from the one accent low down to the other up high), whiter where it's fast
+          tmp2.copy(palette[0]).lerp(palette[1], b.wRow).lerp(white, b.wL * B.wind.light);
+          tmp.lerp(tmp2, b.wK);
+        }
         if (i < count - glowN) balls.setColorAt(i, tmp);
         else glowBalls.setColorAt(i - (count - glowN), tmp);
       }
@@ -341,6 +395,19 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       }
       const ie = rigMatrix && avoid ? _inv.elements : null;
       const hw = trackWidth / 2 + AV.margin;
+      const W = B.wind;
+      const wk = wind && rigMatrix ? wind.k : 0;
+      const rigS = wk > 0 ? Math.hypot(me[0], me[1], me[2]) : 1; // (the car's scale on screen: the wind's balls with it)
+      const wEnd = (view.halfW / rigS) * W.edge; // (the track's units)
+      const wLen = wEnd * 2;
+      const pinch0 = wk > 0 ? Math.max(wEnd * W.pinch.at, wind.car.z * 0.5 + 0.5) : 0; // (never over the car)
+      // how high the wind keeps over the car at `z`: its outline, let go of behind it
+      const floorAt = (z) => wind.y + W.clear + wind.outline(z) * clamp01(1 - (-z - wind.car.z * 0.5 - 0.4) / 1.5);
+      if (wk > 0) {
+        windD += W.speed * dt;
+        _car.set(0, wind.y + wind.car.y * 0.5, 0).applyMatrix4(rigMatrix);
+        rigQ.setFromRotationMatrix(_rot.extractRotation(rigMatrix));
+      }
       for (let i = 0; i < count; i++) {
         const p = ball[i];
         // swimming in its school: to its place by the leader, the leader's way, apart from its neighbours
@@ -461,8 +528,52 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         let x = p.x;
         let y = p.y;
         let z = p.z;
-        // the spiral round the track, streaming along it
         let seen = 1;
+        // the wind: along its line, up over the car's outline and down behind it
+        const bk = wk > 0 ? smooth(clamp01((wk - p.wLate * W.spread) / (1 - W.spread))) : 0;
+        p.wK = bk;
+        p.wL = 0;
+        if (bk > 0) {
+          const u = (((p.wU + (windD * p.wV) / wLen) % 1) + 1) % 1;
+          const lz = wEnd - u * wLen;
+          const top = W.top * wind.car.y;
+          // off its line by its own bit, wandering, its line swaying
+          let y0 = p.wRow * top + p.wY + Math.sin(t * (1.1 + p.wLate) + p.ph + lz * 0.8) * W.wander + Math.sin(lz * 0.55 + t * 1.1 + p.wRow * 11) * W.sway;
+          y0 = Math.abs(y0);
+          const open = 1 - (1 - W.pinch.to) * smooth(clamp01((Math.abs(lz) - pinch0) / (wEnd - pinch0)));
+          const yc = W.pinch.y * wind.car.y;
+          y0 = yc + (y0 - yc) * open;
+          const back = W.wake.from * wind.car.z - lz;
+          let ly;
+          let lx;
+          if (p.wSide) {
+            // by its side: round its width, low down
+            const SD = W.sides;
+            y0 = Math.abs(yc + (p.wRow * SD.high * wind.car.y + p.wY + Math.sin(lz * 0.55 + t * 1.1 + p.wRow * 11) * W.sway * 0.5 - yc) * open);
+            const off = p.wOut * SD.out * open + Math.abs(p.wX) * 0.3;
+            const aside = clamp01(wind.outline(lz) / (wind.car.y * 0.5)) * (wind.car.x * 0.5 + W.clear) * Math.exp(-off / (SD.ease + wind.car.x));
+            ly = y0 + W.clear;
+            lx = p.wSide * (off + aside);
+            p.wL = clamp01(aside / wind.car.x);
+          } else {
+          const rise = wind.outline(lz) * Math.exp(-y0 / (W.lift * wind.car.y));
+          const squeeze = rise / wind.car.y;
+          ly = y0 + rise + W.clear;
+          lx = (p.wCol * W.side * wind.car.x * 0.5 + p.wX) * open;
+          p.wL = clamp01(squeeze);
+          }
+          if (back > 0) {
+            const low = clamp01(1 - y0 / (wind.car.y * 1.3));
+            const a = W.wake.amp * low * clamp01(back / W.wake.grow) * open;
+            const q = lz * W.wake.freq + t * W.wake.speed;
+            ly += (Math.sin(q + p.wRow * 9 + p.ph * 0.5) + Math.sin(q * 1.9 + p.ph)) * 0.5 * a;
+            lx += Math.cos(q * 1.2 + p.wCol * 4 + p.ph) * a;
+          }
+          x += (me[0] * lx + me[4] * ly + me[8] * lz + me[12] - x) * bk;
+          y += (me[1] * lx + me[5] * ly + me[9] * lz + me[13] - y) * bk;
+          z += (me[2] * lx + me[6] * ly + me[10] * lz + me[14] - z) * bk;
+          seen *= 1 - bk * (1 - smooth(clamp01((wEnd - Math.abs(lz)) / W.fade)));
+        }
         seen *= smooth(clamp01((-z - B.near[0]) / (B.near[1] - B.near[0])));
         // the mouse and the blasts push it off its way
         const mx = x + p.dx - mouseW.x;
@@ -479,12 +590,47 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
         p.dx += p.vx * h;
         p.dy += p.vy * h;
         p.dz += p.vz * h;
-        p.wx = x + p.dx;
-        p.wy = y + p.dy;
-        p.wz = z + p.dz;
+        const off = 1 - (1 - W.pushed) * bk;
+        p.wx = x + p.dx * off;
+        p.wy = y + p.dy * off;
+        p.wz = z + p.dz * off;
+        if (bk > 0 && ie) {
+          // never in the car, nor before it on screen (seen from the side): lifted over its outline (on the way into
+          // the wind and out of it too)
+          const cz = ie[2] * p.wx + ie[6] * p.wy + ie[10] * p.wz + ie[14];
+          if (p.wSide) {
+            // (those by its sides: out past its width)
+            if (Math.abs(cz) < wind.car.z * 0.5 + W.clear) {
+              const out = (wind.car.x * 0.5 + W.clear - p.wSide * (ie[0] * p.wx + ie[4] * p.wy + ie[8] * p.wz + ie[12])) * Math.min(1, bk * 5) * p.wSide;
+              if (out * p.wSide > 0) {
+                p.wx += me[0] * out;
+                p.wy += me[1] * out;
+                p.wz += me[2] * out;
+              }
+            }
+          } else if (Math.abs(cz) < wind.car.z) {
+            const up = (floorAt(cz) - (ie[1] * p.wx + ie[5] * p.wy + ie[9] * p.wz + ie[13])) * Math.min(1, bk * 5);
+            if (up > 0) {
+              p.wx += me[4] * up;
+              p.wy += me[5] * up;
+              p.wz += me[6] * up;
+            }
+          }
+        }
+        if (bk > 0 && bk < 1) {
+          // (the camera's at the origin: where its line through the ball passes the car)
+          const f = (p.wx * _car.x + p.wy * _car.y + p.wz * _car.z) / _car.lengthSq();
+          if (f > 0.05 && f < 1.02) {
+            const d = Math.hypot(p.wx / f - _car.x, p.wy / f - _car.y, p.wz / f - _car.z) / (wind.car.z * rigS);
+            const hide = 1 - smooth(clamp01((d - W.cross.in) / (W.cross.out - W.cross.in)));
+            seen *= 1 - hide * Math.min(1, 6 * bk * (1 - bk));
+          }
+        }
         seen *= smooth(clamp01((-p.wz - B.nearFly[0]) / (B.nearFly[1] - B.nearFly[0])));
         o.position.set(p.wx, p.wy, p.wz);
-        o.scale.setScalar(p.r * shown * seen * (1 + (R.grow - 1) * cK) + 1e-5);
+        o.scale.setScalar(p.r * shown * seen * (1 + (R.grow - 1) * cK) * (1 + ((W.size * rigS * (0.67 + (0.66 * (p.r - B.size[0])) / (B.size[1] - B.size[0]))) / p.r - 1) * bk) + 1e-5);
+        o.scale.z *= 1 + (W.stretch - 1) * bk;
+        o.quaternion.copy(bk > 0 ? rigQ : noQ);
         o.updateMatrix();
         if (i < count - glowN) balls.setMatrixAt(i, o.matrix);
         else glowBalls.setMatrixAt(i - (count - glowN), o.matrix);

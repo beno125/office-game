@@ -52,6 +52,18 @@ export const ABOUT_SCENE = {
   carColor: { sat: 1.4, light: 0.9 }, // its paint richer (the tone mapping fades it): its saturation ×, its lightness ×
   pixelRatioMax: 2,
   parallax: { tilt: 0.02, ease: 3 }, // rad the track turns with the mouse
+  // the aerodynamics test (a section's `wind`): the balls the wind over the car (aboutBalls.js `wind`)
+  wind: {
+    first: 2.2, // s into the section
+    in: 1.6, // s for the balls to turn into the wind, …
+    hold: 6, // … blowing, …
+    out: 1.8, // … and back to their wandering
+    every: [9, 14], // s till the next
+    yaw: -66, // the car from its side, a little from ahead and above: the wind by its sides seen too, …
+    tilt: 15,
+    zoom: 1.2, // … nearer
+    outline: { step: 0.06, across: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.8, 0.9], ahead: 2.4, behind: 4, widen: 10, nose: 0.35, tail: 1.3, smooth: 40 }, // the car's outline: sampled every `step` units, over these shares of its half width; (see carOutline)
+  },
   // over the bumps: the car's wheels on the track (its pose from its axles' heights), its body on springs over them
   // (the game's: CAR_SUSPENSION freq / damping), swinging from how the ground under it moves
   ride: { gain: 1, maxHeave: 0.24, maxPitch: 0.13, smooth: 0.04 }, // × the ground's accelerations, at most (units, rad), its smoothing (s)
@@ -243,6 +255,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   const hand = createAboutHand({ THREE, rig, loader, base });
   const chaseIndex = sections.findIndex((s) => s.chase);
   const spotIndex = sections.findIndex((s) => s.spot);
+  const windIndex = sections.findIndex((s) => s.wind); // the car's aerodynamics test
+  const wind = { left: S.wind.first, on: false, k: 0, done: false, outline: null };
   const ballsIndex = sections.findIndex((s) => s.balls); // the section with the balls there all along
   /** Where the balls keep to: the side away from the section's text (phones: above it). */
   let ballsFocus = null; // where the balls rush to (a rocket's landing, at their depth), till it hits
@@ -624,6 +638,50 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     sparkGeo.attributes.color.needsUpdate = true;
   }
 
+  /**
+   * The car's outline from the side, for the wind to follow: how high its body is at `z` (its own frame; the rig at
+   * rest), widened a touch and smoothed (rising ahead of its nose, falling away slowly behind it).
+   */
+  function carOutline(root, skip) {
+    const O = S.wind.outline;
+    const meshes = [];
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      for (let q = o; q; q = q.parent) if (skip.includes(q)) return;
+      meshes.push(o);
+    });
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const from = new THREE.Vector3();
+    const z0 = -carDims.z / 2 - O.behind;
+    const n = Math.ceil((carDims.z + O.behind + O.ahead) / O.step) + 1;
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const z = z0 + i * O.step;
+      if (Math.abs(z) > carDims.z / 2) continue;
+      for (const x of O.across) {
+        ray.set(from.set(x * carDims.x * 0.5, carDims.y * 3, z), down);
+        const hit = ray.intersectObjects(meshes, false)[0];
+        if (hit) raw[i] = Math.max(raw[i], hit.point.y);
+      }
+    }
+    let h = raw.map((_, i) => {
+      let m = 0;
+      for (let j = Math.max(0, i - O.widen); j <= Math.min(n - 1, i + O.widen); j++) m = Math.max(m, raw[j]);
+      return m;
+    });
+    for (let i = n - 2; i >= 0; i--) h[i] = Math.max(h[i], h[i + 1] * Math.exp(-O.step / O.tail)); // (falling away behind)
+    for (let i = 1; i < n; i++) h[i] = Math.max(h[i], h[i - 1] * Math.exp(-O.step / O.nose)); // (rising ahead)
+    for (let k = 0; k < O.smooth; k++) h = h.map((v, i) => (h[Math.max(0, i - 1)] + 2 * v + h[Math.min(n - 1, i + 1)]) / 4);
+    return (z) => {
+      const f = (z - z0) / O.step;
+      if (f <= 0) return h[0] * Math.exp((f * O.step) / O.tail);
+      if (f >= n - 1) return 0;
+      const i = Math.floor(f);
+      return h[i] + (h[i + 1] - h[i]) * (f - i);
+    };
+  }
+
   // ---- the car model
   loader.load(`${base}${S.carFile}`, (gltf) => {
     if (disposed) return;
@@ -762,6 +820,8 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
         return { node: p, base: p.position.clone(), offset: b.sub(a) };
       });
 
+    wind.outline = carOutline(fix, launcher || launcherNodes);
+
     rig.position.copy(rest.p);
     rig.quaternion.copy(rest.q);
     rig.scale.copy(rest.s);
@@ -872,6 +932,24 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const dDist = Math.max(cur.track.speed, 0) * sdt + Math.abs(travelEased - lastEased) + (drive ? drive.v * dt * 0.3 : 0);
     distance += dDist;
 
+    // the aerodynamics test, now and then: the track flat, the car from its side, the balls the wind over it
+    {
+      const W = S.wind;
+      const v = windIndex >= 0 ? sectionV[windIndex] : 0;
+      if (v < 0.4 || drive) {
+        wind.on = false;
+        wind.left = W.first;
+        if (v < 0.2) wind.done = false; // (afresh each time it comes on)
+      } else if (v > 0.8 && wind.outline && (wind.left -= dt) <= 0) {
+        if (wind.on) wind.done = true;
+        wind.on = !wind.on;
+        wind.left = wind.on ? W.in + W.hold : W.out + rand(W.every);
+      }
+      wind.k = clamp01(wind.k + (wind.on ? dt / W.in : -dt / W.out));
+    }
+    const windK = smooth(wind.k);
+    const bumpsNow = (cur.track.bumps || 0) * (1 - windK);
+
     // the swarm
     mouse.sx += (mouse.x - mouse.sx) * damp(S.parallax.ease, dt);
     mouse.sy += (mouse.y - mouse.sy) * damp(S.parallax.ease, dt);
@@ -913,13 +991,13 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const ck = crash ? (crash.t < S.crash.in ? 1 : smooth(crashK)) : swingK;
     const swingArc = Math.sin(Math.PI * Math.min(swingK, 1)) * (crash ? 0 : 1); // its overshoot and roll, mid-swing
     rig.rotation.set(
-      THREE.MathUtils.degToRad(cur.track.tilt + (S.crash.tilt - cur.track.tilt) * ck) + mouse.sy * S.parallax.tilt,
-      THREE.MathUtils.degToRad(cur.track.yaw + (S.crash.yaw - cur.track.yaw) * ck - Math.sign(cur.track.yaw - S.crash.yaw) * S.swing.over * swingArc) + mouse.sx * S.parallax.tilt,
+      THREE.MathUtils.degToRad(cur.track.tilt + (S.crash.tilt - cur.track.tilt) * ck + (S.wind.tilt - cur.track.tilt) * windK) + mouse.sy * S.parallax.tilt,
+      THREE.MathUtils.degToRad(cur.track.yaw + (S.crash.yaw - cur.track.yaw) * ck - Math.sign(cur.track.yaw - S.crash.yaw) * S.swing.over * swingArc + (S.wind.yaw - cur.track.yaw) * windK) + mouse.sx * S.parallax.tilt,
       THREE.MathUtils.degToRad(S.swing.roll * swingArc + S.chase.roll * grabK * grabSide),
     );
-    rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck) * (1 + S.chase.zoom * grabK));
+    rig.scale.setScalar(scale * (1 + (S.crash.zoom - 1) * ck) * (1 + S.chase.zoom * grabK) * (1 + (S.wind.zoom - 1) * windK));
     trackLook.set(cur.track.l0, cur.track.l1, cur.track.l2);
-    track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, bumps: cur.track.bumps || 0, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
+    track.setTrack({ width: cur.track.width, bend: cur.track.bend, hill: cur.track.hill, bumps: bumpsNow, look: trackLook, distance, alpha: 1, time }, curAccent, curAccent2);
     if (drive) {
       drive.t += dt;
       drive.v += S.drive.accel * dt;
@@ -944,12 +1022,12 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       ballsFocus = null;
       ballsFocusT = -1;
     }
-    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep(), stay: (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) > 0.6) || (ballsIndex >= 0 && (sectionV[ballsIndex] || 0) > 0.3) });
+    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: bumpsNow, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep(), wind: wind.k > 0 ? { k: wind.k, outline: wind.outline, car: carDims, y: carRoot.position.y } : null, stay: (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) > 0.6) || (ballsIndex >= 0 && (sectionV[ballsIndex] || 0) > 0.3) });
     if (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) < 0.2) rocketHits = 0; // (counted afresh each time it comes on)
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams
     // (in its section once musa and the ducks have gone by and left the scene)
-    spot.update(dt, time, spotIndex >= 0 && !drive && props.besidePassed(spotIndex, S.spotAfter) ? sectionV[spotIndex] || 0 : 0, { distance, bumps: cur.track.bumps || 0, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null, farSide: Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight });
+    spot.update(dt, time, spotIndex >= 0 && !drive && props.besidePassed(spotIndex, S.spotAfter) ? sectionV[spotIndex] || 0 : 0, { distance, bumps: bumpsNow, width: cur.track.width, carX: carRoot.position.x, place: typeof sections[spotIndex]?.spot === "object" ? sections[spotIndex].spot : null, farSide: Math.sin(THREE.MathUtils.degToRad(cur.track.yaw)) >= 0 ? 1 : -1, bend: cur.track.bend, hill: cur.track.hill, straight: ABOUT_TRACK.straight });
     // the hand's try at the car: it swerves out of its way, the shot jolting
     {
       const g = hand.grab();
@@ -988,7 +1066,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
 
     if (car) {
       // over the bumps: its pose from the ground under its axles, its body swinging on its springs
-      const bumps = cur.track.bumps || 0;
+      const bumps = bumpsNow;
       const dCar = distance + carRoot.position.z;
       const hF = trackBump(dCar + car.axleF, bumps);
       const hR = trackBump(dCar + car.axleR, bumps);
@@ -1111,12 +1189,13 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     /**
      * Whether section `i`'s action is still to play out (the page waits in it, scrolling on): Mister Spot's lasers
      * (`S.done.spotBursts` bursts), the crash into the cups and its shot, `S.done.rockets` rockets blown up; the hand
-     * chase's tries.
+     * chase's tries; the aerodynamics test.
      */
     busy(i) {
       if (i === spotIndex) return spot.fired < S.done.spotBursts;
       if (i === pyramidIndex) return !props.crashedIn(i) || !!crash;
       if (i === rocketsIndex) return rocketHits < S.done.rockets;
+      if (i === windIndex) return !wind.done;
       return false;
     },
     driveAway(cb) {
