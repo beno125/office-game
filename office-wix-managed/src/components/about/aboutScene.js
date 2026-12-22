@@ -243,6 +243,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
   const hand = createAboutHand({ THREE, rig, loader, base });
   const chaseIndex = sections.findIndex((s) => s.chase);
   const spotIndex = sections.findIndex((s) => s.spot);
+  const ballsIndex = sections.findIndex((s) => s.balls); // the section with the balls there all along
   /** Where the balls keep to: the side away from the section's text (phones: above it). */
   let ballsFocus = null; // where the balls rush to (a rocket's landing, at their depth), till it hits
   let ballsFocusT = -1; // s since the hit (-1: none)
@@ -250,6 +251,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
     const sec = sections[Math.min(sections.length - 1, Math.max(0, Math.round(progress)))];
     if (!sec) return null;
     if (sec.balls === false) return { x: 0, y: 0, off: true };
+    if (sec.balls) return { x: 0, y: 0, band: sec.balls }; // (its own place for them)
     if (sec.rockets && camera.aspect >= S.portraitAspect) return { x: 1, y: -0.35, at: ballsFocus }; // (round where the rockets come down)
     if (camera.aspect < S.portraitAspect) return { x: 0, y: 1 };
     if (sec.align === "left") return { x: 1, y: 0 };
@@ -942,7 +944,7 @@ export function createAboutScene({ canvas, sections, text, getSectionEls, onRead
       ballsFocus = null;
       ballsFocusT = -1;
     }
-    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep(), stay: rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) > 0.6 });
+    balls.update({ dt, t: time, accent: curAccent, accent2: curAccent2, view, rigMatrix: rig.matrixWorld, trackWidth: cur.track.width, avoid: { distance, bumps: cur.track.bumps || 0, carY: carRoot.position.y + carDims.y * 0.5 }, keep: ballsKeep(), stay: (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) > 0.6) || (ballsIndex >= 0 && (sectionV[ballsIndex] || 0) > 0.3) });
     if (rocketsIndex >= 0 && (sectionV[rocketsIndex] || 0) < 0.2) rocketHits = 0; // (counted afresh each time it comes on)
     hand.update(dt, time, chaseIndex >= 0 && sectionV[chaseIndex] > 0.5 && !drive ? 1 : 0, camera);
     // Mister Spot firing at the car, which steps aside from its beams

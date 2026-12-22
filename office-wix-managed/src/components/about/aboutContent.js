@@ -18,6 +18,7 @@
  *             in a row beside it, their eyes following the car), "musa" (beside it, waving hello as the car goes by),
  *             "pyramid" (the kitchen's cup pyramid on it, for the car to drive through)
  *   drop      characters dropped onto the section's text (they land on it, dent its letters, fall when it goes)
+ *   balls     the flying balls there all along, at this height: { y, range } (shares of the half height); false: none
  *   rockets   the car fires the meeting room's rockets at the section's heading
  */
 const LOOK = { lights: 1, wire: 0, explode: 0 };
@@ -94,7 +95,7 @@ export const ABOUT_SECTIONS = [
     nav: "Stack",
     align: "center",
     look: { ...LOOK, accent: 0x5cffb0, accent2: 0x3da5ff },
-    balls: false, // the flying balls stay away (they hid the text and the car)
+    balls: { y: -0.18, range: 0.08 }, // the flying balls there all along, between the text and the car (was false: none, they hid the cards)
     car: { x: 0, y: -0.6, scale: 0.6 }, // under the text (it's up top)
     track: { ...TRACK, yaw: -72, tilt: 8, speed: 8, bend: 0, hill: 0, bumps: 1, look: [0.6, 0.4, 0.4] },
     env: [],

@@ -51,6 +51,10 @@ export const ABOUT_BALLS = {
   keepAt: 0.72, // kept to the visuals' side: their middle this share of the way out (× the box), …
   keepRange: 0.3, // … wandering this share of their usual range round it, …
   keepEase: 1.5, // … moving over this quickly as the sections change (1/s)
+  // (keep.band: { y, range }: at this height of the screen instead, up and down by `range` (shares of the half height),
+  // for a section with its text up top): × their usual way across (they stay on screen), units behind their usual
+  // middle and to and fro from there (never up at the lens, over the text)
+  band: { across: 0.7, behind: 2, depth: 2 },
   // drawn to a point (keep.at: a rocket's landing, at their depth): coming in over `in` s, its place followed this
   // quickly (1/s), within `spread` (units) of it, pulled `pull` × harder and `speed` × faster; let go over `out` s
   focus: { in: 0.35, out: 1.2, ease: 6, spread: 1.8, pull: 3.5, speed: 2.2 }, // (spread: round it, the hit itself left to be seen)
@@ -129,9 +133,12 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
   let spiralT = 0; // s into the spiral
   const box = { x: 1, y: 1, z0: -20, z1: -10 };
   let keepX = 0;
+  let viewH = 1; // the screen's half height at the text's plane
   let focusK = 0; // 0..1 drawn to keep.at
   const focusP = new THREE.Vector3();
   let keepY = 0;
+  let bandK = 0; // 0..1 kept to keep.band
+  const band = { y: 0, range: 0 };
   const mouseW = new THREE.Vector3(1e6, 0, 0);
   let looseT = 0; // s of the scatter after a blast left
   let springNow = B.spring;
@@ -168,6 +175,12 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const ky = Math.abs(keepY);
       y = y * (1 - ky * (1 - B.keepRange)) + keepY * box.y * B.keepAt;
       let z = zm + Math.sin(t * L.f[2] + L.ph[2]) * zh * 0.7;
+      if (bandK > 0.001) {
+        const W = B.band;
+        x *= 1 - (1 - W.across) * bandK;
+        y += (viewH * (band.y + Math.sin(t * L.f[1] + L.ph[1]) * band.range) - y) * bandK;
+        z += (zm - W.behind + Math.sin(t * L.f[2] + L.ph[2]) * W.depth - z) * bandK;
+      }
       if (focusK > 0.001) {
         const F = B.focus;
         x += (focusP.x + Math.sin(t * 1.7 + k) * F.spread - x) * focusK;
@@ -235,6 +248,9 @@ export function createAboutBalls(THREE, scene, B = ABOUT_BALLS) {
       const ek = 1 - Math.exp(-Math.min(dt, 0.1) * B.keepEase);
       keepX += ((keep ? keep.x : 0) - keepX) * ek;
       keepY += ((keep ? keep.y : 0) - keepY) * ek;
+      if (keep && keep.band) Object.assign(band, keep.band);
+      bandK += ((keep && keep.band ? 1 : 0) - bandK) * ek;
+      viewH = view.halfH;
       {
         const F = B.focus;
         const at = keep && keep.at;
