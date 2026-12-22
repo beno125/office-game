@@ -72,7 +72,18 @@ export const HOME_SCENE = {
     tall: 320, // on phones
     size: [0.022, 0.07],
     big: { share: 0.06, size: [0.075, 0.12] },
-    ember: 0.07, // this share glows
+    ember: 0.07, // this share glows, red
+    // on Mister Spot's screen they turn blue, more of them lit (this share), light running down their school from its head
+    blue: {
+      share: 0.3,
+      colors: [0x0d2bff, 0x1f5bff, 0x3f8cff, 0x3a22ff], // the lit ones'
+      steel: 0x1c3f9c, // the others
+      glow: 1.15, // the lit ones' own light …
+      halo: 0.6, // … and the glow round them, …
+      haloSize: 9, // … this many × their size
+      run: { speed: 2.6, dim: 0.3 }, // the light's run (rad/s), what's left between
+      light: 16, // what they throw on the car, going by
+    },
     x: [2.4, 5.6], // their rings' half widths, …
     z: [2.9, 5], // … and depths: clear of the car's corners
     y: [0.15, 3.4],
@@ -116,7 +127,6 @@ export const HOME_SCENE = {
         align: 3,
         apart: 0.12, // units
         speed: 5.5,
-        long: 1.1, // each longer along its way by this share
       },
       wake: 34, // units/s²: thrown aside as it drives off
     },
@@ -227,7 +237,8 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   // the balls' own, off the car
   const ballL = new THREE.PointLight(0xbfd0ff, 0, 0, 1.4);
   const ballR = new THREE.PointLight(0xff5238, 0, 0, 1.4);
-  scene.add(ballL, ballR);
+  const ballB = new THREE.PointLight(0x2f66ff, 0, 0, 1.6); // (their blue light, from their midst)
+  scene.add(ballL, ballR, ballB);
 
   // its headlights, on what's ahead of it
   const heads = [-1, 1].map((side) => {
@@ -429,16 +440,66 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   // ---- the balls
   const B = S.balls;
   const N = window.innerWidth < 761 ? B.tall : B.count;
+  const LIT = Math.round(N * B.blue.share); // (the last ones; of them the first `embers` red at first, the rest dark)
   const embers = Math.round(N * B.ember);
-  const ballGeo = new THREE.SphereGeometry(1, 14, 10);
-  const steel = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: 0x4a4e57, roughness: 0.28, metalness: 0.85, envMap: envTex, envMapIntensity: 0.5 }), N - embers);
-  const ember = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: 0x3a0705, emissive: 0xff1c0c, emissiveIntensity: 0.09, roughness: 0.3, metalness: 0.6, envMap: envTex, envMapIntensity: 0.4 }), embers);
-  steel.frustumCulled = ember.frustumCulled = false;
-  steel.visible = ember.visible = false;
-  scene.add(steel, ember);
+  const ballGeo = new THREE.SphereGeometry(1, 20, 14);
+  const STEEL = new THREE.Color(0x4a4e57);
+  const STEEL_BLUE = new THREE.Color(B.blue.steel);
+  const steel = new THREE.InstancedMesh(ballGeo, new THREE.MeshStandardMaterial({ color: STEEL, roughness: 0.28, metalness: 0.85, envMap: envTex, envMapIntensity: 0.5 }), N - LIT);
+  const litMat = new THREE.MeshStandardMaterial({ color: STEEL, roughness: 0.3, metalness: 0.7, envMap: envTex, envMapIntensity: 0.45 });
+  // (each one's colour is the light from within it)
+  litMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <color_fragment>", "")
+      .replace("#include <emissivemap_fragment>", // (fuller in its middle: a ball, not a disc)
+        "float into = max(dot(normal, normalize(vViewPosition)), 0.0); totalEmissiveRadiance += vColor.rgb * (0.12 + 0.88 * into * into);");
+  };
+  const lit = new THREE.InstancedMesh(ballGeo, litMat, LIT);
+  const EMBER = new THREE.Color(0xff1c0c);
+  const litColors = Array.from({ length: LIT }, (_, i) => {
+    lit.setColorAt(i, new THREE.Color(0, 0, 0));
+    return new THREE.Color(B.blue.colors[i % B.blue.colors.length]);
+  });
+  // the glow round each lit one
+  const haloPos = new THREE.BufferAttribute(new Float32Array(LIT * 3), 3);
+  const haloColor = new THREE.BufferAttribute(new Float32Array(LIT * 3), 3);
+  const haloSize = new THREE.BufferAttribute(new Float32Array(LIT), 1);
+  const haloGeo = new THREE.BufferGeometry();
+  haloGeo.setAttribute("position", haloPos);
+  haloGeo.setAttribute("aColor", haloColor);
+  haloGeo.setAttribute("aSize", haloSize);
+  const halos = new THREE.Points(
+    haloGeo,
+    new THREE.ShaderMaterial({
+      uniforms: { uH: { value: 1 } }, // the drawing's height (px)
+      vertexShader: /* glsl */ `
+        attribute vec3 aColor; attribute float aSize; uniform float uH; varying vec3 vC;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = min(aSize * projectionMatrix[1][1] * uH / max(-mv.z, 0.1), 420.0);
+          vC = aColor;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vC;
+        void main() {
+          float r = min(length(gl_PointCoord - 0.5) * 2.0, 1.0);
+          gl_FragColor = vec4(vC * exp(-5.0 * r) * (1.0 - r), 1.0);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  steel.frustumCulled = lit.frustumCulled = halos.frustumCulled = false;
+  steel.visible = lit.visible = halos.visible = false;
+  scene.add(steel, lit, halos);
+  const _c = new THREE.Color();
+  const ballMid = new THREE.Vector3(); // the middle of them all
+  let blue = 0; // 0..1
   const FISH = B.free.fish;
   const balls = Array.from({ length: N }, (_, i) => {
-    const big = i < N - embers && Math.random() < B.big.share;
+    const big = i < N - LIT && Math.random() < B.big.share;
     return {
       r: rand(big ? B.big.size : B.size),
       a: Math.random() * Math.PI * 2,
@@ -474,7 +535,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   const _t = new THREE.Vector3();
   const _d = new THREE.Vector3();
   const _w = new THREE.Vector3();
-  const _z = new THREE.Vector3(0, 0, 1);
+  const _mid = new THREE.Vector3();
   const mouseRay = new THREE.Vector3(0, 0, -1);
   const o = new THREE.Object3D();
 
@@ -845,13 +906,18 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   function moveBalls(t, dt) {
     const T1 = clockT - A.balls;
     const on = T1 > 0 && loaded;
-    steel.visible = ember.visible = on || warm < 3;
+    steel.visible = lit.visible = halos.visible = on || warm < 3;
     if (!on) return;
     const C = B.come;
     const F = B.free;
     const Y = size.tall ? B.yTall : B.y;
     ballFrame++;
     chooseFish(dt);
+    blue = smooth(clamp01((at - 0.1) / 0.7)) * (1 - smooth(clamp01((at - 1.2) / 0.6)));
+    steel.material.color.copy(STEEL).lerp(STEEL_BLUE, blue);
+    litMat.color.copy(steel.material.color);
+    halos.material.uniforms.uH.value = renderer.domElement.height / 2;
+    _mid.set(0, 0, 0);
     moveLeaders(t, dt);
     mouse.speed *= Math.exp(-6 * dt);
     mouseRay.set(mouse.x, -mouse.y, 0.5).unproject(camera).sub(camera.position).normalize();
@@ -878,16 +944,34 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       }
       o.position.copy(q.p);
       const sz = Math.max(q.r * scale, 1e-5);
-      const sp = q.v.length();
-      const long = fish * FISH.long * clamp01(sp / 3);
-      if (long > 0.01) o.quaternion.setFromUnitVectors(_z, _d.copy(q.v).divideScalar(sp));
-      else o.quaternion.identity();
-      o.scale.set(sz * (1 - long * 0.12), sz * (1 - long * 0.12), sz * (1 + long));
+      o.scale.setScalar(sz);
       o.updateMatrix();
-      if (i < N - embers) steel.setMatrixAt(i, o.matrix);
-      else ember.setMatrixAt(i - (N - embers), o.matrix);
+      _mid.add(q.p);
+      const l = i - (N - LIT);
+      if (l < 0) {
+        steel.setMatrixAt(i, o.matrix);
+        continue;
+      }
+      lit.setMatrixAt(l, o.matrix);
+      // its light: red (a few) or none, to blue, running down the school from its head
+      const run = Math.pow(0.5 + 0.5 * Math.sin(t * B.blue.run.speed - q.lag * 3.2 + q.ph * 0.12), 4);
+      const own = blue * mix(B.blue.run.dim, 1, run);
+      const red = l < embers ? 1 - blue : 0;
+      _c.copy(litColors[l]).multiplyScalar(own * B.blue.glow);
+      _c.r += EMBER.r * red * 0.16;
+      _c.g += EMBER.g * red * 0.16;
+      _c.b += EMBER.b * red * 0.16;
+      lit.setColorAt(l, _c);
+      _c.copy(litColors[l]).multiplyScalar(own * B.blue.halo);
+      _c.r += EMBER.r * red * 0.12;
+      haloColor.setXYZ(l, _c.r, _c.g, _c.b);
+      haloPos.setXYZ(l, q.p.x, q.p.y, q.p.z);
+      haloSize.setX(l, sz * B.blue.haloSize);
     }
-    steel.instanceMatrix.needsUpdate = ember.instanceMatrix.needsUpdate = true;
+    ballMid.copy(_mid.divideScalar(N));
+    haloPos.needsUpdate = haloColor.needsUpdate = haloSize.needsUpdate = true;
+    lit.instanceColor.needsUpdate = true;
+    steel.instanceMatrix.needsUpdate = lit.instanceMatrix.needsUpdate = true;
   }
 
   function lampsAt(s) {
@@ -941,8 +1025,10 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     const sweep = t * 0.35;
     ballL.position.set(Math.cos(sweep) * 3.6, 2.7, Math.sin(sweep) * 3.4);
     ballR.position.set(-Math.cos(sweep) * 3.6, 1.1, -Math.sin(sweep) * 3.4);
-    ballL.intensity = 9 * ballK;
-    ballR.intensity = 4.5 * ballK;
+    ballL.intensity = 9 * ballK * (1 - blue);
+    ballR.intensity = 4.5 * ballK * (1 - blue);
+    ballB.position.copy(ballMid).setY(Math.max(ballMid.y - 1.3, 0.4)); // (under them: on the car, not burning those round it)
+    ballB.intensity = B.blue.light * blue;
     for (const q of metal) q.m.envMapIntensity = q.env * (q.first ? first : edges);
     for (const l of heads) l.intensity = S.beams.intensity * behind * lamp;
     for (const m of tails) m.emissiveIntensity = behind * Math.min(lamp, 1) * (D.braking ? 4 : 1.3);

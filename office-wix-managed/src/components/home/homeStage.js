@@ -62,6 +62,32 @@ const mix = (a, b, k) => a + (b - a) * k;
 const FACING = `
       float facing(vec3 n, vec3 v) { return clamp(abs(dot(n, v)) / max(length(n) * length(v), 1e-5), 0.001, 1.0); }`;
 
+/**
+ * Mister Spot's face made smooth: between its eyes, over the mouth, its front shell juts out in a hard-edged wedge. That
+ * is laid back on the shell's round, and the shell's shading there follows the round. (The model's own units; a copy:
+ * the game's own Mister Spot is as it was.)
+ */
+function smoothFace(shell) {
+  const g = shell.geometry.clone();
+  const pos = g.attributes.position;
+  const nor = g.attributes.normal;
+  const at = shell.position;
+  const AXIS = -0.1156; // the round's middle (z)
+  const round = (y) => 0.641 - (y - 1.361) * 0.186; // its radius, at this height
+  const n = new THREE.Vector3();
+  const out = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + at.x;
+    const y = pos.getY(i) + at.y;
+    const z = pos.getZ(i) + at.z;
+    if (z < 0.1 || y < 1.05) continue;
+    if (Math.abs(x) < 0.15 && y > 1.44 && y < 1.5) pos.setZ(i, Math.sqrt(round(y) ** 2 - x * x) + AXIS - at.z);
+    out.set(x, 0, z - AXIS).normalize().setY(0.186).normalize();
+    if (n.fromBufferAttribute(nor, i).dot(out) > 0.5) nor.setXYZ(i, out.x, out.y, out.z); // (not the rims of its holes)
+  }
+  shell.geometry = g;
+}
+
 /** The mist, for all that's in it (one set of uniforms): `mistAt(world position)` its colour that way, `mistK(…)` how much of it lies before that. */
 export function createHomeMist() {
   const M = HOME_STAGE.mist;
@@ -158,6 +184,8 @@ export function createHomeStage({ scene, car, camera, mist, glowTex, base }) {
     const root = gltf.scene;
     // (as the kitchen: the eye sockets' covers and the sensors bar away)
     ["Cylinder", "sensors"].forEach((n) => root.getObjectByName(n)?.removeFromParent());
+    const shell = root.getObjectByName("stikerPurple");
+    if (shell?.geometry) smoothFace(shell);
     root.traverse((n) => {
       if (n.isMesh) n.material = /^eye(Left|Right)$/.test(n.name) ? eyeMat : dark;
     });
@@ -275,7 +303,7 @@ export function createHomeStage({ scene, car, camera, mist, glowTex, base }) {
         if (!e) return;
         e.mesh.localToWorld(b.eye.copy(e.mid));
         _d.copy(camera.position).sub(b.eye).normalize();
-        b.flare.position.copy(b.eye).addScaledVector(_d, 0.8); // (clear of its face)
+        b.flare.position.copy(b.eye).addScaledVector(_d, mix(0.8, 1.8, turned)); // (clear of its round face)
         b.flare.scale.setScalar(L.flare * (0.6 + 0.5 * lit));
         b.flare.material.opacity = 0.8 * lit;
         if (!firing) return;
