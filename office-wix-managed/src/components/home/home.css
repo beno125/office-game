@@ -164,6 +164,130 @@
   outline-offset: 5px;
 }
 
+/* the screens under the opening: the page scrolls once it's over */
+.home-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  outline: none;
+}
+.home-scroll::-webkit-scrollbar {
+  display: none;
+}
+.home.is-end .home-scroll {
+  overflow-y: auto;
+}
+.home-screen {
+  height: 100vh;
+  height: 100svh;
+}
+.home-screen.is-tiny {
+  height: 230vh;
+}
+.home-screen.is-wheel {
+  height: 170vh;
+}
+.home-text {
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
+  padding: clamp(56px, 10vh, 110px) 7vw 0;
+  opacity: 0;
+  filter: blur(12px);
+  transition: opacity 0.6s ease, filter 0.6s ease;
+}
+.home-screen.is-on .home-text {
+  opacity: 1;
+  filter: blur(0);
+  transition: opacity 1.2s ease 0.25s, filter 1.2s ease 0.25s;
+}
+.home-text h2 {
+  margin: 0;
+  font-size: clamp(30px, 4.2vw, 68px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.7);
+}
+.is-wheel .home-text {
+  text-align: center;
+  padding-top: clamp(40px, 6vh, 72px);
+}
+.home-keys {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 0;
+  font: 400 14px/1 "Wix Madefor Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: rgba(230, 225, 216, 0.72);
+}
+.home-keys kbd {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--bone);
+  border: 1px solid rgba(230, 225, 216, 0.38);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.home-keys .home-space {
+  padding: 0 20px;
+}
+.home-keys span {
+  margin: 0 18px 0 6px;
+}
+.home-keys span:last-child {
+  margin-right: 0;
+}
+.home-drag {
+  display: none;
+  margin: 14px 0 0;
+  font-size: 15px;
+  color: rgba(230, 225, 216, 0.72);
+}
+@media (hover: none) and (pointer: coarse) {
+  .home-keys {
+    display: none;
+  }
+  .home-drag {
+    display: block;
+  }
+}
+
+/* there's more below: a thin line running down */
+.home-more {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1px;
+  height: min(6vh, 44px);
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.home-more::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent, var(--bone));
+  animation: home-more 2.2s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+.home.is-end .home-more:not(.is-off) {
+  opacity: 0.8;
+  transition-delay: 1.2s;
+}
+@keyframes home-more {
+  from { translate: 0 -100%; }
+  to { translate: 0 100%; }
+}
+
 .home-fade {
   position: absolute;
   inset: 0;
@@ -183,7 +307,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-grain {
+  .home-grain,
+  .home-more::after {
     animation: none;
   }
 }

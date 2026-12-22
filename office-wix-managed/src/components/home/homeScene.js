@@ -4,6 +4,9 @@
  *   opening → it's gone and the real air intake is lit in its place, alone → the camera pulls back: the car, facing you,
  *   its edges lit, huge letters barely there in the dark behind it → its headlights flicker on, and the letters with
  *   them: OFFICE GAME → the balls come in out of the dark, round the car, then swim free (as the about page's).
+ * Then the page can be scrolled (setScroll: 0 the opening, 1, 2), the camera going round behind the car:
+ *   1  from up behind it: it's tiny (homeStage.js)
+ *   2  yours to drive, the name before it to be knocked down (homeDrive.js)
  * The camera starts with the air intake as wide on screen as the logo (`near.width`), so the one turns into the other.
  */
 import * as THREE from "three";
@@ -13,6 +16,8 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
+import { createHomeStage } from "./homeStage.js";
+import { createHomeDrive, HOME_DRIVE } from "./homeDrive.js";
 import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 
 export const HOME_SCENE = {
@@ -52,6 +57,15 @@ export const HOME_SCENE = {
   pull: 3.4, // s for the camera to pull back
   creep: 0.012, // 1/s: … and on, slowly, toward it
   parallax: { x: 0.35, y: 0.12, ease: 2 },
+  // the screens after it: the camera's turn round the car from its front (rad), its distance, height, what it looks at
+  // (ahead of the car, up; units), its angle (deg); `tall`: on phones
+  shots: {
+    ease: 2.6, // 1/s, after the scroll
+    tiny: { turn: -2.62, far: 19, up: 8.2, look: [3.5, 1.6], fov: 34, tall: { far: 24, up: 10, look: [4, 3.4], fov: 50 } },
+    wheel: { turn: -Math.PI, far: 14, up: 6.8, look: [4.6, 0.7], fov: 42, tall: { far: 14, up: 8, look: [5, 0.6], fov: 64 } },
+    chase: 2.2, // 1/s: round after the car as it turns
+  },
+  beams: { intensity: 21, angle: 0.5, aim: [0.9, 0.7, 14] }, // its headlights, once seen from behind
   // round the car, in its scale (units)
   balls: {
     count: 460,
@@ -86,6 +100,24 @@ export const HOME_SCENE = {
       speed: 2.4, // units/s at most
       car: { grow: 1.34, push: 26 }, // kept out of an egg round it (× its half size), units/s²
       mouse: { radius: 1.1, push: 0.02 }, // a fast mouse sweeps them aside (units round it; × its speed, px/s)
+      // now and then all of them one school, like fish: a long body after its head, along its way round the car
+      fish: {
+        every: [6, 9], // s swimming free, …
+        for: [9, 12], // … s as one
+        ease: 0.9, // 1/s, one into the other
+        turn: 0.6, // rad/s round the car
+        x: 3.9, // its way's half width (less on phones) …
+        z: 3.7, // … and depth, …
+        near: 0.55, // … less of it on your side, in the opening
+        y: [2.3, 0.34, 0.55], // … its height: this, more toward you (× units ahead: over the car, not before it), up and down
+        length: 2.3, // s from its head to its tail
+        body: 0.85, // units: its half width, thinner to both ends
+        cohesion: 7,
+        align: 3,
+        apart: 0.12, // units
+        speed: 5.5,
+        long: 1.1, // each longer along its way by this share
+      },
       wake: 34, // units/s²: thrown aside as it drives off
     },
     before: 0.3, // passing before the car: this much of their size (it stays clear to see)
@@ -178,11 +210,13 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   const envTex = studioEnv(renderer);
 
   // ---- light: [light, its brightness when up]
+  const rig = new THREE.Group();
+  scene.add(rig);
   const spot = (color, pos, at, angle, penumbra = 1) => {
     const l = new THREE.SpotLight(color, 0, 0, angle, penumbra, 1.2);
     l.position.set(...pos);
     l.target.position.set(...at);
-    scene.add(l, l.target);
+    rig.add(l, l.target);
     return l;
   };
   const top = spot(0xdfe8ff, [0, 5.5, 2.4], [0, 1.2, 0.9], 0.24); // on the air intake, from above
@@ -194,6 +228,13 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   const ballL = new THREE.PointLight(0xbfd0ff, 0, 0, 1.4);
   const ballR = new THREE.PointLight(0xff5238, 0, 0, 1.4);
   scene.add(ballL, ballR);
+
+  // its headlights, on what's ahead of it
+  const heads = [-1, 1].map((side) => {
+    const l = new THREE.SpotLight(S.lamps.color, 0, 0, S.beams.angle, 0.9, 1.15);
+    l.userData.side = side;
+    return l;
+  });
 
   // ---- the ground: black and wet, only what's over it to be seen in it, blurring with the distance from it
   const ground = new Reflector(new THREE.PlaneGeometry(60, 60), {
@@ -253,6 +294,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   scene.add(car);
   const wheels = [];
   const lampMats = [];
+  const tails = [];
   const metal = []; // { m, env }: what reflects, coming up with the light
   const dims = new THREE.Vector3(2.6, 1.9, S.carLength);
   const intake = { c: new THREE.Vector3(0, 1.4, 0.8), w: 0.7, h: 0.3 };
@@ -265,6 +307,15 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     car.add(f);
     return f;
   });
+
+  heads.forEach((l) => {
+    l.target.position.set(l.userData.side * S.beams.aim[0], S.beams.aim[1], S.beams.aim[2]);
+    car.add(l, l.target);
+  });
+  const stage = createHomeStage({ scene, car, glowTex: glowTexture(2.6), envTex });
+  let shake = 0;
+  const driving = createHomeDrive({ scene, envTex, camera, canvas, onHit: (k) => (shake = Math.max(shake, k * 0.09)) });
+  const D = driving.car;
 
   // ---- the name, behind it
   const T = S.title;
@@ -350,6 +401,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   steel.frustumCulled = ember.frustumCulled = false;
   steel.visible = ember.visible = false;
   scene.add(steel, ember);
+  const FISH = B.free.fish;
   const balls = Array.from({ length: N }, (_, i) => {
     const big = i < N - embers && Math.random() < B.big.share;
     return {
@@ -368,6 +420,13 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       s: new THREE.Vector3(), // its last push from its neighbours
       free: -1, // s in free flight (-1: not yet)
       placed: false,
+      ...(() => {
+        // its place in the one school: how far behind its head (s), off its middle, thinner to both ends
+        const u = Math.pow(Math.random(), 0.85);
+        const a = Math.random() * Math.PI * 2;
+        const w = FISH.body * Math.sin(Math.PI * Math.pow(u * 0.94 + 0.03, 0.7)) * Math.sqrt(Math.random());
+        return { lag: u * FISH.length, fa: a, fw: w };
+      })(),
     };
   });
   const leaders = Array.from({ length: B.free.schools }, () => ({
@@ -379,6 +438,8 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   let ballFrame = 0;
   const _t = new THREE.Vector3();
   const _d = new THREE.Vector3();
+  const _w = new THREE.Vector3();
+  const _z = new THREE.Vector3(0, 0, 1);
   const mouseRay = new THREE.Vector3(0, 0, -1);
   const o = new THREE.Object3D();
 
@@ -392,7 +453,14 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   let clockT = 0;
   let skipping = false;
   let drive = null;
+  let scroll = 0; // the page's place: 0 .. 2
+  let at = 0; // … as the camera has it
+  let chase = 0; // the car's heading, as the camera follows it
+  let fish = 0; // 0..1: one school
+  let fishOn = false;
+  let fishLeft = rand(B.free.fish.every) + 3;
   let wheelAngle = 0;
+  const steerQ = new THREE.Quaternion();
   const mouse = { x: 0, y: 0, sx: 0, sy: 0, px: 0, py: 0, at: 0, speed: 0 }; // (speed: px/s, dying away)
   const size = { w: 1, h: 1, tall: false };
   const clock = new THREE.Clock();
@@ -428,6 +496,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
         const f = boxOf(get("frontLights"));
         lampAt = [((f.max.x - f.min.x) / 2) * 0.82, (f.min.y + f.max.y) / 2, f.max.z + 0.05];
       }
+      heads.forEach((l) => l.position.set(l.userData.side * lampAt[0], lampAt[1], lampAt[2]));
       flares.forEach((f) => f.position.set(f.userData.side * lampAt[0], lampAt[1], lampAt[2]));
 
       // the air intake: its box
@@ -453,7 +522,9 @@ export function createHomeScene({ canvas, onTime, onFail }) {
           q.position.sub(pivot.position);
           pivot.add(q);
         }
-        wheels.push({ pivot, axis: new THREE.Vector3(1, 0, 0).transformDirection(new THREE.Matrix4().copy(parent.matrixWorld).invert()).normalize() });
+        const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+        const own = (x, y, z) => new THREE.Vector3(x, y, z).transformDirection(inv).normalize();
+        wheels.push({ pivot, axis: own(1, 0, 0), up: own(0, 1, 0), front: k[0] === "F" });
       }
       model.traverse((q) => {
         if (!q.isMesh) return;
@@ -476,6 +547,11 @@ export function createHomeScene({ canvas, onTime, onFail }) {
           n.envMap = envTex;
           n.envMapIntensity = 0;
           metal.push({ m: n, env, first: /^airIn/.test(q.name) });
+          if (/^(rearLights|mainRearBrakeLights)$/.test(q.name)) {
+            n.emissive = new THREE.Color(0xff1420);
+            n.emissiveIntensity = 0;
+            tails.push(n);
+          }
           if (q.name === "frontLights") {
             n.emissive = new THREE.Color(S.lamps.color);
             n.emissiveIntensity = 0;
@@ -497,6 +573,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   );
 
   const viewW = (d) => 2 * d * Math.tan(THREE.MathUtils.degToRad(S.fov / 2)) * camera.aspect;
+  let openW = 5; // the screen's width at the car, in the opening
   const _pos = new THREE.Vector3();
   const _look = new THREE.Vector3();
   function placeCamera(dt) {
@@ -511,6 +588,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     const creep = 1 - S.creep * Math.max(0, Math.min(since - S.pull * 0.5, CREEP_SEC));
     const farZ = farD * creep + S.carLength * 0.4;
     placeTitle(farD * (1 - S.creep * CREEP_SEC) + S.carLength * 0.4, F.eye); // (whole on screen from the nearest it comes)
+    openW = viewW(farZ);
     const farH = (farD * viewW(1)) / camera.aspect;
     const lookY = dims.y * 0.5 - F.y * farH;
     _pos.set(0, mix(intake.c.y, F.eye, k), mix(intake.c.z + intake.w * 0.2 + nearD * (1 + 0.1 * (1 - smooth(clamp01(clockT / A.burst)))), farZ, k));
@@ -518,6 +596,38 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     // (the mouse only once it's out: the logo and what takes its place stay lined up)
     _pos.x += mouse.sx * S.parallax.x * k;
     _pos.y = Math.max(0.2, _pos.y - mouse.sy * S.parallax.y * k);
+    at += (scroll - at) * damp(S.shots.ease, dt);
+    if (at < 0.0005) at = scroll === 0 ? 0 : at;
+    let fov = S.fov;
+    if (at > 0) {
+      // round it, from the opening's place to the next ones'
+      const C = S.shots;
+      const of = (q) => (size.tall ? { ...q, ...q.tall } : q);
+      const a = of(C.tiny);
+      const b = of(C.wheel);
+      const k1 = smooth(clamp01(at));
+      const k2 = smooth(clamp01(at - 1));
+      chase += Math.atan2(Math.sin(D.heading - chase), Math.cos(D.heading - chase)) * damp(C.chase, dt);
+      const go = (from, x, y) => mix(mix(from, x, k1), y, k2);
+      const turn = go(Math.atan2(_pos.x, _pos.z), a.turn, b.turn) + chase * k2;
+      const far = go(Math.hypot(_pos.x, _pos.z), a.far, b.far);
+      const up = go(_pos.y, a.up, b.up) + Math.sin(Math.PI * k1) * 1.5;
+      const ahead = go(_look.z, a.look[0], b.look[0]);
+      const h = chase * k2;
+      _look.set(D.pos.x + Math.sin(h) * ahead, go(_look.y, a.look[1], b.look[1]), D.pos.z + Math.cos(h) * ahead);
+      _pos.set(D.pos.x + Math.sin(turn) * far, up, D.pos.z + Math.cos(turn) * far);
+      _pos.x += mouse.sx * -0.5 * k1;
+      fov = go(S.fov, a.fov, b.fov);
+    }
+    if (shake > 0.0005) {
+      _pos.y += Math.sin(clock.elapsedTime * 58) * shake;
+      _pos.x += Math.sin(clock.elapsedTime * 43) * shake * 0.5;
+      shake *= Math.exp(-6 * dt);
+    }
+    if (Math.abs(camera.fov - fov) > 1e-4) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     camera.position.copy(_pos);
     camera.lookAt(_look);
   }
@@ -525,7 +635,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   /** The schools' leaders, each on its own smooth way round the car. */
   function moveLeaders(t, dt) {
     const F = B.free;
-    const hw = (viewW(camera.position.z) / 2) * F.box.x;
+    const hw = mix(openW / 2, 5.5, smooth(clamp01(at))) * F.box.x;
     const Y = size.tall ? F.box.yTall : F.box.y;
     const Z = F.box.z;
     for (const L of leaders) {
@@ -537,6 +647,28 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       L.v.copy(_t).sub(L.p).divideScalar(Math.max(dt, 1e-3)).clampLength(0, F.speed);
       L.p.copy(_t);
     }
+  }
+
+  /** The one school's way round the car, at `T` (s). */
+  function fishWay(T, out) {
+    const a = T * FISH.turn + Math.sin(T * 0.23) * 0.7;
+    const k = smooth(clamp01(at));
+    const x = Math.cos(a) * mix(Math.min(FISH.x, Math.max(openW * 0.42, 2.5)), FISH.x * 1.15, k);
+    const deep = Math.sin(a) * (FISH.z + Math.sin(T * 0.31) * 0.5);
+    const z = deep > 0 ? deep * mix(FISH.near, 1, k) : deep; // (nearer you it would be off the screen)
+    // (over it where it would pass between the car and you: before it in the opening, behind it after)
+    const over = mix(z > 0 ? z : -z * 0.7, z * -0.6, k);
+    return out.set(x, FISH.y[0] + over * FISH.y[1] + Math.sin(T * 0.8) * FISH.y[2] + k * 0.5, z);
+  }
+  function chooseFish(dt) {
+    const F = FISH;
+    if (clockT > A.balls + B.come.late + B.come.sec) fishLeft -= dt;
+    if (fishLeft <= 0) {
+      fishOn = !fishOn;
+      fishLeft = rand(fishOn ? F.for : F.every);
+    }
+    const on = (fishOn || (at > 0.4 && at < 1.5)) && !drive; // (all through the second screen)
+    fish += ((on ? 1 : 0) - fish) * damp(F.ease, dt);
   }
 
   /** A ball in free flight, `dt` on. */
@@ -558,11 +690,25 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       oz + (Math.sin(ox * w - tf * 0.9) + Math.sin(q.o.y * w * 1.1 + tf) * 0.6) * F.flow.amp,
     );
     _d.copy(_t).add(L.p).sub(q.p).clampLength(0, F.reach);
-    q.v.addScaledVector(_d, F.cohesion * k * dt);
+    q.v.addScaledVector(_d, F.cohesion * k * (1 - fish) * dt);
     _d.copy(L.v).sub(q.v);
-    q.v.addScaledVector(_d, Math.min(F.align * k * dt, 1));
+    q.v.addScaledVector(_d, Math.min(F.align * k * (1 - fish) * dt, 1));
+    if (fish > 0.01) {
+      // one school: after its head along its way, round its middle, its body waving
+      const T = t - q.lag;
+      fishWay(T, _t);
+      fishWay(T + 0.05, _w).sub(_t).multiplyScalar(20); // (the way it goes there)
+      _d.set(-_w.z, 0, _w.x).normalize(); // aside
+      const turn = q.fa + t * 0.5;
+      _t.addScaledVector(_d, Math.cos(turn) * q.fw + Math.sin(t * 3.2 - q.lag * 3) * 0.16 * (0.3 + q.lag / FISH.length));
+      _t.y += Math.sin(turn) * q.fw * 0.62;
+      _d.copy(_t).sub(q.p).clampLength(0, 2);
+      q.v.addScaledVector(_d, FISH.cohesion * k * fish * dt);
+      _d.copy(_w).sub(q.v);
+      q.v.addScaledVector(_d, Math.min(FISH.align * k * fish * dt, 1));
+    }
     _d.set(Math.sin(t * 1.3 + q.ph * 3), Math.sin(t * 1.1 + q.ph * 5), Math.sin(t * 0.9 + q.ph * 7));
-    q.v.addScaledVector(_d, F.jitter * k * dt);
+    q.v.addScaledVector(_d, F.jitter * k * (1 - 0.6 * fish) * dt);
     // apart from the others (worked out for a third of them each frame)
     if ((i + ballFrame) % 3 === 0) {
       q.s.set(0, 0, 0);
@@ -571,7 +717,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
         const dx = q.p.x - e.p.x;
         const dy = q.p.y - e.p.y;
         const dz = q.p.z - e.p.z;
-        const near = F.apart.at + q.r + e.r;
+        const near = mix(F.apart.at, FISH.apart, fish) + q.r + e.r;
         const d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > near * near || d2 < 1e-8) continue;
         const d = Math.sqrt(d2);
@@ -589,47 +735,71 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       const d = _t.length();
       if (d < F.mouse.radius && d > 1e-4) q.v.addScaledVector(_t, ((1 - d / F.mouse.radius) / d) * mouse.speed * F.mouse.push * dt);
     }
-    q.v.clampLength(0, drive ? F.speed * 5 : F.speed);
-    // out of the car's way: round it, never through it
-    const hx = (dims.x / 2) * F.car.grow;
-    const hy = dims.y * 1.18;
-    const hz = (dims.z / 2) * F.car.grow;
-    const ex = q.p.x / hx;
-    const ey = q.p.y / hy;
-    const ez = (q.p.z - car.position.z) / hz;
-    const e = Math.hypot(ex, ey, ez);
-    if (e < 1.3) {
-      _d.set(ex / hx, ey / hy, ez / hz).normalize();
-      q.v.addScaledVector(_d, (1.3 - e) * F.car.push * dt);
-      if (e < 1) {
-        // (at its edge: on along it)
-        const into = q.v.dot(_d);
-        if (into < 0) q.v.addScaledVector(_d, -into);
-        q.p.addScaledVector(_d, Math.min((1 - e) * 1.5, 3 * dt));
-      }
-    }
+    q.v.clampLength(0, drive ? F.speed * 5 : mix(F.speed, FISH.speed, Math.max(fish, Math.min(Math.abs(D.v) / 5, 1))));
     if (drive) q.v.x += Math.sign(q.p.x || 1) * F.wake * dt * Math.exp(-Math.abs(q.p.x) / 3);
     q.p.addScaledVector(q.v, dt);
-    // (its box itself: never in it, the egg leaves its corners out)
-    const m = q.r + 0.05;
-    const bx = dims.x / 2 + m - Math.abs(q.p.x);
-    const by = dims.y + m - q.p.y;
-    const bz = dims.z / 2 + m - Math.abs(q.p.z - car.position.z);
-    if (!drive && bx > 0 && by > 0 && bz > 0) {
-      // out by the nearest side, no faster than it swims
-      const step = F.speed * 1.5 * dt;
-      if (by <= bx && by <= bz) {
-        q.p.y += Math.min(by, step);
-        q.v.y = Math.max(q.v.y, 0);
-      } else if (bx <= bz) {
-        const sx = Math.sign(q.p.x) || 1;
-        q.p.x += sx * Math.min(bx, step);
-        if (q.v.x * sx < 0) q.v.x = 0;
-      } else {
-        const sz = Math.sign(q.p.z - car.position.z) || 1;
-        q.p.z += sz * Math.min(bz, step);
-        if (q.v.z * sz < 0) q.v.z = 0;
+    // out of the car's way: round it, never through it (in its own frame: it may be anywhere, turned any way)
+    const cs = Math.cos(car.rotation.y);
+    const sn = Math.sin(car.rotation.y);
+    const rx = q.p.x - car.position.x;
+    const rz = q.p.z - car.position.z;
+    let lx = rx * cs - rz * sn;
+    let lz = rx * sn + rz * cs;
+    if (Math.abs(lx) < dims.x && Math.abs(lz) < dims.z) {
+      let vx = q.v.x * cs - q.v.z * sn;
+      let vz = q.v.x * sn + q.v.z * cs;
+      const hx = (dims.x / 2) * F.car.grow;
+      const hy = dims.y * 1.18;
+      const hz = (dims.z / 2) * F.car.grow;
+      const ex = lx / hx;
+      const ey = q.p.y / hy;
+      const ez = lz / hz;
+      const e = Math.hypot(ex, ey, ez);
+      if (e < 1.3) {
+        _d.set(ex / hx, ey / hy, ez / hz).normalize();
+        const push = (1.3 - e) * (F.car.push + Math.abs(D.v) * 14) * dt;
+        vx += _d.x * push;
+        q.v.y += _d.y * push;
+        vz += _d.z * push;
+        if (e < 1) {
+          // (at its edge: on along it)
+          const into = vx * _d.x + q.v.y * _d.y + vz * _d.z;
+          if (into < 0) {
+            vx -= _d.x * into;
+            q.v.y -= _d.y * into;
+            vz -= _d.z * into;
+          }
+          const out = Math.min((1 - e) * 1.5, (3 + Math.abs(D.v)) * dt);
+          lx += _d.x * out;
+          q.p.y += _d.y * out;
+          lz += _d.z * out;
+        }
       }
+      // (its box itself: never in it, the egg leaves its corners out)
+      const m = q.r + 0.05;
+      const bx = dims.x / 2 + m - Math.abs(lx);
+      const by = dims.y + m - q.p.y;
+      const bz = dims.z / 2 + m - Math.abs(lz);
+      if (!drive && bx > 0 && by > 0 && bz > 0) {
+        // out by the nearest side
+        const step = (FISH.speed * 1.5 + Math.abs(D.v) * 1.5) * dt;
+        if (by <= bx && by <= bz) {
+          q.p.y += Math.min(by, step);
+          q.v.y = Math.max(q.v.y, 0);
+        } else if (bx <= bz) {
+          const sx = Math.sign(lx) || 1;
+          lx += sx * Math.min(bx, step);
+          if (vx * sx < 0) vx = 0;
+        } else {
+          const sz = Math.sign(lz) || 1;
+          lz += sz * Math.min(bz, step);
+          if (vz * sz < 0) vz = 0;
+        }
+      }
+      q.p.x = car.position.x + lx * cs + lz * sn;
+      q.p.z = car.position.z - lx * sn + lz * cs;
+      q.v.x = vx * cs + vz * sn;
+      q.v.z = -vx * sn + vz * cs;
     }
     if (q.p.y < q.r + 0.04) {
       q.p.y = q.r + 0.04;
@@ -646,6 +816,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     const F = B.free;
     const Y = size.tall ? B.yTall : B.y;
     ballFrame++;
+    chooseFish(dt);
     moveLeaders(t, dt);
     mouse.speed *= Math.exp(-6 * dt);
     mouseRay.set(mouse.x, -mouse.y, 0.5).unproject(camera).sub(camera.position).normalize();
@@ -665,13 +836,18 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       } else swim(q, i, t, dt);
       let scale = smooth(clamp01(k * 4));
       // before the car, as seen: smaller, eased in and out
-      if (q.p.z > 0) {
+      if (q.p.z > 0 && at < 0.5) {
         const side = 1 - smooth(clamp01((Math.abs(q.p.x) - dims.x * 0.42) / 0.6));
         const under = 1 - smooth(clamp01((q.p.y - dims.y * 0.85) / 0.5));
-        scale *= mix(1, B.before, side * under * smooth(clamp01(q.p.z / 0.8)));
+        scale *= mix(1, B.before, (1 - at * 2) * side * under * smooth(clamp01(q.p.z / 0.8)));
       }
       o.position.copy(q.p);
-      o.scale.setScalar(Math.max(q.r * scale, 1e-5));
+      const sz = Math.max(q.r * scale, 1e-5);
+      const sp = q.v.length();
+      const long = fish * FISH.long * clamp01(sp / 3);
+      if (long > 0.01) o.quaternion.setFromUnitVectors(_z, _d.copy(q.v).divideScalar(sp));
+      else o.quaternion.identity();
+      o.scale.set(sz * (1 - long * 0.12), sz * (1 - long * 0.12), sz * (1 + long));
       o.updateMatrix();
       if (i < N - embers) steel.setMatrixAt(i, o.matrix);
       else ember.setMatrixAt(i - (N - embers), o.matrix);
@@ -697,19 +873,33 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     }
 
     const since = clockT - A.burst;
+    const warming = warm < 3;
+    const wheelK = smooth(clamp01((at - 1.45) / 0.45));
+    driving.update({ dt, on: at > 1.7 && scroll > 1.6 && !drive, k: wheelK, warm: warming, away: drive });
     placeCamera(dt);
+    if (drive) {
+      drive.v += S.drive.accel * dt;
+      drive.d += drive.v * dt;
+    }
+    const gone = drive ? drive.d : 0;
+    car.position.set(D.pos.x + Math.sin(D.heading) * gone, 0, D.pos.z + Math.cos(D.heading) * gone);
+    car.rotation.y = D.heading;
+    car.rotation.z = D.steer * (D.v / HOME_DRIVE.max) * HOME_DRIVE.lean;
+    // (the lights on it go with it)
+    rig.position.set(D.pos.x, 0, D.pos.z);
     moveBalls(t, dt);
-    if (loaded && warm < 3) warm++;
+    if (loaded && warming) warm++;
     car.visible = since >= 0 || warm < 3;
 
     // the light: the air intake first, at once; then the car's edges, slowly; then its headlights
     const first = since > 0 ? outExpo(clamp01(since / 0.5)) : 0;
     const edges = smooth(clamp01((clockT - A.pull) / 2));
+    const behind = smooth(clamp01(at)); // (seen from there)
     const breathe = 1 + Math.sin(t * 0.7) * 0.06;
     const lamp = lampsAt(clockT - A.lamps) * (drive ? 1.8 : 1);
     top.intensity = 14 * edges; // (the air intake alone by what it reflects: all else still black)
-    rimL.intensity = rimR.intensity = 60 * edges * breathe;
-    low.intensity = 5 * edges * breathe;
+    rimL.intensity = rimR.intensity = 60 * edges * breathe * mix(1, 0.3, behind);
+    low.intensity = 5 * edges * breathe * (1 - behind);
     front.intensity = S.lamps.intensity * 0.16 * lamp;
     // the balls' lights go round with them
     const ballK = smooth(clamp01((clockT - A.balls) / 2.5));
@@ -719,32 +909,38 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     ballL.intensity = 9 * ballK;
     ballR.intensity = 4.5 * ballK;
     for (const q of metal) q.m.envMapIntensity = q.env * (q.first ? first : edges);
+    for (const l of heads) l.intensity = S.beams.intensity * behind * lamp;
+    for (const m of tails) m.emissiveIntensity = behind * Math.min(lamp, 1) * (D.braking ? 4 : 1.3);
+    shake = Math.max(shake, stage.update({ dt, k: smooth(clamp01((at - 0.35) / 0.5)) * (1 - smooth(clamp01((at - 1.15) / 0.35))), beam: behind * Math.min(lamp, 1), warm: warming }));
+    const name = 1 - smooth(clamp01(at / 0.4)); // the name behind it, gone as the camera goes round
     for (const l of lampMats) l.m.emissiveIntensity = l.k * lamp;
     const reach = clamp01((clockT - A.lamps) / T.spread);
     for (const w of words) {
       const u = w.m.material.uniforms;
-      w.m.visible = (since > 0 || warm < 3) && !!u.map.value;
-      u.uGhost.value = T.ghost * smooth(clamp01((clockT - A.pull - 0.9) / 1.4));
-      u.uLit.value = T.lit * Math.min(lamp, 1);
+      w.m.visible = ((since > 0 && name > 0.001) || warming) && !!u.map.value;
+      u.uGhost.value = name * T.ghost * smooth(clamp01((clockT - A.pull - 0.9) / 1.4));
+      u.uLit.value = name * T.lit * Math.min(lamp, 1);
       u.uReach.value = smooth(reach);
       u.uTime.value = t;
     }
     for (const f of flares) {
-      f.material.opacity = Math.min(lamp, 1) * 0.38;
+      f.material.opacity = Math.min(lamp, 1) * 0.38 * smooth(clamp01((_d.copy(camera.position).sub(car.position).normalize().dot(_w.set(Math.sin(D.heading), 0, Math.cos(D.heading))) + 0.15) / 0.6)); // (only from ahead of it)
       f.scale.setScalar(1.5 + 0.9 * Math.min(lamp, 1.8));
       f.visible = lamp > 0.01;
     }
     for (const m of smoke) {
       const u = m.userData;
       m.position.x = u.x + Math.sin(t * u.v + u.ph) * 1.4;
-      m.material.opacity = u.a * edges * (0.75 + 0.25 * Math.sin(t * 0.3 + u.ph));
+      m.material.opacity = u.a * edges * name * (0.75 + 0.25 * Math.sin(t * 0.3 + u.ph));
     }
 
-    if (drive) {
-      drive.v += S.drive.accel * dt;
-      car.position.z += drive.v * dt;
-      wheelAngle += Math.min((drive.v * dt) / wheelR, 0.9);
-      for (const w of wheels) w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
+    const roll = ((drive ? drive.v : D.v) * dt) / wheelR;
+    if (roll !== 0 || D.steer !== 0) {
+      wheelAngle += Math.max(-0.9, Math.min(roll, 0.9));
+      for (const w of wheels) {
+        w.pivot.quaternion.setFromAxisAngle(w.axis, wheelAngle);
+        if (w.front) w.pivot.quaternion.premultiply(steerQ.setFromAxisAngle(w.up, -D.steer * 0.42));
+      }
     }
     // the engine's shiver, once its lamps are on
     car.position.y = lamp > 0.5 ? Math.sin(t * 46) * 0.0025 : 0;
@@ -784,15 +980,20 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       drawTitle();
       started = true;
     },
+    /** Where the page is: 0 the opening, 1, 2. */
+    setScroll(p) {
+      scroll = p;
+    },
     /** On to the end, fast. */
     skip() {
       if (!failed) skipping = true;
     },
     driveAway() {
-      if (!drive) drive = { v: 0 };
+      if (!drive) drive = { v: Math.max(D.v, 0), d: 0 };
     },
     dispose() {
       disposed = true;
+      driving.dispose();
       cancelAnimationFrame(raf);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("resize", resize);

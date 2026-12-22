@@ -6,7 +6,8 @@ import "./home.css";
 /**
  * The entry page (game/GamePage.jsx START_PAGE): a dark opening (homeScene.js), the logo (the menu's icon) giving its place
  * to the car's air intake, the name lit behind it, then the way into the game. The game's rooms are a surprise: nothing here names or shows them (and
- * nothing links to the about page, which does). A click, a key or a scroll takes it on to its end.
+ * nothing links to the about page, which does). A click, a key or a scroll takes it on to its end. From there two short
+ * screens to scroll to: the car turns out tiny, then it's yours to drive.
  */
 
 /** The logo waits for its font at most this long (ms). */
@@ -22,6 +23,9 @@ export default function HomePage({ onStartPlay, onFail }) {
   const sceneRef = useRef(null);
   const [stage, setStage] = useState("dark"); // dark | logo | awake | swap | end | failed
   const [leaving, setLeaving] = useState(false);
+  const [screen, setScreen] = useState(0); // the one on screen
+  const scrollRef = useRef(null);
+  const screenRefs = useRef([]);
 
   useEffect(() => {
     loadWixFonts();
@@ -36,7 +40,8 @@ export default function HomePage({ onStartPlay, onFail }) {
       scene = createHomeScene({
         canvas: canvasRef.current,
         onTime: (t) => {
-          if (!failed) go(t >= A.end ? "end" : t >= A.swap ? "swap" : t >= A.wake ? "awake" : t >= A.logo ? "logo" : "dark");
+          if (failed || (last === "failed" && t < A.swap)) return;
+          go(t >= A.end ? "end" : t >= A.swap ? "swap" : t >= A.wake ? "awake" : t >= A.logo ? "logo" : "dark");
         },
         // no car: the logo stays, with the way in
         onFail: () => {
@@ -56,10 +61,8 @@ export default function HomePage({ onStartPlay, onFail }) {
       .catch(() => {})
       .then(() => alive && scene.start());
     const late = setTimeout(() => {
-      if (last !== "end" && last !== "swap") {
-        failed = true;
-        go("failed");
-      }
+      // (the car still on its way: the way in meanwhile, and the opening goes on if it comes)
+      if (last !== "end" && last !== "swap") go("failed");
     }, HOME_READY_MAX_MS);
 
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) scene.skip();
@@ -69,6 +72,22 @@ export default function HomePage({ onStartPlay, onFail }) {
     };
     const kinds = ["pointerdown", "keydown", "wheel", "touchmove"];
     kinds.forEach((k) => window.addEventListener(k, skip, { passive: true }));
+    // the page's place: a whole number in the middle of each screen
+    const scroller = scrollRef.current;
+    const onScroll = () => {
+      const vh = scroller.clientHeight;
+      const mid = scroller.scrollTop + vh / 2;
+      const mids = screenRefs.current.map((el) => [el.offsetTop + vh / 2, el.offsetTop + el.offsetHeight - vh / 2]);
+      let p = 0;
+      mids.forEach(([a], i) => {
+        if (mid >= a - 1) p = i;
+        else if (i > 0 && mid > mids[i - 1][1]) p = i - 1 + (mid - mids[i - 1][1]) / Math.max(a - mids[i - 1][1], 1);
+      });
+      scene.setScroll(p);
+      setScreen(Math.round(p));
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
     // back here from the game by the browser's Back (the page kept as it was left, faded out): afresh
     const onPageShow = (ev) => {
       if (ev.persisted) window.location.reload();
@@ -79,6 +98,8 @@ export default function HomePage({ onStartPlay, onFail }) {
       clearTimeout(late);
       kinds.forEach((k) => window.removeEventListener(k, skip));
       window.removeEventListener("pageshow", onPageShow);
+      scroller.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
       scene.dispose();
     };
   }, []);
@@ -113,10 +134,38 @@ export default function HomePage({ onStartPlay, onFail }) {
         </svg>
         <span className="home-name">Office Game</span>
       </h1>
+      <div ref={scrollRef} className="home-scroll" tabIndex={-1}>
+        <section ref={(el) => (screenRefs.current[0] = el)} className="home-screen" />
+        <section ref={(el) => (screenRefs.current[1] = el)} className={`home-screen is-tiny${screen === 1 ? " is-on" : ""}`}>
+          <div className="home-text">
+            <h2>
+              You’re very small.
+              <br />
+              Everything else isn’t.
+            </h2>
+          </div>
+        </section>
+        <section ref={(el) => (screenRefs.current[2] = el)} className={`home-screen is-wheel${screen === 2 ? " is-on" : ""}`}>
+          <div className="home-text">
+            <h2>Take the wheel.</h2>
+            <p className="home-keys">
+              <kbd>←</kbd>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd>
+              <kbd>→</kbd>
+              <span>drive</span>
+              <kbd className="home-space">Space</kbd>
+              <span>brake</span>
+            </p>
+            <p className="home-drag">Drag from the car to drive</p>
+          </div>
+        </section>
+      </div>
       <div className="home-grain" aria-hidden />
       <button type="button" className="home-go" onClick={play} disabled={!open} tabIndex={open ? 0 : -1}>
         <span>Go drive</span>
       </button>
+      <div className={`home-more${screen > 0 ? " is-off" : ""}`} aria-hidden />
       <div className="home-fade" aria-hidden />
     </main>
   );
