@@ -2,7 +2,7 @@
 
 .home {
   --bone: #e6e1d8;
-  --logo-w: 37.7vw; /* homeScene.js near.width × 44/42 (its frame in its drawing): the air intake takes its place, as wide */
+  --logo-w: 12.57vw; /* homeScene.js near.width × 44/42 (its frame in its drawing): the air intake takes its place, as wide */
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -48,7 +48,7 @@
   80% { translate: 30px 70px; }
 }
 
-/* the logo, in lines: drawn out of the dark; its caps turn open as the balls come (as in the menu), then it narrows to
+/* the logo, in lines: drawn out of the dark; its caps turn open (as in the menu), then it narrows to
    the air intake's own shape and is gone as that lights up in its place */
 .home-logo {
   position: absolute;
@@ -59,7 +59,7 @@
   translate: -50% -50%;
   pointer-events: none;
   opacity: 0;
-  filter: blur(12px);
+  filter: blur(6px);
 }
 .home-logo svg {
   display: block;
@@ -67,8 +67,8 @@
   overflow: visible;
   fill: none;
   stroke: currentColor;
-  stroke-width: 0.26;
-  filter: drop-shadow(0 0 14px rgba(190, 205, 255, 0.28));
+  stroke-width: 0.42;
+  filter: drop-shadow(0 0 8px rgba(190, 205, 255, 0.28));
   transition: scale 0.7s cubic-bezier(0.6, 0, 0.3, 1);
 }
 .home-line {
@@ -178,7 +178,7 @@
 
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   .home {
-    --logo-w: 69.1vw; /* near.tall × 44/42 */
+    --logo-w: 27.24vw; /* near.tall × 44/42 */
   }
 }
 

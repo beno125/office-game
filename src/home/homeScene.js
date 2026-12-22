@@ -1,14 +1,13 @@
 /**
  * The entry page's opening (HomePage.jsx), like a dark film title, all on one clock (`HOME_SCENE.at`, s):
- *   black → the logo (the menu's icon, the air intake drawn in lines: the page's own, over the canvas) → balls come in out of the dark, circle it and settle into
- *   the shape of the car's air intake, just where the logo is → the logo dissolves, the balls burst away and the real
- *   air intake is there in its place → the camera pulls back: the car, facing you, its edges lit, huge letters
- *   barely there in the dark behind it → its headlights flicker on, and the letters with them: OFFICE GAME.
+ *   black → the logo (the menu's icon, the air intake drawn in lines: the page's own, over the canvas), its caps
+ *   opening → it's gone and the real air intake is lit in its place, alone → the camera pulls back: the car, facing you,
+ *   its edges lit, huge letters barely there in the dark behind it → its headlights flicker on, and the letters with
+ *   them: OFFICE GAME → the balls come in out of the dark, round the car, and stay.
  * The camera starts with the air intake as wide on screen as the logo (`near.width`), so the one turns into the other.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -26,17 +25,16 @@ export const HOME_SCENE = {
   // the clock (s)
   at: {
     logo: 0.7, // the logo starts coming in
-    balls: 2.7, // the first balls (the clock waits here for the car to load)
-    form: 5.4, // they settle into the air intake's shape, …
-    formed: 6.7, // … all there
-    swap: 6.75, // the logo dissolves
-    burst: 7.1, // the balls thrown off, the real one lit, alone in the dark
-    pull: 8.1, // back from it: the car
-    lamps: 10.3, // its headlights
-    end: 11.2, // the way into the game
+    wake: 2.3, // its caps turn open
+    swap: 3.2, // it gives its place (the clock waits here for the car to load)
+    burst: 3.55, // the real one lit, alone in the dark
+    pull: 4.6, // back from it: the car
+    lamps: 6.8, // its headlights
+    balls: 7.8, // the balls
+    end: 8.8, // the way into the game
   },
   skip: 6, // skipped: the clock this many × faster
-  near: { width: 0.36, tall: 0.66 }, // the air intake's width on screen (share; phones), the logo's too (home.css)
+  near: { width: 0.12, tall: 0.26 }, // the air intake's width on screen (share; phones), the logo's too (home.css)
   far: { width: 0.5, tall: 0.88, height: 0.56, y: 0.05, eye: 0.5 }, // the car's width on screen at the end, at most this high; its middle this far up (share); the camera's height
   // the name behind the car: a word either side of it (phones: two lines over it)
   title: {
@@ -54,17 +52,20 @@ export const HOME_SCENE = {
   pull: 3.4, // s for the camera to pull back
   creep: 0.012, // 1/s: … and on, slowly, toward it
   parallax: { x: 0.35, y: 0.12, ease: 2 },
+  // round the car, in its scale (units)
   balls: {
-    count: 1500,
-    tall: 900, // on phones
-    size: [0.008, 0.024],
-    big: { share: 0.05, size: [0.035, 0.07] }, // a few larger, out in the dark
-    ember: 0.05, // this share glows
-    turn: [0.5, 1.15], // rad/s round the logo
-    from: [2.6, 6], // they come from this far out (× the air intake's width)
-    round: [0.75, 1.7], // … to circle it at this
-    burst: [2.5, 9], // units/s
-    drag: 1.7,
+    count: 460,
+    tall: 320, // on phones
+    size: [0.022, 0.07],
+    big: { share: 0.06, size: [0.075, 0.12] },
+    ember: 0.07, // this share glows
+    x: [2.4, 5.6], // their rings' half widths, …
+    z: [2.9, 5], // … and depths: clear of the car's corners
+    y: [0.15, 3.4],
+    yTall: [0.15, 5.4],
+    turn: [0.1, 0.3], // rad/s
+    come: { sec: 2.8, late: 2.2, far: 2.4, swing: 1.9 }, // coming in: each this long, the last this late, from rings this many × larger, this much further round (rad)
+    before: 0.3, // passing before the car: this much of their size (it stays clear to see)
   },
   lamps: { color: 0xfff0dc, intensity: 60, start: [[0, 0], [0.05, 0.75], [0.13, 0.04], [0.4, 0.04], [0.45, 1], [0.52, 0.3], [0.66, 0.3], [0.8, 1]] },
   drive: { accel: 30 }, // driving off (units/s²)
@@ -327,19 +328,13 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     const big = i < N - embers && Math.random() < B.big.share;
     return {
       r: rand(big ? B.big.size : B.size),
-      big,
       a: Math.random() * Math.PI * 2,
       w: rand(B.turn),
-      out: rand(B.from),
-      ring: rand(B.round),
-      z: (Math.random() - 0.5) * 2.4,
-      flat: 0.42 + Math.random() * 0.3, // its circle seen at a slant
-      late: Math.random(), // how late it comes in …
-      set: Math.random(), // … and settles
+      x: rand(B.x),
+      z: rand(B.z),
+      y: Math.random(),
+      late: Math.random(),
       ph: Math.random() * 6.28,
-      t: new THREE.Vector3(), // its place on the air intake
-      p: new THREE.Vector3(),
-      v: new THREE.Vector3(),
     };
   });
   const o = new THREE.Object3D();
@@ -353,7 +348,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   let warm = 0; // frames drawn with everything in (its shaders built while it's all still black)
   let clockT = 0;
   let skipping = false;
-  let burst = false;
+  let blown = 0; // s since it drove off, through them
   let drive = null;
   let wheelAngle = 0;
   const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
@@ -393,33 +388,15 @@ export function createHomeScene({ canvas, onTime, onFail }) {
       }
       flares.forEach((f) => f.position.set(f.userData.side * lampAt[0], lampAt[1], lampAt[2]));
 
-      // the air intake: its box, and places on what's seen of it from ahead, for the balls
-      const parts = ["airInBase", "airIn1", "airIn2", "airIn3"].map(get).filter(Boolean);
-      const meshes = [];
-      parts.forEach((q) => q.traverse((m) => m.isMesh && meshes.push(m)));
-      if (meshes.length) {
-        const ib = new THREE.Box3();
-        meshes.forEach((m) => ib.expandByObject(m));
+      // the air intake: its box
+      const ib = new THREE.Box3();
+      ["airInBase", "airIn1", "airIn2", "airIn3"].map(get).forEach((q) => q && ib.expandByObject(q));
+      if (!ib.isEmpty()) {
         ib.getCenter(intake.c);
-        // (its middle up and down is its holes': the neck under it left out)
-        if (get("airIn2")) intake.c.y = mid(get("airIn2")).y;
         intake.w = ib.max.x - ib.min.x;
         intake.h = ib.max.y - ib.min.y;
-        const samplers = meshes.map((m) => new MeshSurfaceSampler(m).build());
-        const n = new THREE.Vector3();
-        const nm = new THREE.Matrix3();
-        balls.forEach((q, i) => {
-          // (the holes' rings and the body alike)
-          const k = i % meshes.length;
-          nm.getNormalMatrix(meshes[k].matrixWorld);
-          for (let tries = 0; tries < 24; tries++) {
-            samplers[k].sample(q.t, n);
-            n.applyMatrix3(nm);
-            if (n.z > 0.15 * n.length()) break;
-          }
-          q.t.applyMatrix4(meshes[k].matrixWorld);
-          if (q.big) q.t.set(Math.cos(q.a) * intake.w * 1.5, intake.c.y + Math.sin(q.a) * intake.w * 0.8, intake.c.z - 1.2); // (the large ones stay out round it)
-        });
+        // (its middle up and down is its holes': the neck under it left out)
+        if (get("airIn2")) intake.c.y = mid(get("airIn2")).y;
       }
       for (const k of ["Fl", "Fr", "Rl", "Rr"]) {
         const nodes = [`wheel${k}`, `wheelCover${k}`].map(get).filter(Boolean);
@@ -504,44 +481,30 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   }
 
   function moveBalls(t, dt) {
-    const on = clockT > A.balls && loaded;
+    const T1 = clockT - A.balls;
+    const on = T1 > 0 && loaded;
     steel.visible = ember.visible = on || warm < 3;
     if (!on) return;
-    const w = intake.w;
-    if (clockT >= A.burst && !burst) {
-      burst = true;
-      for (const q of balls) {
-        // out from the middle, clear of what's behind them, past you or into the dark
-        const a = Math.atan2(q.p.y - intake.c.y, q.p.x - intake.c.x) + (Math.random() - 0.5) * 0.9;
-        const s = rand(B.burst);
-        q.v.set(Math.cos(a) * s, Math.sin(a) * s * 0.75 + 0.5, (Math.random() - 0.35) * s * 0.8);
-      }
-    }
+    const C = B.come;
+    const Y = size.tall ? B.yTall : B.y;
+    if (drive) blown += dt;
     for (let i = 0; i < N; i++) {
       const q = balls[i];
-      let scale = 1;
-      if (!burst) {
-        // in from the dark, round the logo, then onto their places
-        const come = smooth(clamp01((clockT - A.balls - q.late * 1.1) / 2.2));
-        const set = smooth(clamp01((clockT - A.form - q.set * (A.formed - A.form) * 0.55) / ((A.formed - A.form) * 0.45)));
-        const r = mix(q.out, q.ring, come) * w;
-        const a = q.a + q.w * (clockT - A.balls) * 1.1;
-        const sway = Math.sin(t * 0.9 + q.ph) * 0.06 * w;
-        q.p.set(intake.c.x + Math.cos(a) * r, intake.c.y + Math.sin(a) * r * q.flat + sway, intake.c.z + q.z * w * 0.9 + Math.sin(a) * r * 0.45);
-        q.p.lerp(q.t, q.big ? set * 0.35 : set);
-        scale = come * (q.big ? 1 : mix(1, 0.55, set));
-      } else {
-        const f = Math.exp(-B.drag * dt);
-        q.v.multiplyScalar(f);
-        q.p.addScaledVector(q.v, dt);
-        // then hanging in the air, drifting, going out one by one
-        q.p.y += Math.sin(t * 0.5 + q.ph) * 0.02 * dt;
-        if (q.p.y < q.r) q.p.y = q.r;
-        scale = 1 - smooth(clamp01((clockT - A.burst - 0.7 - q.late * 2.4) / 1.4)) * (q.big || i >= N - embers ? 0.35 : 1);
-        // (none left hanging before the car)
-        if (Math.abs(q.p.x) < dims.x * 0.6) scale *= 1 - smooth(clamp01((clockT - A.burst - 0.25) / 0.5));
+      const k = clamp01((T1 - q.late * C.late) / C.sec);
+      const come = 1 - Math.pow(1 - k, 3); // fast in, then long in settling
+      const out = mix(C.far, 1, come) * (1 + blown * blown * 5);
+      const a = q.a + q.w * T1 - (1 - come) * C.swing;
+      const x = Math.cos(a) * q.x * out;
+      const z = Math.sin(a) * q.z * out;
+      const y = mix(Y[0], Y[1], q.y) + Math.sin(t * 0.5 + q.ph) * 0.12;
+      let scale = smooth(clamp01(k * 4));
+      // before the car, as seen: smaller, eased in and out
+      if (z > 0) {
+        const side = 1 - smooth(clamp01((Math.abs(x) - dims.x * 0.42) / 0.6));
+        const under = 1 - smooth(clamp01((y - dims.y * 0.85) / 0.5));
+        scale *= mix(1, B.before, side * under * smooth(clamp01(z / 0.8)));
       }
-      o.position.copy(q.p);
+      o.position.set(x, Math.max(y, q.r), z);
       o.scale.setScalar(Math.max(q.r * scale, 1e-5));
       o.updateMatrix();
       if (i < N - embers) steel.setMatrixAt(i, o.matrix);
@@ -564,7 +527,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     const t = clock.elapsedTime;
     if (started) {
       clockT += dt * (skipping && clockT < A.end ? S.skip : 1);
-      if (!loaded || warm < 3) clockT = Math.min(clockT, A.balls); // (waiting for the car, the logo alone)
+      if (!loaded || warm < 3) clockT = Math.min(clockT, A.swap - 0.01); // (waiting for the car, the logo alone)
     }
 
     const since = clockT - A.burst;
@@ -582,13 +545,13 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     rimL.intensity = rimR.intensity = 60 * edges * breathe;
     low.intensity = 5 * edges * breathe;
     front.intensity = S.lamps.intensity * 0.16 * lamp;
-    const ballK = smooth(clamp01((clockT - A.balls) / 1.4)) * (1 - smooth(clamp01((since + 0.35) / 0.35)));
-    const sweep = clockT * 0.8;
-    ballL.position.set(intake.c.x + Math.cos(sweep) * 1.6, intake.c.y + 1.1, intake.c.z + 1.3);
-    ballR.position.set(intake.c.x - Math.cos(sweep) * 1.8, intake.c.y - 0.6, intake.c.z - 0.9);
-    ballL.intensity = 3.4 * ballK;
-    ballR.intensity = 3 * ballK;
-    // (the balls' light not on the ground, and none of it on the car)
+    // the balls' lights go round with them
+    const ballK = smooth(clamp01((clockT - A.balls) / 2.5));
+    const sweep = t * 0.35;
+    ballL.position.set(Math.cos(sweep) * 3.6, 2.7, Math.sin(sweep) * 3.4);
+    ballR.position.set(-Math.cos(sweep) * 3.6, 1.1, -Math.sin(sweep) * 3.4);
+    ballL.intensity = 9 * ballK;
+    ballR.intensity = 4.5 * ballK;
     for (const q of metal) q.m.envMapIntensity = q.env * (q.first ? first : edges);
     for (const l of lampMats) l.m.emissiveIntensity = l.k * lamp;
     const reach = clamp01((clockT - A.lamps) / T.spread);

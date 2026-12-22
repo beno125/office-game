@@ -36,7 +36,7 @@ export default function HomePage({ onStartPlay, onFail }) {
       scene = createHomeScene({
         canvas: canvasRef.current,
         onTime: (t) => {
-          if (!failed) go(t >= A.end ? "end" : t >= A.swap ? "swap" : t >= A.balls + 0.6 ? "awake" : t >= A.logo ? "logo" : "dark");
+          if (!failed) go(t >= A.end ? "end" : t >= A.swap ? "swap" : t >= A.wake ? "awake" : t >= A.logo ? "logo" : "dark");
         },
         // no car: the logo stays, with the way in
         onFail: () => {
