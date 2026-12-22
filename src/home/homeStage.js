@@ -40,7 +40,17 @@ export const HOME_STAGE = {
     dot: 5.5,
     light: 260, // the red they throw round there
   },
-  haze: { x: 15, z: 50, y: 10, size: [110, 46], color: 0x2c3f6e, alpha: 0.7 }, // what it's dark against
+  // the night mist it's dark against: the sky and the far ground are both lost in it, so nothing shows where they meet
+  mist: {
+    color: 0x2c3f6e,
+    amp: 0.44,
+    toward: [15, 50], // thickest that way (x, z) …
+    wide: 0.62, // … this wide (rad) …
+    high: 0.24, // … and this high over the horizon
+    far: 78, // units: the ground's lost in it from about here
+    low: 1.2, // units: how high it lies round Mister Spot's foot
+    wheel: 0.3, // its share on the driving screen
+  },
   pool: { z: 8.5, size: [9, 15], color: 0xffe2b8, alpha: 0.2 }, // the headlights on the ground
 };
 
@@ -48,41 +58,88 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
 const mix = (a, b, k) => a + (b - a) * k;
 
-/** `glowTex`: soft light. `car`: what the pool of light goes with. `camera`: who it turns to. */
-export function createHomeStage({ scene, car, camera, glowTex, base }) {
+/** The mist, for all that's in it (one set of uniforms): `mistAt(world position)` its colour that way, `mistK(…)` how much of it lies before that. */
+export function createHomeMist() {
+  const M = HOME_STAGE.mist;
+  return {
+    uniforms: {
+      uMist: { value: new THREE.Color(M.color).multiplyScalar(M.amp) },
+      uMistK: { value: 0 },
+      uMistTo: { value: new THREE.Vector2(...M.toward).normalize() },
+      uHit: { value: new THREE.Vector4(0, 0, 0, 0) }, // where the lasers strike, how strongly
+      uFoot: { value: new THREE.Vector3(0, 0, 0) }, // where Mister Spot stands (x, z), how much of it there is: its weight on the ground
+    },
+    glsl: /* glsl */ `
+      uniform vec3 uMist; uniform float uMistK; uniform vec2 uMistTo; uniform vec4 uHit;
+      vec3 mistAt(vec3 w) {
+        vec3 d = normalize(w - cameraPosition);
+        float a = acos(clamp(dot(normalize(d.xz + vec2(1e-5)), uMistTo), -1.0, 1.0)) / ${M.wide.toFixed(3)};
+        float h = max(d.y, 0.0) / ${M.high.toFixed(3)};
+        vec3 c = uMist * (0.12 + 0.88 * exp(-a * a)) * exp(-h * h);
+        // (the lasers' red in it)
+        vec3 t = normalize(uHit.xyz - cameraPosition);
+        c += vec3(0.26, 0.026, 0.01) * uHit.w * exp(-acos(clamp(dot(d, t), -1.0, 1.0)) * 7.0);
+        return c * uMistK;
+      }
+      float mistK(vec3 w) {
+        float d = distance(w, cameraPosition) / ${M.far.toFixed(1)};
+        return 1.0 - exp(-d * d * d);
+      }`,
+  };
+}
+
+/** `mist`: createHomeMist's. `glowTex`: soft light. `car`: what the pool of light goes with. `camera`: who it turns to. */
+export function createHomeStage({ scene, car, camera, mist, glowTex, base }) {
   const S = HOME_STAGE;
   const P = S.spot;
   const L = S.laser;
   const add = { transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending };
 
-  const haze = new THREE.Mesh(
-    new THREE.PlaneGeometry(...S.haze.size),
-    new THREE.MeshBasicMaterial({ map: glowTex, color: S.haze.color, transparent: true, opacity: 0, depthWrite: false }),
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(100, 32, 16),
+    new THREE.ShaderMaterial({
+      uniforms: mist.uniforms,
+      vertexShader: `
+        varying vec3 vW;
+        void main() {
+          vW = cameraPosition + position; // (always round you)
+          gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+        }`,
+      fragmentShader: `${mist.glsl}
+        varying vec3 vW;
+        void main() { gl_FragColor = vec4(mistAt(vW), 1.0); }`,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+    }),
   );
-  haze.position.set(S.haze.x, S.haze.y, S.haze.z);
-  haze.rotation.y = Math.PI;
-  scene.add(haze);
+  sky.renderOrder = -10;
+  sky.frustumCulled = false;
+  scene.add(sky);
 
   // ---- Mister Spot
   const spot = new THREE.Group();
   spot.visible = false;
   scene.add(spot);
   const dark = new THREE.ShaderMaterial({
-    uniforms: { uRim: { value: new THREE.Color(P.rim) }, uK: { value: 0 } },
+    uniforms: { uRim: { value: new THREE.Color(P.rim) }, uK: { value: 0 }, ...mist.uniforms },
     vertexShader: `
-      varying vec3 vN; varying vec3 vV;
+      varying vec3 vN; varying vec3 vV; varying vec3 vW;
       void main() {
+        vW = (modelMatrix * vec4(position, 1.0)).xyz;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vN = normalize(normalMatrix * normal);
         vV = normalize(-mv.xyz);
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `
+    fragmentShader: `${mist.glsl}
       uniform vec3 uRim; uniform float uK;
-      varying vec3 vN; varying vec3 vV;
+      varying vec3 vN; varying vec3 vV; varying vec3 vW;
       void main() {
         float k = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.5);
-        gl_FragColor = vec4(uRim * k * uK, 1.0);
+        // (its foot in the mist, as the ground it's on)
+        float m = mistK(vW) * exp(-max(vW.y, 0.0) / ${S.mist.low.toFixed(1)});
+        gl_FragColor = vec4(uRim * k * uK * (1.0 - m) + mistAt(vec3(vW.x, 0.0, vW.z)) * m, 1.0);
       }`,
   });
   const EYE = new THREE.Color(0xff2a14);
@@ -158,12 +215,12 @@ export function createHomeStage({ scene, car, camera, glowTex, base }) {
   let time = 0;
 
   return {
-    /** `k`: how much of it there is (0..1); `beam`: the headlights' share; `tall`: a phone. Returns the camera's shake. */
-    update({ dt, k, beam, warm, tall }) {
+    /** `k`: how much of it there is (0..1); `beam`: the headlights' share; `tall`: a phone. `wheel`: the driving screen's share. Returns the camera's shake. */
+    update({ dt, k, beam, warm, tall, wheel }) {
       time += dt;
       const on = k > 0.01 || warm;
-      haze.visible = on;
-      haze.material.opacity = S.haze.alpha * k;
+      mist.uniforms.uMistK.value = Math.max(k, wheel * S.mist.wheel);
+      sky.visible = mist.uniforms.uMistK.value > 0.001 || warm;
       pool.material.opacity = S.pool.alpha * beam;
       // (flat on the ground, however the car leans)
       const h = car.rotation.y;
@@ -238,6 +295,8 @@ export function createHomeStage({ scene, car, camera, glowTex, base }) {
       });
       red.position.copy(beams[0].hit).setY(2);
       red.intensity = L.light * power;
+      mist.uniforms.uFoot.value.set(x, P.z, playing ? k : 0);
+      mist.uniforms.uHit.value.set(beams[0].hit.x, 0, beams[0].hit.z, power);
       const kick = playing && at.charge >= 1 ? 1 - clamp01(at.fire * 6) : 0;
       return (P.rumble * moving + P.jolt * kick) * k;
     },

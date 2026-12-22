@@ -16,7 +16,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
-import { createHomeStage } from "./homeStage.js";
+import { createHomeMist, createHomeStage } from "./homeStage.js";
 import { createHomeDrive, HOME_DRIVE } from "./homeDrive.js";
 import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 
@@ -237,7 +237,9 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   });
 
   // ---- the ground: black and wet, only what's over it to be seen in it, blurring with the distance from it
-  const ground = new Reflector(new THREE.PlaneGeometry(60, 60), {
+  // (from the second screen on, its far end lost in the night's mist: no edge to it)
+  const mist = createHomeMist();
+  const ground = new Reflector(new THREE.PlaneGeometry(400, 400), {
     textureWidth: 1024,
     textureHeight: 1024,
     clipBias: 0.001,
@@ -251,8 +253,8 @@ export function createHomeScene({ canvas, onTime, onFail }) {
           vW = (modelMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 color; uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vW;
+      fragmentShader: /* glsl */ `${mist.glsl}
+        uniform vec3 color; uniform vec3 uFoot; uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vW;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -268,11 +270,17 @@ export function createHomeScene({ canvas, onTime, onFail }) {
             c += min(texture2D(tDiffuse, uv + vec2(float(j) * 0.0022, float(i) * 0.0021)).rgb, vec3(3.0)) * w;
             sum += w;
           }
-          gl_FragColor = vec4(c / sum * color * wet * smoothstep(26.0, 5.0, length(vW.xz)), 1.0);
+          float seen = mix(smoothstep(26.0, 5.0, length(vW.xz)), 1.0, uMistK);
+          c = c / sum * color * wet * seen;
+          c += vec3(0.55, 0.06, 0.02) * uHit.w * wet * exp(-distance(vW.xz, uHit.xz) * 0.28); // (the lasers' red on it)
+          c = mix(c, mistAt(vec3(vW.x, 0.0, vW.z)), mistK(vW) * smoothstep(0.0, 0.2, uMistK));
+          float foot = max(distance(vW.xz, uFoot.xy) - 5.0, 0.0); // (dark round Mister Spot's foot: it stands on it)
+          gl_FragColor = vec4(c * (1.0 - 0.85 * uFoot.z * exp(-foot * 0.55)), 1.0);
         }`,
     },
     color: 0x9a9a9a,
   });
+  Object.assign(ground.material.uniforms, mist.uniforms); // (shared, not its own copies)
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 
@@ -312,7 +320,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     l.target.position.set(l.userData.side * S.beams.aim[0], S.beams.aim[1], S.beams.aim[2]);
     car.add(l, l.target);
   });
-  const stage = createHomeStage({ scene, car, camera, glowTex: glowTexture(2.6), base });
+  const stage = createHomeStage({ scene, car, camera, mist, glowTex: glowTexture(2.6), base });
   let shake = 0;
   const driving = createHomeDrive({ scene, envTex, camera, canvas, onHit: (k) => (shake = Math.max(shake, k * 0.09)) });
   const D = driving.car;
@@ -911,7 +919,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     for (const q of metal) q.m.envMapIntensity = q.env * (q.first ? first : edges);
     for (const l of heads) l.intensity = S.beams.intensity * behind * lamp;
     for (const m of tails) m.emissiveIntensity = behind * Math.min(lamp, 1) * (D.braking ? 4 : 1.3);
-    shake = Math.max(shake, stage.update({ dt, k: smooth(clamp01((at - 0.35) / 0.5)) * (1 - smooth(clamp01((at - 1.15) / 0.35))), beam: behind * Math.min(lamp, 1), warm: warming, tall: size.tall }));
+    shake = Math.max(shake, stage.update({ dt, k: smooth(clamp01((at - 0.35) / 0.5)) * (1 - smooth(clamp01((at - 1.15) / 0.35))), beam: behind * Math.min(lamp, 1), warm: warming, tall: size.tall, wheel: wheelK }));
     const name = 1 - smooth(clamp01(at / 0.4)); // the name behind it, gone as the camera goes round
     for (const l of lampMats) l.m.emissiveIntensity = l.k * lamp;
     const reach = clamp01((clockT - A.lamps) / T.spread);
