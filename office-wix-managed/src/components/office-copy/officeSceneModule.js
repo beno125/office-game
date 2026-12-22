@@ -44,6 +44,7 @@ import { createCarSuspension } from "../game/carSuspension.js";
 import { createCarEngineSound } from "../game/carEngineSound.js";
 import { createOfficeSlinky, OFFICE_SLINKY } from "./officeSlinky.js";
 import { createOfficeSunRays } from "./officeSunRays.js";
+import { buildMacKeyboardKeys } from "./macKeyboardKeys.js";
 
 const _OFFICE_BASE = `${import.meta.env.BASE_URL}office-scene-optimized/`;
 function officeAsset(relativePath) {
@@ -5334,23 +5335,8 @@ let _officeSceneAnimationFrame = 0;
             if (scene.environment) node.material.envMap = scene.environment;
           }
           if (node.name === "macKeyboard") {
-            const kbMat = new THREE.MeshStandardMaterial({
-              color: 0xffffff,
-              metalness: 0.3,
-              roughness: 0.6,
-            });
-            new THREE.TextureLoader().load(officeAsset("keyboard-image-2k.jpg"), (tex) => {
-              tex.colorSpace = THREE.SRGBColorSpace;
-              tex.wrapS = THREE.ClampToEdgeWrapping;
-              tex.wrapT = THREE.ClampToEdgeWrapping;
-              tex.center.set(0.5, 0.5);
-              tex.repeat.set(4.0, 4.0);
-              tex.offset.set(1.0, 0.5);
-              tex.rotation = 0;
-              kbMat.map = tex;
-              kbMat.needsUpdate = true;
-            });
-            node.material = kbMat;
+            // The keys in 3D, laid out as in keyboard-image-2k.jpg (the photo that was on this quad): macKeyboardKeys.js.
+            _macKeyboard3d = buildMacKeyboardKeys(THREE, node, { envMap: scene.environment || null });
           }
           if (node.name === "techGuide") {
             node.position.x += 1.2;
@@ -6370,6 +6356,19 @@ let _officeSceneAnimationFrame = 0;
           pb.velocity.x *= s;
           pb.velocity.z *= s;
         }
+      }
+      /** The Mac's 3D keyboard (macKeyboardKeys.js): its legends light up under the car, a trail fading behind it. */
+      let _macKeyboard3d = null;
+      const _macKeyboardWheels = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      function updateMacKeyboardGlow(dt) {
+        if (!_macKeyboard3d) return;
+        const ws = [wheelFL, wheelFR, wheelRL, wheelRR];
+        let ok = !!car?.visible;
+        for (let i = 0; ok && i < 4; i++) {
+          if (ws[i]) ws[i].getWorldPosition(_macKeyboardWheels[i]);
+          else ok = false;
+        }
+        _macKeyboard3d.updateGlow(dt, ok ? _macKeyboardWheels : null);
       }
       function syncCarWheelWorldPositions() {
         const wheels = [wheelFL, wheelFR, wheelRL, wheelRR];
@@ -16184,7 +16183,7 @@ diffuseColor.a = 1.0;
         groundY: () => tableSurfaceY,
       });
       /** The car's engine sound: starts when gameplay begins, pitch and mix follow the speed (tuning: CAR_ENGINE_SOUND). */
-      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, handSlowMo: true });
+      const _officeEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, handSlowMo: true, rampSlowMoBoom: true });
       /**
        * Bottle hit sounds: each sudden change in the bottle's velocity (units/s in one physics step, beyond gravity)
        * plays a can flick, its strength from `minSpeed` (silent below) to `fullSpeed`. Measured: rolling 1-2, tipping
@@ -20071,7 +20070,10 @@ diffuseColor.a = 1.0;
           const handSlowScale = getHandWalkSlowMoScale();
           let simTimeScale = getRampJumpSlowMoScale() * handSlowScale; // the ramp jump's / the hand walk's slow motion
           updateHandSlowMoSound(Math.min(rawDt, 0.1), handSlowScale); // its sound, the slow motion only
+          _officeEngine.updateRampHeartbeat(_rampJumpDidSlowMo); // the ramp jump's slow motion: a heartbeat through it
+          _officeEngine.updateHandWalk((_handWalkZPhase === 1 && _handWalkZMoveT > 0) || _handWalkZPhase === 2); // the hand walking (not while the camera comes in)
           const dt = Math.min(rawDt, 0.05) * simTimeScale;
+          updateMacKeyboardGlow(dt); // the keys' light trail (slowed with the slow motion)
           updateOfficeJumpCinema(Math.min(rawDt, 0.1), simTimeScale); // the slow motion, filmed
           const nowSec = performance.now() / 1000;
           let gumTankAllStaticThisFrame = false;
@@ -20807,6 +20809,7 @@ diffuseColor.a = 1.0;
                 snapshotCarOrbitCamRestPose();
                 rollRampJumpSlowMoCameraDrift();
                 _rampJumpDidSlowMo = true;
+                _officeEngine.rampSlowMoBoom();
                 _rampJumpMatrixActive = false;
                 _rampJumpFxBlend = 0;
                 _rampJumpFxIn = 0;

@@ -10473,12 +10473,18 @@ function updateArenaScreens(dt) {
 // ---------------------------------------------------------------------------
 // Game start sequence: Bright → READY → SET → fade to Dark → GO! → live
 // ---------------------------------------------------------------------------
-const ARENA_INTRO_HOLD = 1.1;
-// READY -> gameplay ≈ 2.4 s.
-const ARENA_READY_TIME = 0.6;
-const ARENA_SET_TIME = 0.6;
+const ARENA_INTRO_HOLD = 1.0; // (was 1.1) two beats of the music: the intro ends on its break, READY on its beat
+// READY -> gameplay ≈ 2.2 s (was 2.4). READY / SET a beat each of the music (120 BPM: 0.5 s), so with it READY, SET
+// and GO land on its beats, GO on its hit (MR_MUSIC.goAt).
+const ARENA_READY_TIME = 0.5; // (was 0.6)
+const ARENA_SET_TIME = 0.5; // (was 0.6)
 const ARENA_DUSK_TIME = 0.45;
 const ARENA_GO_TIME = 0.75;
+/**
+ * READY, SET and GO! appear this long before their step (the step itself, and the cars' release, on time): a word
+ * fades in over ~0.16 s and reaches the screen a frame or two after it's shown, so this way it's seen on the music's beat.
+ */
+const ARENA_WORD_LEAD = 0.1;
 // Countdown accents from the shared countdown design (were red #ff3b3b, yellow #ffc43a, green #3dff6e).
 const ARENA_COLOR_READY = COUNTDOWN_STEP_TONE.READY;
 const ARENA_COLOR_SET = COUNTDOWN_STEP_TONE.SET;
@@ -10494,11 +10500,13 @@ const _frozenPlayerKeys = {
 };
 keys = _frozenPlayerKeys;
 
-const _arenaGame = { phase: "waiting", t: 0, live: false };
+const _arenaGame = { phase: "waiting", t: 0, live: false, word: false, goShown: false };
 
-function _arenaSetPhase(phase) {
+/** `carry`: the time already past the last phase's end (a frame's overshoot), so the steps keep time (the music's beats). */
+function _arenaSetPhase(phase, carry = 0) {
   _arenaGame.phase = phase;
-  _arenaGame.t = 0;
+  _arenaGame.t = carry;
+  _arenaGame.word = false; // this step's next word not shown yet (ARENA_WORD_LEAD)
 }
 
 function updateArenaGame(dt) {
@@ -10521,28 +10529,40 @@ function updateArenaGame(dt) {
     }
     case "intro":
       if (g.t > 0.2) warmUpArenaReplay();
-      if (g.t >= ARENA_INTRO_HOLD) {
+      if (!g.word && g.t >= ARENA_INTRO_HOLD - ARENA_WORD_LEAD) {
+        g.word = true;
         showScreenText("left", "READY", ARENA_COLOR_READY, ARENA_READY_TIME);
-        _arenaSetPhase("ready");
       }
+      if (g.t >= ARENA_INTRO_HOLD) _arenaSetPhase("ready", g.t - ARENA_INTRO_HOLD);
       break;
     case "ready":
-      if (g.t >= ARENA_READY_TIME) {
+      if (!g.word && g.t >= ARENA_READY_TIME - ARENA_WORD_LEAD) {
+        g.word = true;
         restoreScreenContent("left");
         showScreenText("right", "SET", ARENA_COLOR_SET, ARENA_SET_TIME + (_mrIntro.enabled ? 0 : ARENA_DUSK_TIME));
-        _arenaSetPhase("set");
       }
+      if (g.t >= ARENA_READY_TIME) _arenaSetPhase("set", g.t - ARENA_READY_TIME);
       break;
     case "set":
-      if (g.t >= ARENA_SET_TIME) _arenaSetPhase("dusk");
+      // After the cinematic intro GO! comes straight after SET (no dusk): shown ARENA_WORD_LEAD before it too.
+      if (_mrIntro.enabled && !g.word && g.t >= ARENA_SET_TIME - ARENA_WORD_LEAD) {
+        g.word = true;
+        g.goShown = true;
+        showScreenText("left", COUNTDOWN_GO_TEXT, ARENA_COLOR_GO, ARENA_GO_TIME);
+        showScreenText("right", COUNTDOWN_GO_TEXT, ARENA_COLOR_GO, ARENA_GO_TIME);
+      }
+      if (g.t >= ARENA_SET_TIME) _arenaSetPhase("dusk", g.t - ARENA_SET_TIME);
       break;
     case "dusk": {
       // Drive the existing light blend (1 = Bright, 0 = Dark) with an eased curve.
       // After the cinematic intro the room is already dark: straight to GO!
       if (_mrIntro.enabled) {
-        showScreenText("left", COUNTDOWN_GO_TEXT, ARENA_COLOR_GO, ARENA_GO_TIME);
-        showScreenText("right", COUNTDOWN_GO_TEXT, ARENA_COLOR_GO, ARENA_GO_TIME);
-        _arenaSetPhase("go");
+        if (!g.goShown) {
+          showScreenText("left", COUNTDOWN_GO_TEXT, ARENA_COLOR_GO, ARENA_GO_TIME);
+          showScreenText("right", COUNTDOWN_GO_TEXT, ARENA_COLOR_GO, ARENA_GO_TIME);
+        }
+        g.goShown = false;
+        _arenaSetPhase("go", g.t);
         break;
       }
       const u = Math.min(1, g.t / ARENA_DUSK_TIME);
@@ -10617,9 +10637,13 @@ const _rec = {
 // ---------------------------------------------------------------------------
 /** Shot lengths (seconds). */
 const MR_INTRO_OPENING_SEC = 3.0;
-const MR_INTRO_ROOM_SEC = 3.8;
-const MR_INTRO_LIGHTS_OUT_SEC = 2.7;
-const MR_INTRO_CABLE_SEC = 4.2; // was 3.0
+const MR_INTRO_ROOM_SEC = 4.0; // (was 3.8) the lights-out cut on the music's bar (7 s into the file)
+const MR_INTRO_LIGHTS_OUT_SEC = 2.5; // (was 2.7) the cable's cut stays at 9.5 s
+// With the music (MR_MUSIC, 120 BPM, bars of 2 s; times in the original track, + 7.58 s in the file, which starts with
+// the intro on a bar) every cut from the cable shot on lands on its beat: the cable at 1.92 s, the rivals 5.92, the air
+// intake 8.42 (its big hit, the drums come in), the player's car 11.42, the intro's end 14.42 (its break; then READY
+// 15.42, SET 15.92, GO 16.42).
+const MR_INTRO_CABLE_SEC = 4.0; // (was 4.2; 3.0 before)
 const MR_INTRO_RIVALS_SEC = 2.5;
 const MR_INTRO_AIR_IN_SEC = 3.0;
 const MR_INTRO_PLAYER_SEC = 3.0;
@@ -10651,7 +10675,7 @@ const MR_INTRO_LIGHTS_OUT = {
   heightFrom: 1.05,
   heightTo: 0.98,
   fov: 48,
-  switchAt: 0.45, // seconds into the shot the switch to Dark Mode starts
+  switchAt: 0.5, // seconds into the shot the switch to Dark Mode starts (was 0.45: on the music's beat)
 };
 /**
  * 2. Room: from the far side of the table (opposite the wood back wall), at a
@@ -10724,11 +10748,11 @@ const MR_INTRO_PLAYER = {
 const MR_INTRO_CABLE = {
   riseAt: 0.35, // after the fade-in: the cable starts to lift… (was 0.3)
   riseSec: 2.0, // …and is fully up (coiled, crackling) after this long (was 1.4: a slower rise)
-  strikeAt: 2.75, // one strike toward the front: lunge, hold, pull back (was 1.95)
+  strikeAt: 2.5, // one strike toward the front: lunge, hold, pull back (was 2.75; 1.95 before): on the music's hit at 4.42 s
   lungeSec: 0.16,
   holdSec: 0.24,
   retractSec: 0.45,
-  crackleAt: 3.75, // one more crackle (a flash and a burst of sparks) before the shot ends
+  crackleAt: 3.5, // (was 3.75: as far before the shorter shot's end) one more crackle (a flash and a burst of sparks) before the shot ends
   crackleBurst: 0.6, // its strength (the strike's is 1)
   aimAhead: 0.8, // the strike's aim: this far along the cable's direction (× its length)…
   aimHeight: 0.2, // …and this high above the table
@@ -11031,7 +11055,7 @@ function applyMeetingRoomIntroCamera(dt) {
     if (_mrIntro.rig.cable) _mrIntroCableFxCreate();
   }
   if (_mrIntro.state === "playing") {
-    _mrIntro.t += dt;
+    _mrIntro.t += mrMusicClockDt(); // on real time: in step with the music
     if (_mrIntro.t >= _mrIntro.totalSec) {
       finishMeetingRoomIntro();
       return false;
@@ -13239,7 +13263,72 @@ function updateLoadedCarSkidMarks(dt, turn) {
 }
 
 /** The player car's sounds (shared with the office): engine with gears, and tyre squeals on sharp turns. */
-const _meetingRoomEngine = createCarEngineSound({ baseUrl: `${import.meta.env.BASE_URL}audio/`, rocketHit: true });
+const _meetingRoomEngine = createCarEngineSound({
+  baseUrl: `${import.meta.env.BASE_URL}audio/`,
+  rocketHit: true,
+  music: "meetingRoom",
+});
+/**
+ * The music (meeting-room-music.m4a): from GO (the GO! on the screens), the track from MR_MUSIC.goAt on. In the intro
+ * it starts at the track's beginning when that leaves exactly goAt s until GO (the intro's time left + READY / SET:
+ * at the intro's very start: the track has 7.58 s added at its start for it), so its build-up ends at GO, READY and SET on the beats before it (and the intro's cuts:
+ * MR_INTRO_CABLE_SEC). Kept in step with the intro's and the start sequence's
+ * clock (caught up by its speed; a frame hitch: it jumps, at most every 2 s) and put on goAt at GO. "Play again":
+ * silent through its READY / SET, from goAt at GO. Plays on after the round ends.
+ */
+/**
+ * The intro's and the start sequence's clock: real time (a frame hitch up to MR_MUSIC_CLOCK_MAX_DT s isn't lost, as
+ * the game's capped step would lose it), so they keep in step with the music and its beats.
+ */
+const MR_MUSIC_CLOCK_MAX_DT = 0.25;
+let _mrFrameRawDt = 0; // this frame's real seconds (uncapped)
+function mrMusicClockDt() {
+  return Math.min(_mrFrameRawDt, MR_MUSIC_CLOCK_MAX_DT);
+}
+const MR_MUSIC = { goAt: 24 }; // s into the track at GO: the hit after its break (16.42 s of the original, before the 7.58 s added at its start)
+let _mrMusicFromIntro = false; // it began in the intro: carries on through the start sequence after it
+let _mrMusicGoSynced = false; // put on goAt at this round's GO
+/** Seconds until GO from the start sequence's phase (null once GO has come). */
+function mrSecondsToGo() {
+  const g = _arenaGame;
+  const dusk = _mrIntro.enabled ? 0 : ARENA_DUSK_TIME; // after the cinematic intro: no dusk, straight to GO
+  const fromSet = ARENA_SET_TIME + dusk;
+  switch (g.phase) {
+    case "waiting":
+      return ARENA_INTRO_HOLD + ARENA_READY_TIME + fromSet;
+    case "intro":
+      return ARENA_INTRO_HOLD - g.t + ARENA_READY_TIME + fromSet;
+    case "ready":
+      return ARENA_READY_TIME - g.t + fromSet;
+    case "set":
+      return fromSet - g.t;
+    case "dusk":
+      return dusk - g.t;
+    default:
+      return null;
+  }
+}
+function updateMeetingRoomMusic() {
+  let want = null;
+  let force = false;
+  const toGo = mrSecondsToGo();
+  if (_mrIntro.enabled && _mrIntro.state === "playing") {
+    const pos = MR_MUSIC.goAt - (_mrIntro.totalSec - _mrIntro.t + (toGo ?? 0)); // the round waits meanwhile
+    if (pos >= 0) {
+      want = pos;
+      _mrMusicFromIntro = true;
+    }
+  } else if (toGo !== null) {
+    if (_mrMusicFromIntro) want = MR_MUSIC.goAt - Math.max(0, toGo);
+  } else {
+    _mrMusicFromIntro = false;
+    want = _mrMusicGoSynced ? true : MR_MUSIC.goAt + (_arenaGame.phase === "go" ? _arenaGame.t : 0);
+    force = !_mrMusicGoSynced; // on goAt at GO, whatever the intro's hitches did to it
+    _mrMusicGoSynced = true;
+  }
+  if (toGo !== null) _mrMusicGoSynced = false;
+  _meetingRoomEngine.updateMusic(want, force);
+}
 /** One car's sounds this frame (run with that car loaded, withCar). */
 function updateLoadedCarSound(sound, dt) {
   const playing = _meetingRoomSceneReady && _carReady && (!_mrIntro.enabled || _mrIntro.state === "done");
@@ -13279,7 +13368,9 @@ function animate() {
   if (!_meetingRoomSceneRendering) return;
   _meetingRoomSceneAnimationFrame = requestAnimationFrame(animate);
   if (MR_PERF) _perfBeginFrame();
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  _mrFrameRawDt = rawDt;
+  const dt = Math.min(rawDt, 0.05);
   const lightBlendDelta = lightBlendTarget - lightBlend;
   if (Math.abs(lightBlendDelta) > 0.0001) {
     lightBlend += lightBlendDelta * Math.min(1, dt / LIGHT_FADE_DURATION);
@@ -13292,7 +13383,7 @@ function animate() {
   const sdt = dt * updateMrCine(dt);
   const carDt = 1 / 60;
   let carTimeLeft = sdt;
-  updateArenaGame(sdt);
+  updateArenaGame(_arenaGame.live ? sdt : mrMusicClockDt()); // the start sequence on real time: on the music's beats
   if (_arenaGame.live) updateArenaAi(sdt);
   for (let s = 0; s < 3 && carTimeLeft > 0; s++) {
     const step = Math.min(carDt, carTimeLeft);
@@ -13306,6 +13397,7 @@ function animate() {
   stepCarPhysics(sdt);
   resolveArenaCarCollisions();
   updateMeetingRoomCarSound(dt);
+  updateMeetingRoomMusic();
   _meetingRoomEngine.updateCableSpark(_mrCableSparkLevel); // the electric cable's hum while it's active
   _mrCableSparkLevel = 0;
   updateArenaRound(sdt);

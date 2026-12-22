@@ -1,0 +1,314 @@
+/* The entry page (HomePage.jsx): a dark opening. */
+
+.home {
+  --bone: #e6e1d8;
+  --logo-w: 8.9vw; /* homeScene.js near.width × 44/42 (its frame in its drawing): the air intake takes its place, as wide */
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  color: var(--bone);
+  font-family: "Wix Madefor Display", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.home-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.home-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(95% 85% at 50% 48%, transparent 40%, rgba(0, 0, 0, 0.82) 100%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 26%);
+}
+
+/* a film's grain, barely there */
+.home-grain {
+  position: absolute;
+  inset: -100px;
+  pointer-events: none;
+  opacity: 0.07;
+  mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .6 .6 .6 0 -.5'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: home-grain 0.7s steps(1) infinite;
+}
+@keyframes home-grain {
+  0% { translate: 0 0; }
+  20% { translate: -40px 30px; }
+  40% { translate: 50px -60px; }
+  60% { translate: -70px -20px; }
+  80% { translate: 30px 70px; }
+}
+
+/* the logo, in lines: drawn out of the dark; its caps turn open (as in the menu), then it narrows to
+   the air intake's own shape and is gone as that lights up in its place */
+.home-logo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--logo-w);
+  margin: 0;
+  translate: -50% -50%;
+  pointer-events: none;
+  opacity: 0;
+  filter: blur(6px);
+}
+.home-logo svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.52;
+  filter: drop-shadow(0 0 8px rgba(190, 205, 255, 0.28));
+  transition: scale 0.7s cubic-bezier(0.6, 0, 0.3, 1);
+}
+.home-line {
+  stroke-dasharray: var(--len); /* its length: drawn from nothing */
+  stroke-dashoffset: var(--len);
+  transition: stroke-dashoffset 2s cubic-bezier(0.5, 0, 0.2, 1);
+}
+.home-logo g .home-line {
+  transition-delay: calc(0.35s + var(--i) * 0.16s);
+}
+.home-cap {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  transition: transform 0.5s cubic-bezier(0.3, 0, 0.2, 1), opacity 0.9s ease;
+  transition-delay: calc(var(--i) * 0.11s);
+}
+.home:not(.is-dark) .home-logo .home-line {
+  stroke-dashoffset: 0;
+}
+.home:not(.is-dark) .home-cap {
+  opacity: 1;
+}
+.home.is-logo .home-cap {
+  transition-delay: calc(1s + var(--i) * 0.14s);
+}
+.home.is-awake .home-cap {
+  transform: scaleY(0.06);
+}
+.home.is-logo .home-logo,
+.home.is-awake .home-logo,
+.home.is-failed .home-logo {
+  opacity: 0.95;
+  filter: blur(0);
+  transition: opacity 1.8s ease, filter 1.6s ease-out;
+}
+.home.is-swap .home-logo {
+  opacity: 0;
+  transition: opacity 0.3s ease-in 0.3s;
+}
+.home.is-swap .home-logo svg {
+  scale: 0.98 0.86;
+}
+
+/* the name: in the scene, behind the car; here only if there's no car */
+.home-name {
+  display: none;
+  margin-top: 34px;
+  font-size: clamp(18px, 2vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.home.is-failed .home-name {
+  display: block;
+}
+
+/* the way into the game */
+.home-go {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(9vh, 48px) + env(safe-area-inset-bottom));
+  padding: 19px 46px 19px 52px; /* (its last letter's spacing evened out) */
+  translate: -50% 14px;
+  font: 500 14px/1 "Wix Madefor Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--bone);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(230, 225, 216, 0.38);
+  border-radius: 2px;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 1.1s ease, translate 1.1s cubic-bezier(0.2, 0.7, 0.2, 1), color 0.3s ease, background 0.3s ease, border-color 0.3s ease, visibility 0s;
+}
+.home.is-end .home-go,
+.home.is-failed .home-go {
+  opacity: 1;
+  visibility: visible;
+  translate: -50% 0;
+}
+.home-go:hover {
+  color: #0a0a0b;
+  background: var(--bone);
+  border-color: var(--bone);
+}
+.home-go:focus-visible {
+  outline: 2px solid var(--bone);
+  outline-offset: 5px;
+}
+
+/* the screens under the opening: the page scrolls once it's over */
+.home-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  outline: none;
+}
+.home-scroll::-webkit-scrollbar {
+  display: none;
+}
+.home.is-end .home-scroll {
+  overflow-y: auto;
+}
+.home-screen {
+  height: 100vh;
+  height: 100svh;
+}
+.home-screen.is-tiny {
+  height: 230vh;
+}
+.home-screen.is-wheel {
+  height: 170vh;
+}
+.home-text {
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
+  padding: clamp(56px, 10vh, 110px) 7vw 0;
+  opacity: 0;
+  filter: blur(12px);
+  transition: opacity 0.6s ease, filter 0.6s ease;
+}
+.home-screen.is-on .home-text {
+  opacity: 1;
+  filter: blur(0);
+  transition: opacity 1.2s ease 0.25s, filter 1.2s ease 0.25s;
+}
+.home-text h2 {
+  margin: 0;
+  font-size: clamp(30px, 4.2vw, 68px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.7);
+}
+.is-wheel .home-text {
+  text-align: center;
+  padding-top: clamp(40px, 6vh, 72px);
+}
+.home-keys {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 0;
+  font: 400 14px/1 "Wix Madefor Text", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: rgba(230, 225, 216, 0.72);
+}
+.home-keys kbd {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--bone);
+  border: 1px solid rgba(230, 225, 216, 0.38);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.home-keys .home-space {
+  padding: 0 20px;
+}
+.home-keys span {
+  margin: 0 18px 0 6px;
+}
+.home-keys span:last-child {
+  margin-right: 0;
+}
+.home-drag {
+  display: none;
+  margin: 14px 0 0;
+  font-size: 15px;
+  color: rgba(230, 225, 216, 0.72);
+}
+@media (hover: none) and (pointer: coarse) {
+  .home-keys {
+    display: none;
+  }
+  .home-drag {
+    display: block;
+  }
+}
+
+/* there's more below: a thin line running down */
+.home-more {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1px;
+  height: min(6vh, 44px);
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.home-more::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent, var(--bone));
+  animation: home-more 2.2s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+.home.is-end .home-more:not(.is-off) {
+  opacity: 0.8;
+  transition-delay: 1.2s;
+}
+@keyframes home-more {
+  from { translate: 0 -100%; }
+  to { translate: 0 100%; }
+}
+
+.home-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.65s ease 0.25s;
+}
+.home.is-leaving .home-fade {
+  opacity: 1;
+}
+
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .home {
+    --logo-w: 19.9vw; /* near.tall × 44/42 */
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-grain,
+  .home-more::after {
+    animation: none;
+  }
+}

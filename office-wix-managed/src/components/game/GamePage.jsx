@@ -1,9 +1,16 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import IntroPage, { StartBackdrop } from "./IntroPage.jsx";
 import { Label, Marker, Title } from "./ui/ui.jsx";
 import { onOfficeSceneEvent } from "./officeSceneEvents.js";
 import OfficeSceneCopy from "../OfficeSceneCopy.jsx";
 import KitchenScene from "./KitchenScene.jsx";
+
+/**
+ * The start screen: "home" (home/HomePage.jsx: the car in the dark), "classic" the
+ * one before it (IntroPage.jsx). Loaded only where it's shown (not with the levels).
+ */
+const START_PAGE = "home";
+const HomePage = lazy(() => import("../home/HomePage.jsx"));
 
 /** Loader overlay above the office (fades as one layer). */
 const overlayBase = {
@@ -43,6 +50,7 @@ export default function GamePage({ directPlay } = {}) {
   const [progress, setProgress] = useState(0);
   const [transitionPhase, setTransitionPhase] = useState("loading");
   const [activeScene, setActiveScene] = useState("office");
+  const [homeFailed, setHomeFailed] = useState(false); // no 3D for the trial start screen: the classic one
 
   useEffect(() => {
     if (!started) return;
@@ -89,6 +97,13 @@ export default function GamePage({ directPlay } = {}) {
   }, [started, bundleReady, gumsSettled]);
 
   if (!started) {
+    if (START_PAGE === "home" && !homeFailed) {
+      return (
+        <Suspense fallback={null}>
+          <HomePage onStartPlay={() => setStarted(true)} onFail={() => setHomeFailed(true)} />
+        </Suspense>
+      );
+    }
     return <IntroPage onStartPlay={() => setStarted(true)} />;
   }
 
