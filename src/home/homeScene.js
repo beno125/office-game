@@ -25,13 +25,13 @@ export const HOME_SCENE = {
   // the clock (s)
   at: {
     logo: 0.7, // the logo starts coming in
-    wake: 2.3, // its caps turn open
-    swap: 3.2, // it gives its place (the clock waits here for the car to load)
-    burst: 3.55, // the real one lit, alone in the dark
-    pull: 4.6, // back from it: the car
-    lamps: 6.8, // its headlights
-    balls: 7.8, // the balls
-    end: 8.8, // the way into the game
+    wake: 3.4, // its caps turn open
+    swap: 4.9, // it gives its place (the clock waits here for the car to load)
+    burst: 5.25, // the real one lit, alone in the dark
+    pull: 6.3, // back from it: the car
+    lamps: 8.5, // its headlights
+    balls: 9.5, // the balls
+    end: 10.5, // the way into the game
   },
   skip: 6, // skipped: the clock this many × faster
   near: { width: 0.085, tall: 0.19 }, // the air intake's width on screen (share; phones), the logo's too (home.css)
