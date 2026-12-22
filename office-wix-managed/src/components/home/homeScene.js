@@ -5,7 +5,7 @@
  *   its edges lit, huge letters barely there in the dark behind it → its headlights flicker on, and the letters with
  *   them: OFFICE GAME → the balls come in out of the dark, round the car, then swim free (as the about page's).
  * Then the page can be scrolled (setScroll: 0 the opening, 1, 2), the camera going round behind the car:
- *   1  from up behind it: it's tiny (homeStage.js)
+ *   1  from low and close behind it: it's tiny (homeStage.js)
  *   2  yours to drive, the name before it to be knocked down (homeDrive.js)
  * The camera starts with the air intake as wide on screen as the logo (`near.width`), so the one turns into the other.
  */
@@ -16,7 +16,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
-import { createHomeMist, createHomeStage } from "./homeStage.js";
+import { HOME_STAGE, createHomeMist, createHomeStage } from "./homeStage.js";
 import { createHomeDrive, HOME_DRIVE } from "./homeDrive.js";
 import { stripCarRocketLauncher } from "../game/carRocketLauncher.js";
 
@@ -61,7 +61,7 @@ export const HOME_SCENE = {
   // (ahead of the car, up; units), its angle (deg); `tall`: on phones
   shots: {
     ease: 2.6, // 1/s, after the scroll
-    tiny: { turn: -2.62, far: 22, up: 6.5, look: [6, 4.6], fov: 40, tall: { far: 26, up: 8, look: [6, 5.4], fov: 54 } },
+    tiny: { turn: -2.62, far: 8.6, up: 1.25, look: [6, 3.1], fov: 50, tall: { far: 12.5, up: 1.7, look: [2, 3.7], fov: 60 } },
     wheel: { turn: -Math.PI, far: 14, up: 6.8, look: [4.6, 0.7], fov: 42, tall: { far: 14, up: 8, look: [5, 0.6], fov: 64 } },
     chase: 2.2, // 1/s: round after the car as it turns
   },
@@ -239,6 +239,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
   // ---- the ground: black and wet, only what's over it to be seen in it, blurring with the distance from it
   // (from the second screen on, its far end lost in the night's mist: no edge to it)
   const mist = createHomeMist();
+  const POOL = HOME_STAGE.pool;
   const ground = new Reflector(new THREE.PlaneGeometry(400, 400), {
     textureWidth: 1024,
     textureHeight: 1024,
@@ -254,27 +255,53 @@ export function createHomeScene({ canvas, onTime, onFail }) {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `${mist.glsl}
-        uniform vec3 color; uniform vec3 uFoot; uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vW;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-        float noise(vec2 p) {
-          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        uniform vec3 color; uniform vec3 uFoot; uniform vec4 uPool; uniform float uPoolK; uniform vec3 uPoolColor; uniform sampler2D tDiffuse;
+        varying vec4 vUv; varying vec3 vW;
+        vec2 hash2(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.xx + q.yz) * q.zy) * 2.0 - 1.0;
         }
+        // smooth noise, -1..1 (by gradients: no squares showing in it)
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+          return 1.4 * mix(mix(dot(hash2(i), f), dot(hash2(i + vec2(1, 0)), f - vec2(1, 0)), u.x),
+            mix(dot(hash2(i + vec2(0, 1)), f - vec2(0, 1)), dot(hash2(i + vec2(1, 1)), f - vec2(1, 1)), u.x), u.y);
+        }
+        const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
+        // … of this many to a unit, gone where it's too fine for the screen
+        float grain(vec2 p, float many, float px) { return noise(p * many) * smoothstep(0.6, 0.2, many * px); }
         void main() {
           vec2 uv = vUv.xy / vUv.w;
-          float wet = 0.45 + 0.55 * smoothstep(0.3, 0.7, noise(vW.xz * 0.9) * 0.65 + noise(vW.xz * 3.1) * 0.35);
-          uv.x += (noise(vW.xz * vec2(7.0, 2.0)) - 0.5) * 0.006;
+          vec2 g = vW.xz;
+          float px = max(length(dFdx(g)), length(dFdy(g)));
+          // polished, dark stone: broad and faint changes in its polish, a fine grain in the stone
+          vec2 g2 = TURN * g;
+          float broad = grain(g, 0.17, px) * 0.55 + grain(g2, 0.43, px) * 0.3 + grain(TURN * g2, 1.1, px) * 0.15;
+          float fine = grain(g2, 7.0, px) * 0.3 + grain(g, 19.0, px) * 0.35 + grain(g2, 47.0, px) * 0.35;
+          float polish = 0.8 + 0.14 * broad + 0.1 * fine;
+          // what's over it, drawn out down it, softer where it's less polished
+          float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+          float soft = 1.0 - 0.35 * broad;
+          uv.x += fine * 0.0012;
           vec3 c = vec3(0.0); float sum = 0.0;
           for (int i = -10; i <= 10; i++) for (int j = -1; j <= 1; j++) {
-            float w = exp(-float(i * i) * 0.02);
-            c += min(texture2D(tDiffuse, uv + vec2(float(j) * 0.0022, float(i) * 0.0021)).rgb, vec3(3.0)) * w;
+            float y = float(i) + jit;
+            float w = exp(-y * y * 0.02);
+            c += min(texture2D(tDiffuse, uv + vec2((float(j) + jit) * 0.002, y * 0.0021) * soft).rgb, vec3(3.0)) * w;
             sum += w;
           }
-          float seen = mix(smoothstep(26.0, 5.0, length(vW.xz)), 1.0, uMistK);
-          c = c / sum * color * wet * seen;
-          c += vec3(0.55, 0.06, 0.02) * uHit.w * wet * exp(-distance(vW.xz, uHit.xz) * 0.28); // (the lasers' red on it)
+          float seen = mix(smoothstep(26.0, 5.0, length(g)), 1.0, uMistK);
+          c = c / sum * color * polish * seen;
+          // light falling on the stone itself: the lasers' red, the headlights' pool
+          float stone = 0.8 + 0.3 * broad + 0.7 * fine;
+          c += vec3(0.55, 0.06, 0.02) * uHit.w * stone * exp(-distance(g, uHit.xz) * 0.28);
+          vec2 q = g - uPool.xy;
+          q = vec2(q.x * uPool.w - q.y * uPool.z, q.x * uPool.z + q.y * uPool.w) / vec2(${POOL.size.map((v) => (v / 2).toFixed(2)).join(", ")});
+          float r = min(length(q), 1.0);
+          c += uPoolColor * uPoolK * stone * (1.0 - r) * exp(-2.6 * r);
           c = mix(c, mistAt(vec3(vW.x, 0.0, vW.z)), mistK(vW) * smoothstep(0.0, 0.2, uMistK));
-          float foot = max(distance(vW.xz, uFoot.xy) - 5.0, 0.0); // (dark round Mister Spot's foot: it stands on it)
+          float foot = max(distance(g, uFoot.xy) - 5.0, 0.0); // (dark round Mister Spot's foot: it stands on it)
           gl_FragColor = vec4(c * (1.0 - 0.85 * uFoot.z * exp(-foot * 0.55)), 1.0);
         }`,
     },
@@ -663,7 +690,7 @@ export function createHomeScene({ canvas, onTime, onFail }) {
     const k = smooth(clamp01(at));
     const x = Math.cos(a) * mix(Math.min(FISH.x, Math.max(openW * 0.42, 2.5)), FISH.x * 1.15, k);
     const deep = Math.sin(a) * (FISH.z + Math.sin(T * 0.31) * 0.5);
-    const z = deep > 0 ? deep * mix(FISH.near, 1, k) : deep; // (nearer you it would be off the screen)
+    const z = deep > 0 ? deep * mix(FISH.near, 1, k) : deep * mix(1, 0.35, k); // (nearer you it would be off the screen)
     // (over it where it would pass between the car and you: before it in the opening, behind it after)
     const over = mix(z > 0 ? z : -z * 0.7, z * -0.6, k);
     return out.set(x, FISH.y[0] + over * FISH.y[1] + Math.sin(T * 0.8) * FISH.y[2] + k * 0.5, z);
